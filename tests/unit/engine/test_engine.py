@@ -11,6 +11,9 @@ test asserting that it is *reported*, not merely survived.
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import ClassVar
+
 import pytest
 
 from cordon_scanner import Scanner
@@ -567,3 +570,163 @@ class TestPastTheDeadline:
         assert [f.rule_id for f in acc.findings] == ["OPERATIONAL.SCAN.TIMEOUT"]
         acc.ended_late(SimpleNamespace(out_of_time=lambda: True), ".")
         assert len(acc.findings) == 1  # once
+
+
+class TestAPackageTargetSaysWhatItIs:
+    """A package scan's result names the release it scanned: ecosystem, name and version from the
+    package's own metadata, and the archive's sha256. An organisation's opt-in tips are derived from
+    uploaded results, and a local archive's result named only its file. Only the archive's own
+    release is named: never a package nested inside it, and never a target that is not a package."""
+
+    @staticmethod
+    def archive(tmp_path: Path, name: str, files: dict[str, bytes]) -> Path:
+        import io
+        import tarfile
+
+        target = tmp_path / name
+        with tarfile.open(target, "w:gz") as archive:
+            for member, data in files.items():
+                info = tarfile.TarInfo(member)
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+        return target
+
+    def test_an_sdist_names_its_release(self, tmp_path: Path) -> None:
+        import hashlib
+
+        target = self.archive(
+            tmp_path,
+            "demo-1.2.tar.gz",
+            {
+                "demo-1.2/PKG-INFO": b"Metadata-Version: 2.1\nName: demo\nVersion: 1.2\n",
+                "demo-1.2/setup.py": b"from setuptools import setup\nsetup(name='demo')\n",
+            },
+        )
+        result = Scanner(Config.default().with_overrides(use_cache=False)).scan(target)
+        assert result.to_dict()["target"] == {
+            "ecosystem": "pypi",
+            "name": "demo",
+            "version": "1.2",
+            "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
+        }
+
+    def test_an_npm_tarball_names_its_release(self, tmp_path: Path) -> None:
+        target = self.archive(
+            tmp_path,
+            "x-1.0.0.tgz",
+            {"package/package.json": b'{"name": "x", "version": "1.0.0", "main": "index.js"}',
+             "package/index.js": b"module.exports = 1;\n"},
+        )  # fmt: skip
+        target_dict = (
+            Scanner(Config.default().with_overrides(use_cache=False))
+            .scan(target)
+            .to_dict()["target"]
+        )
+        assert (target_dict["ecosystem"], target_dict["name"], target_dict["version"]) == (
+            "npm",
+            "x",
+            "1.0.0",
+        )
+
+    def test_a_directory_has_no_target(self, tmp_path: Path) -> None:
+        (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+        assert (
+            "target"
+            not in Scanner(Config.default().with_overrides(use_cache=False))
+            .scan(tmp_path)
+            .to_dict()
+        )
+
+    @staticmethod
+    def target_of(target: Path) -> dict[str, str] | None:
+        return (
+            Scanner(Config.default().with_overrides(use_cache=False))
+            .scan(target)
+            .to_dict()
+            .get("target")
+        )
+
+    NPM: ClassVar[dict[str, bytes]] = {
+        "package/package.json": b'{"name": "x", "version": "1.0.0", "main": "index.js"}',
+        "package/index.js": b"module.exports = 1;\n",
+    }
+
+    def test_a_package_only_nested_inside_names_nothing(self, tmp_path: Path) -> None:
+        inner = self.archive(tmp_path, "x-1.0.0.tgz", self.NPM)
+        outer = self.archive(tmp_path, "bundle.tar.gz", {"vendor/x-1.0.0.tgz": inner.read_bytes()})
+        assert self.target_of(outer) is None
+
+    def test_the_archives_own_release_is_named_not_a_nested_one(self, tmp_path: Path) -> None:
+        inner = self.archive(tmp_path, "y-9.9.9.tgz", {
+            "package/package.json": b'{"name": "y", "version": "9.9.9"}',
+        })  # fmt: skip
+        outer = self.archive(
+            tmp_path, "x-1.0.0.tgz", {**self.NPM, "package/vendor/y-9.9.9.tgz": inner.read_bytes()}
+        )
+        named = self.target_of(outer)
+        assert named is not None
+        assert (named["name"], named["version"]) == ("x", "1.0.0")
+
+    def test_a_nested_package_read_first_is_still_not_the_archives_release(
+        self, tmp_path: Path
+    ) -> None:
+        inner = self.archive(tmp_path, "y-9.9.9.tgz", {
+            "package/package.json": b'{"name": "y", "version": "9.9.9"}',
+        })  # fmt: skip
+        # The nested package comes first in the tarball, so its manifest is read before the archive's own.
+        outer = self.archive(
+            tmp_path, "x-1.0.0.tgz", {"package/a/y-9.9.9.tgz": inner.read_bytes(), **self.NPM}
+        )
+        named = self.target_of(outer)
+        assert named is not None
+        assert (named["name"], named["version"]) == ("x", "1.0.0")
+
+    def test_a_package_whose_only_manifest_is_nested_names_nothing(self, tmp_path: Path) -> None:
+        from cordon_scanner.detect.base import FileUnit
+        from cordon_scanner.engine.pipeline.archive_stages import ArchiveStages
+        from cordon_scanner.foundation.content import FileContent
+
+        target = self.archive(tmp_path, "x-1.0.0.tgz", self.NPM)
+        nested = FileUnit(
+            content=FileContent.from_bytes(
+                f"{target.name}!package/a/y-9.9.9.tgz!package/package.json",
+                b'{"name": "y", "version": "9.9.9"}',
+            )
+        )
+        own = FileUnit(
+            content=FileContent.from_bytes(
+                f"{target.name}!package/package.json", self.NPM["package/package.json"]
+            )
+        )
+        assert ArchiveStages.target_identity(target, [own], "package") is not None, (
+            "the manifest is one the reader names"
+        )
+        assert ArchiveStages.target_identity(target, [nested], "package") is None
+        named = ArchiveStages.target_identity(target, [nested, own], "package")
+        assert named is not None and (named["name"], named["version"]) == ("x", "1.0.0")
+
+    def test_an_archive_that_is_not_a_package_names_nothing(self, tmp_path: Path) -> None:
+        outer = self.archive(tmp_path, "src.tar.gz", {"src/a.py": b"x = 1\n", "README": b"hello\n"})
+        result = Scanner(Config.default().with_overrides(use_cache=False)).scan(outer)
+        assert result.target_kind != "package"
+        assert "target" not in result.to_dict()
+
+    def test_a_package_target_with_no_release_manifest_names_nothing(self) -> None:
+        from cordon_scanner.engine.pipeline.archive_stages import ArchiveStages
+
+        assert ArchiveStages.target_identity(Path("x-1.0.0.tgz"), [], "package") is None
+
+    def test_a_non_package_kind_is_never_named_even_with_a_manifest(self, tmp_path: Path) -> None:
+        from cordon_scanner.detect.base import FileUnit
+        from cordon_scanner.engine.pipeline.archive_stages import ArchiveStages
+        from cordon_scanner.foundation.content import FileContent
+
+        target = self.archive(tmp_path, "x-1.0.0.tgz", self.NPM)
+        unit = FileUnit(
+            content=FileContent.from_bytes(
+                f"{target.name}!package/package.json", self.NPM["package/package.json"]
+            )
+        )
+        assert ArchiveStages.target_identity(target, [unit], "package") is not None
+        for kind in ("archive", "image", "source", "sbom", "host"):
+            assert ArchiveStages.target_identity(target, [unit], kind) is None

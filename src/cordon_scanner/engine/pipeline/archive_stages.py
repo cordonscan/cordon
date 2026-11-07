@@ -113,6 +113,43 @@ class ArchiveStages:
             )
         return image, members
 
+    @staticmethod
+    def target_identity(
+        path: Path, units: list[FileUnit], target_kind: str
+    ) -> dict[str, str] | None:
+        """The release a package target is: the identity of the release manifest at the archive's
+        own top (`ReleaseChecks.release_identities`, a nested package's never), and the archive's
+        sha256. None for anything but a package, or one whose manifest names no release.
+
+        A member at the top is `<archive name>!<member>` with no further `!` in the member, so a
+        nested package's manifest never stands in for the archive's own."""
+        if target_kind != "package":
+            return None
+        import hashlib
+
+        from cordon_scanner.engine.pipeline.releases import ReleaseChecks
+
+        top = f"{path.name}!"
+        identities, _ = ReleaseChecks.release_identities(units)
+        own = next(
+            (i for i in identities if i[3].startswith(top) and "!" not in i[3][len(top) :]), None
+        )
+        if own is None:
+            return None
+        digest = hashlib.sha256()
+        try:
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(chunk)
+        except OSError:
+            return None
+        return {
+            "ecosystem": own[0],
+            "name": own[1],
+            "version": own[2],
+            "sha256": digest.hexdigest(),
+        }
+
     def read_members(
         self,
         members: Iterator[tuple[str, bytes]],

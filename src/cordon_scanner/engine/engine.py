@@ -580,6 +580,7 @@ class Engine:
             dependencies=(*dependencies, *acc.not_installed),
             repository=ArchiveStages.repository(path, acc, ctx),
             target_kind=target_kind,
+            target=self.archive_stages.target_identity(path, units, target_kind),
             image=image.identity.to_dict() if image is not None else None,
             stats=ArchiveStages.stats(acc, started, len(self.rules), len(dependencies)),
             **acc.coverage(),

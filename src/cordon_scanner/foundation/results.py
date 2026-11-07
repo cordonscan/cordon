@@ -581,6 +581,10 @@ class ScanResult:
     removed the ones under them: the same tuple, not a copy. The facts export reads it, so the facts do not
     depend on a reporting setting, which a scanned repository's own configuration can change, and so they are
     the facts package-scope rules are evaluated on (capability findings are informational). Not in `to_dict`."""
+    target: dict[str, str] | None = None
+    """For a package target, the release it is: `ecosystem`, `name` and `version` from the package's
+    own metadata, and the `sha256` of the archive scanned. What an organisation's opt-in tips are
+    derived from; a claim the backend checks against the registry."""
 
     def __post_init__(self) -> None:
         if any(f.rule_id.startswith(INTERNAL_PREFIX) for f in self.findings):
@@ -652,6 +656,7 @@ class ScanResult:
             }
             | ({"image": self.image} if self.image is not None else {})
             | ({"verdict": self.verdict} if self.verdict is not None else {})
+            | ({"target": self.target} if self.target is not None else {})
         )
 
 
