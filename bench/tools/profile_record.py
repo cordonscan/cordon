@@ -30,6 +30,20 @@ def file_entry(size, flags, code, labels, download, reach):
     return [size, flags, int(code), None if labels is None else sorted(labels), int(bool(download)), sorted(set(reach))]
 
 
+def finding_entry(rule_id, severity, confidence, category, path, line, detector):
+    """One finding as a scan row keeps it (the shape the measurement census reads): [rule, severity, confidence, category, path, line, detector], the
+    three vocabulary words in lower case. A finding with no line keeps 0, with no detector an empty name."""
+    return [str(rule_id), str(severity).lower(), str(confidence).lower(), str(category), str(path), int(line or 0), str(detector or "")]
+
+
+def limits_id(bytes_limit, files_limit, shipped=(1_000_000, 50)):
+    """The label of the profile limits a tree scans with: `shipped` for the shipped values, else `raised-<bytes>-<files>`. Rows from a tree with raised
+    limits are an internal measurement, never the release's figure (the census and its report say so from this label)."""
+    if (int(bytes_limit), int(files_limit)) == tuple(shipped):
+        return "shipped"
+    return f"raised-{int(bytes_limit)}-{int(files_limit)}"
+
+
 def pick(paths, keys_name, limit=None):
     """The unit keys to scan: `ALL:<n>` is the first n of every key ordered by the sha1 of the key; any other name is a file of keys, kept when it is a known unit."""
     name = os.path.basename(keys_name)
@@ -53,8 +67,14 @@ def main():
     from cordon_scanner import Scanner
     from cordon_scanner.detect.code.reached_flows import ReachedFlows
     from cordon_scanner.engine.engine import Engine
+    from cordon_scanner.decide.policy import PolicyGate
     from cordon_scanner.engine.isolation.analysis_facts import ParentAnalysis
     from cordon_scanner.foundation.config.settings import Config
+
+    if os.environ.get("FINDINGS") and not os.environ.get("FULL"):
+        sys.exit("refused: FINDINGS keeps the findings of every detector, so it needs FULL=1")
+    if os.environ.get("FINDINGS") and not os.environ.get("LIMITS_ID"):
+        sys.exit("refused: FINDINGS needs LIMITS_ID, the label of the limits the tree scans with (shipped or raised-<bytes>-<files>)")
 
     name, keys_file, tag, shard, shards = sys.argv[1:6]
     shard, shards = int(shard), int(shards)
@@ -131,6 +151,16 @@ def main():
             row["area"] = verdict.get("area", "")
             if os.environ.get("FULL"):
                 row["features"] = features.get("values", {})
+            if os.environ.get("FINDINGS"):
+                # What the miss census reads (it counts what a user would be blocked by): the gate's exit status, completeness, every finding in full,
+                # and the label of the limits the tree scanned with.
+                row["exit"] = int(PolicyGate.evaluate(result, config.policy).exit_code)
+                row["content_complete"] = result.content_complete
+                row["findings"] = [
+                    finding_entry(f.rule_id, f.severity.name, f.confidence.name, f.category.value, f.location.path, f.location.line, f.detector)
+                    for f in result.findings
+                ]
+                row["limits"] = os.environ.get("LIMITS_ID", "")
             if files is not None and engine_out:
                 row["engine_hash"] = profile_offline.digest(engine_out[0])
                 row["offline_same"] = profile_offline.digest(profile_offline.offline(files, *RAISED)) == row["engine_hash"]

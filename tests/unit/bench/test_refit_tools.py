@@ -204,3 +204,29 @@ class TestTheListShape:
 
     def test_a_row_that_is_not_an_object_has_no_fields(self):
         assert schema.shape(["[1, 2]"]) == (1, {})
+
+
+class TestWhatTheRecorderKeepsOfAFinding:
+    def test_a_finding_keeps_the_seven_things_the_census_reads_in_lower_case(self):
+        assert rec.finding_entry("SUSPECT.X.001", "HIGH", "MEDIUM", "suspicious", "a/b.js", 12, "capability") == [
+            "SUSPECT.X.001",
+            "high",
+            "medium",
+            "suspicious",
+            "a/b.js",
+            12,
+            "capability",
+        ]
+
+    def test_a_missing_line_or_detector_is_kept_as_zero_and_empty(self):
+        assert rec.finding_entry("R", "LOW", "LOW", "benign", "p", None, None)[5:] == [0, ""]
+
+    def test_the_entry_survives_a_round_trip_through_json(self):
+        entry = rec.finding_entry("R", "LOW", "LOW", "benign", "p", 3, "d")
+        assert json.loads(json.dumps(entry)) == entry
+
+    def test_the_shipped_limits_are_labelled_shipped_and_any_other_raised_with_both_values(self):
+        assert rec.limits_id(1_000_000, 50) == "shipped"
+        assert rec.limits_id(*rec.RAISED) == "raised-16777216-10000"
+        assert rec.limits_id(1_000_000, 51) == "raised-1000000-51"
+        assert rec.limits_id(1_000_001, 50) == "raised-1000001-50"
