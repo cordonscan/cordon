@@ -32,8 +32,9 @@ def file_entry(size, flags, code, labels, download, reach):
 
 def pick(paths, keys_name, limit=None):
     """The unit keys to scan: `ALL:<n>` is the first n of every key ordered by the sha1 of the key; any other name is a file of keys, kept when it is a known unit."""
-    if keys_name.startswith("ALL:"):
-        wanted = sorted(paths, key=lambda k: hashlib.sha1(k.encode()).hexdigest())[: int(keys_name[4:].removesuffix(".txt"))]
+    name = os.path.basename(keys_name)
+    if name.startswith("ALL:"):
+        wanted = sorted(paths, key=lambda k: hashlib.sha1(k.encode()).hexdigest())[: int(name[4:].removesuffix(".txt"))]
     else:
         wanted = [line.strip() for line in Path(keys_name).read_text().splitlines() if line.strip() and line.strip() in paths]
     return wanted[:limit] if limit else wanted
@@ -97,7 +98,7 @@ def main():
     )
     scanner = Scanner(config)
     paths = {u: f"/sk/units/{u}" for u in os.listdir("/sk/units")} if name == "SK" else {u["k"]: u["path"] for u in lever_pair.Harness.units(name, "all")}
-    wanted = pick(paths, os.path.basename(keys_file), int(os.environ["LIMIT"]) if os.environ.get("LIMIT") else None)
+    wanted = pick(paths, keys_file,int(os.environ["LIMIT"]) if os.environ.get("LIMIT") else None)
     mine = shard_of(wanted, shard, shards)
     target = f"/out/profrec-{tag}.jsonl"
     done = set()

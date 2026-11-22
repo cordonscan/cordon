@@ -132,6 +132,16 @@ class TestWhichUnitsAShardScans:
         keys.write_text("u3\n\nnope\nu1\n")
         assert rec.pick(self.PATHS, str(keys)) == ["u3", "u1"]
 
+    def test_the_all_form_is_read_from_the_name_the_command_gives_with_its_folder(self):
+        """The command is run with `/out/ALL:4.txt`: the folder must not hide the form (a regression of the first move into bench/tools)."""
+        assert rec.pick(self.PATHS, "/out/ALL:4.txt") == rec.pick(self.PATHS, "ALL:4")
+
+    def test_a_key_file_in_a_folder_named_all_is_still_a_key_file(self, tmp_path):
+        folder = tmp_path / "ALL:x"
+        folder.mkdir()
+        (folder / "keys.txt").write_text("u2\n")
+        assert rec.pick(self.PATHS, str(folder / "keys.txt")) == ["u2"]
+
     def test_a_limit_cuts_the_list(self):
         assert len(rec.pick(self.PATHS, "ALL:8", 3)) == 3
 
