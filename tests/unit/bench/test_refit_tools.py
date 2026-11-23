@@ -14,76 +14,93 @@ import json
 import subprocess
 import sys
 
-import pytest
-
 from support import ROOT as REPO
 
 TOOLS = REPO / "bench" / "tools"
 sys.path.insert(0, str(TOOLS))
 
-import profile_offline as off
-import profile_record as rec
-import sealed_assert as sealed
-import sealed_schema as schema
+from profile_offline import ProfileOffline as off
+from profile_record import ProfileRecord as rec
+from sealed_assert import SealedAssert as sealed
+from sealed_schema import SealedSchema as schema
 
 INSTALL, IMPORT, AGENT, CLOSURE = 1, 2, 4, 8
 
 
-def entry(size=10, flags=INSTALL, code=1, labels=("net",), download=0, reach=()):
-    return rec.file_entry(size, flags, code, labels, download, reach)
+class Entry:
+    @staticmethod
+    def of(size=10, flags=INSTALL, code=1, labels=("net",), download=0, reach=()):
+        return rec.file_entry(size, flags, code, labels, download, reach)
 
 
 class TestTheProfileUnderLimits:
     def test_a_file_over_the_size_limit_is_not_read_and_does_not_count(self):
-        files = [entry(size=101), entry(size=100)]
+        files = [Entry.of(size=101), Entry.of(size=100)]
         assert off.offline(files, 100, 50)["install_files"] == 1.0
 
     def test_a_file_exactly_at_the_size_limit_is_read(self):
-        assert off.offline([entry(size=100)], 100, 50)["install_files"] == 1.0
+        assert off.offline([Entry.of(size=100)], 100, 50)["install_files"] == 1.0
 
     def test_the_file_count_limit_stops_a_place_after_that_many_files(self):
-        files = [entry(labels=(f"c{i}",)) for i in range(5)]
+        files = [Entry.of(labels=(f"c{i}",)) for i in range(5)]
         vector = off.offline(files, 1_000, 3)
         assert vector["install_files"] == 3.0
         assert vector["install_capabilities"] == 3.0
         assert "install_can_c3" not in vector
 
     def test_files_over_the_size_limit_do_not_use_up_the_count(self):
-        files = [entry(size=500, labels=("big",)), entry(labels=("small",))]
+        files = [Entry.of(size=500, labels=("big",)), Entry.of(labels=("small",))]
         vector = off.offline(files, 100, 1)
         assert vector["install_can_small"] == 1.0 and "install_can_big" not in vector
 
     def test_a_file_in_two_places_is_read_in_each(self):
-        vector = off.offline([entry(flags=INSTALL | IMPORT, labels=("net",))], 100, 50)
-        assert vector["install_can_net"] == vector["import_can_net"] == 1.0 and vector["agent_files"] == 0.0
+        vector = off.offline([Entry.of(flags=INSTALL | IMPORT, labels=("net",))], 100, 50)
+        assert (
+            vector["install_can_net"] == vector["import_can_net"] == 1.0
+            and vector["agent_files"] == 0.0
+        )
 
     def test_a_download_adds_the_capability_and_a_file_without_labels_adds_none(self):
-        vector = off.offline([entry(labels=("net",), download=1), entry(labels=None, download=1)], 100, 50)
+        vector = off.offline(
+            [Entry.of(labels=("net",), download=1), Entry.of(labels=None, download=1)], 100, 50
+        )
         assert vector["install_files"] == 2.0 and vector["install_capabilities"] == 2.0
         assert vector["install_can_runs_download"] == 1.0
 
     def test_a_file_in_no_place_changes_nothing(self):
-        assert off.offline([entry(flags=0)], 100, 50)["install_files"] == 0.0
+        assert off.offline([Entry.of(flags=0)], 100, 50)["install_files"] == 0.0
 
     def test_reached_flow_suffixes_come_from_readable_code_within_the_limits(self):
-        files = [entry(flags=CLOSURE, code=0, reach=["a"]), entry(flags=CLOSURE, size=500, reach=["b"]), entry(flags=CLOSURE, reach=["c"])]
+        files = [
+            Entry.of(flags=CLOSURE, code=0, reach=["a"]),
+            Entry.of(flags=CLOSURE, size=500, reach=["b"]),
+            Entry.of(flags=CLOSURE, reach=["c"]),
+        ]
         vector = off.offline(files, 100, 50)
-        assert vector["closure_c"] == 1.0 and "closure_a" not in vector and "closure_b" not in vector
+        assert (
+            vector["closure_c"] == 1.0 and "closure_a" not in vector and "closure_b" not in vector
+        )
 
     def test_the_reached_flow_file_limit_counts_only_files_it_could_read(self):
-        files = [entry(flags=IMPORT, code=0, reach=["a"]), entry(flags=IMPORT, reach=["b"]), entry(flags=IMPORT, reach=["c"])]
+        files = [
+            Entry.of(flags=IMPORT, code=0, reach=["a"]),
+            Entry.of(flags=IMPORT, reach=["b"]),
+            Entry.of(flags=IMPORT, reach=["c"]),
+        ]
         vector = off.offline(files, 100, 1)
         assert vector["import_b"] == 1.0 and "import_c" not in vector
 
     def test_raising_the_limits_never_loses_a_capability(self):
-        files = [entry(size=s, labels=(f"c{s}",)) for s in (10, 200, 3000)]
+        files = [Entry.of(size=s, labels=(f"c{s}",)) for s in (10, 200, 3000)]
         small, large = off.offline(files, 100, 50), off.offline(files, 100_000, 50)
         assert set(small) <= set(large) and large["install_capabilities"] == 3.0
 
 
 class TestTheDigest:
     def test_it_covers_only_the_profile_features_and_ignores_the_rest(self):
-        assert off.digest({"install_files": 1.0, "n_files": 9.0}) == off.digest({"install_files": 1.0})
+        assert off.digest({"install_files": 1.0, "n_files": 9.0}) == off.digest(
+            {"install_files": 1.0}
+        )
 
     def test_it_changes_with_a_value_and_does_not_depend_on_order(self):
         a = off.digest({"install_files": 1.0, "agent_files": 2.0})
@@ -101,22 +118,32 @@ class TestTheFileRecord:
         assert [rec.flag_bits(p, places) for p in "abcd"] == [1 + 2 + 8, 2, 4 + 8, 0]
 
     def test_an_entry_sorts_labels_and_reach_and_writes_flags_as_numbers(self):
-        assert rec.file_entry(5, 3, True, {"b", "a"}, "yes", ["y", "x", "x"]) == [5, 3, 1, ["a", "b"], 1, ["x", "y"]]
+        assert rec.file_entry(5, 3, True, {"b", "a"}, "yes", ["y", "x", "x"]) == [
+            5,
+            3,
+            1,
+            ["a", "b"],
+            1,
+            ["x", "y"],
+        ]
 
     def test_no_labels_stay_none_and_an_empty_set_stays_empty(self):
         assert rec.file_entry(5, 1, False, None, 0, [])[3] is None
         assert rec.file_entry(5, 1, False, set(), 0, [])[3] == []
 
     def test_the_entry_survives_a_round_trip_through_json_unchanged(self):
-        row = entry(labels=("b", "a"), reach=["z"])
+        row = Entry.of(labels=("b", "a"), reach=["z"])
         assert json.loads(json.dumps(row)) == row
 
     def test_the_limits_of_the_record_are_the_engines_and_the_measurement_tree_s(self):
         assert rec.LEGACY == (1_000_000, 50) and rec.RAISED == (16_777_216, 10_000)
 
     def test_the_legacy_vector_of_a_file_over_a_million_bytes_does_not_hold_it(self):
-        files = [entry(size=1_000_001), entry(size=1_000_000, labels=("fs",))]
-        assert off.offline(files, *rec.LEGACY)["install_can_fs"] == 1.0 and off.offline(files, *rec.LEGACY)["install_files"] == 1.0
+        files = [Entry.of(size=1_000_001), Entry.of(size=1_000_000, labels=("fs",))]
+        assert (
+            off.offline(files, *rec.LEGACY)["install_can_fs"] == 1.0
+            and off.offline(files, *rec.LEGACY)["install_files"] == 1.0
+        )
         assert off.offline(files, *rec.RAISED)["install_files"] == 2.0
 
 
@@ -125,11 +152,14 @@ class TestWhichUnitsAShardScans:
 
     def test_all_n_takes_the_first_n_by_the_sha1_of_the_key(self):
         order = sorted(self.PATHS, key=lambda k: hashlib.sha1(k.encode()).hexdigest())
-        assert rec.pick(self.PATHS, "ALL:4.txt") == order[:4] and rec.pick(self.PATHS, "ALL:4") == order[:4]
+        assert (
+            rec.pick(self.PATHS, "ALL:4.txt") == order[:4]
+            and rec.pick(self.PATHS, "ALL:4") == order[:4]
+        )
 
     def test_a_key_file_keeps_known_units_in_its_order(self, tmp_path):
         keys = tmp_path / "keys.txt"
-        keys.write_text("u3\n\nnope\nu1\n")
+        keys.write_text("u3\n\nnope\nu1\n", encoding="utf-8")
         assert rec.pick(self.PATHS, str(keys)) == ["u3", "u1"]
 
     def test_the_all_form_is_read_from_the_name_the_command_gives_with_its_folder(self):
@@ -139,7 +169,7 @@ class TestWhichUnitsAShardScans:
     def test_a_key_file_in_a_folder_named_all_is_still_a_key_file(self, tmp_path):
         folder = tmp_path / "ALL:x"
         folder.mkdir()
-        (folder / "keys.txt").write_text("u2\n")
+        (folder / "keys.txt").write_text("u2\n", encoding="utf-8")
         assert rec.pick(self.PATHS, str(folder / "keys.txt")) == ["u2"]
 
     def test_a_limit_cuts_the_list(self):
@@ -164,12 +194,18 @@ class TestTheSealedAssertion:
         assert sealed.outside(["u1", "/q/u1", "u9"], listed) == ["u9"]
 
     def test_a_row_without_a_file_does_not_list_a_unit(self):
-        assert sealed.outside(["None"], sealed.listed_names(["{}"])) == []  # the harness never keys a unit "None"
+        assert (
+            sealed.outside(["None"], sealed.listed_names(["{}"])) == []
+        )  # the harness never keys a unit "None"
 
     def test_the_dev_pool_must_be_listed_and_the_legitimate_sets_only_counted(self):
-        assert sealed.MUST_BE_LISTED == ("DEVMAL",) and set(sealed.SETS) >= set(sealed.MUST_BE_LISTED)
+        assert sealed.MUST_BE_LISTED == ("DEVMAL",) and set(sealed.SETS) >= set(
+            sealed.MUST_BE_LISTED
+        )
 
-    def test_the_command_refuses_with_status_2_when_a_dev_pool_unit_is_outside_the_list(self, tmp_path):
+    def test_the_command_refuses_with_status_2_when_a_dev_pool_unit_is_outside_the_list(
+        self, tmp_path
+    ):
         lever = tmp_path / "lp"
         lever.mkdir()
         (lever / "lever_pair.py").write_text(
@@ -179,17 +215,28 @@ class TestTheSealedAssertion:
             "        return [{'k': 'in1'}, {'k': 'out1'}] if name == 'DEVMAL' else [{'k': 'in1'}]\n"
         )
         listed = tmp_path / "list.jsonl"
-        listed.write_text(json.dumps({"file": "in1"}) + "\n")
+        listed.write_text(json.dumps({"file": "in1"}) + "\n", encoding="utf-8")
         runner = tmp_path / "run.py"
         runner.write_text(
             "import sys\nsys.path.insert(0, %r)\nimport sealed_assert\n"
-            "sealed_assert.sys.path[:0] = [%r]\nsealed_assert.main()\n" % (str(TOOLS), str(lever))
+            "sealed_assert.sys.path[:0] = [%r]\nsealed_assert.SealedAssert.main()\n"
+            % (str(TOOLS), str(lever))
         )
-        done = subprocess.run([sys.executable, str(runner), str(listed)], capture_output=True, text=True, check=False)
+        done = subprocess.run(
+            [sys.executable, str(runner), str(listed)], capture_output=True, text=True, check=False
+        )
         assert done.returncode == 2
-        assert "SET DEVMAL UNITS 2 IN THE NON SEALED LIST 1 NOT IN IT 1" in done.stdout and "REFUSED" in done.stdout
-        listed.write_text(json.dumps({"file": "in1"}) + "\n" + json.dumps({"file": "out1"}) + "\n")
-        done = subprocess.run([sys.executable, str(runner), str(listed)], capture_output=True, text=True, check=False)
+        assert (
+            "SET DEVMAL UNITS 2 IN THE NON SEALED LIST 1 NOT IN IT 1" in done.stdout
+            and "REFUSED" in done.stdout
+        )
+        listed.write_text(
+            json.dumps({"file": "in1"}) + "\n" + json.dumps({"file": "out1"}) + "\n",
+            encoding="utf-8",
+        )
+        done = subprocess.run(
+            [sys.executable, str(runner), str(listed)], capture_output=True, text=True, check=False
+        )
         assert done.returncode == 0 and "NOT IN IT 0" in done.stdout
 
 
@@ -208,7 +255,9 @@ class TestTheListShape:
 
 class TestWhatTheRecorderKeepsOfAFinding:
     def test_a_finding_keeps_the_seven_things_the_census_reads_in_lower_case(self):
-        assert rec.finding_entry("SUSPECT.X.001", "HIGH", "MEDIUM", "suspicious", "a/b.js", 12, "capability") == [
+        assert rec.finding_entry(
+            "SUSPECT.X.001", "HIGH", "MEDIUM", "suspicious", "a/b.js", 12, "capability"
+        ) == [
             "SUSPECT.X.001",
             "high",
             "medium",
