@@ -2444,7 +2444,8 @@
     "test_zip_views_agree.py": "sources",
     "test_zstd.py": "intel/store",
     "test_prepush_performance.py": "engine/performance",
-    "test_improvement_report.py": "bench/cdi"
+    "test_improvement_report.py": "bench/cdi",
+    "test_family_leakage.py": "bench/cdi"
   },
   "shims": {
     "intel/provenance/_der": {

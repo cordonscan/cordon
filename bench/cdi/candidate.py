@@ -83,6 +83,7 @@ class CandidateFactory:
         compatibility: dict[str, Any],
         rule_pack: dict[str, Any] | None = None,
         datasets: list[str] | None = None,
+        refused_digests: frozenset[str] = frozenset(),
     ) -> dict[str, Any]:
         if kind not in _KINDS:
             raise FactoryRejection(f"kind {kind!r} not in {sorted(_KINDS)}")
@@ -97,6 +98,11 @@ class CandidateFactory:
         # The two-gate rule: every source miss must be train/dev. The split is read from the dataset manifests by the miss's artifact digest, never from the miss.
         # A val/held/fresh miss reaching the factory is leakage; refuse it. An artifact the manifests do not list, or list in two splits, is refused too.
         for m in source_misses:
+            if str(m.get("artifact_digest")) in refused_digests:
+                # LL-63: a family with a member in a sealed, held-out or fresh set is refused whole, a renamed sibling too.
+                raise FactoryRejection(
+                    f"miss {m.get('miss_id')!r}: its family has a member outside train and dev; the factory refuses the family"
+                )
             try:
                 split = manifests.of_miss(m)
             except ManifestConflict as conflict:
@@ -132,7 +138,10 @@ class CandidateFactory:
 
     @staticmethod
     def file_exfil_candidate(
-        source_misses: list[dict[str, Any]], train_dataset_digest: str, manifests: Manifests
+        source_misses: list[dict[str, Any]],
+        train_dataset_digest: str,
+        manifests: Manifests,
+        refused_digests: frozenset[str] = frozenset(),
     ) -> dict[str, Any]:
         return CandidateFactory.make_candidate(
             candidate_id="cdi.skill.file_exfil",
@@ -159,6 +168,7 @@ class CandidateFactory:
             "incident",
             compatibility={"min_scanner_version": "0.7.0", "rule_schema_version": "1.0.0"},
             rule_pack=FILE_EXFIL_RULE_PACK,
+            refused_digests=refused_digests,
         )
 
     @staticmethod

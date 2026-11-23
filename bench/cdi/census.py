@@ -68,6 +68,7 @@ ROUTES: Final = {
     NOT_DETECTION: "none",
 }
 COUNTED_ONLY: Final = "counted_only"
+FAMILY_HELD: Final = "family_has_a_held_member"
 #: The form of a gap no file carries (a timeout, a package-wide limit).
 PACKAGE_FORM: Final = "package"
 #: A package that is not content-complete with no rule recorded: still a gap, named so.
@@ -250,23 +251,26 @@ class Census:
         *,
         train_classes: Iterable[str] | None = None,
         candidate_terms: Iterable[Term] | None = None,
+        refused_families: Iterable[str] = (),
     ) -> Report:
         """Classify and route every miss of a window against the established legit releases' facts (same version).
 
         `train_classes` are the attack classes the train units show: a miss of another class (one with a class named) is a
         NEW CLASS. `candidate_terms` are the terms a candidate would use: with them, a miss whose terms of that set are all held
-        by one legit release is a FACTS EXIST BUT DO NOT SEPARATE miss, not one for the generators."""
+        by one legit release is a FACTS EXIST BUT DO NOT SEPARATE miss, not one for the generators. `refused_families` are the
+        families (the names `FamilyLeakage` gives) with a member outside train and dev: their misses are counted, never routed."""
         legit_signatures = [
             Signature.of(f) for f in legit if f.get("facts_version") == facts_version
         ]
         report = Report(window)
         known = None if train_classes is None else frozenset(train_classes)
+        refused = frozenset(refused_families)
         candidate = None if candidate_terms is None else frozenset(candidate_terms)
         for row in misses:
             if row.facts.get("facts_version") != facts_version:
                 report.stale += 1
                 continue
-            report.verdicts.append(Census.one(row, legit_signatures, known, candidate))
+            report.verdicts.append(Census.one(row, legit_signatures, known, candidate, refused_families=refused))
         report.verdicts.sort(key=lambda v: v.key)
         return report
 
@@ -276,8 +280,12 @@ class Census:
         legit: list[frozenset[Term]],
         known_classes: frozenset[str] | None = None,
         candidate_terms: frozenset[Term] | None = None,
+        refused_families: frozenset[str] = frozenset(),
     ) -> Verdict:
         eligible, held = Census.eligibility(row)
+        if row.family in refused_families:
+            # A family with a member in a sealed, held-out or fresh set is refused whole, this release included.
+            eligible, held = False, (*held, FAMILY_HELD)
         gaps = ReadingGaps.of(row.facts)
         distance: int | None = None
         cause = Cause.of(row, gaps)

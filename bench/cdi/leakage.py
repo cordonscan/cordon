@@ -19,11 +19,12 @@ from __future__ import annotations
 from collections import Counter
 from typing import TYPE_CHECKING, Any, Final
 
+from bench.cdi.families import Families
 from bench.cdi.schemas import FACTORY_SPLITS, FACTORY_TIERS
 from bench.model.established import Established
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
     from datetime import datetime
 
 #: The splits a generator may read: the factory's, plus the distiller's own confirm carve-out of the dev rows.
@@ -99,3 +100,36 @@ class Leakage:
             else:
                 kept.append(unit)
         return kept, refused
+
+
+class FamilyLeakage:
+    """LL-63: a family with ANY member outside the splits a generator may read is refused whole.
+
+    A family is the group `Families.keyed` makes from content and campaign fingerprints, so a release renamed after its
+    sibling was sealed still shares the fingerprint and is refused with it, even though its own split is train or dev."""
+
+    @staticmethod
+    def refused_families(
+        units: Iterable[Mapping[str, Any]], splits: frozenset[str] = GENERATOR_SPLITS
+    ) -> frozenset[str]:
+        """The names (`Families.keyed`) of the families that have a member in a split the generator may not read. A unit
+        has `digest`, `split` and the fingerprints `content` and `campaign` (either may be empty)."""
+        return frozenset(
+            family
+            for family, members in Families.keyed(list(units)).items()
+            if any(member.get("split") not in splits for member in members)
+        )
+
+    @staticmethod
+    def refused_digests(
+        units: Iterable[Mapping[str, Any]], splits: frozenset[str] = GENERATOR_SPLITS
+    ) -> frozenset[str]:
+        """The digest of every member of every refused family, the held members and their train and dev siblings alike."""
+        listed = list(units)
+        refused = FamilyLeakage.refused_families(listed, splits)
+        return frozenset(
+            str(member["digest"])
+            for family, members in Families.keyed(listed).items()
+            if family in refused
+            for member in members
+        )
