@@ -27,6 +27,7 @@ from support import ROOT
 sys.path.insert(0, str(ROOT))
 
 from bench.cdi.distill import Distiller, PackRenderer, Unit
+from bench.cdi.loop_run import LoopRun
 
 HELPER = """const { spawn } = require('child_process');
 const https = require('https');
@@ -129,3 +130,61 @@ class TestTheLoopLearnsShipsAndCatches:
         ]
         ordinary = learned.scan(LoopKit.tarball(tmp_path, "another-ordinary", LOADS))
         assert not [f for f in ordinary.findings if f.rule_id.startswith("LEARNED.")]
+
+
+class TestTheLoopRefusesWhatLeaks:
+    """The same run, driven by `LoopRun` over real scans: a family whose only members outside the sealed set are renamed
+    copies of a sealed release is not one of the three families a rule needs."""
+
+    @staticmethod
+    def record(
+        scanner: Scanner, path: Path, key: str, label: str, split: str, content: str = ""
+    ) -> dict:
+        return {
+            "key": key,
+            "label": label,
+            "tier": "confirmed" if label == "mal" else None,
+            "ecosystem": "npm",
+            "split": split,
+            "digest": f"digest-{key}",
+            "content": content,
+            "campaign": "",
+            "age_days": 400,
+            "publisher_releases": 50,
+            "facts": LoopKit.facts(scanner, path),
+        }
+
+    def window(self, tmp_path: Path, scanner: Scanner, *, sealed: bool) -> list[dict]:
+        records = []
+        for family in ("a", "b"):
+            for j, split in enumerate(("train", "train", "confirm")):
+                path = LoopKit.tarball(tmp_path, f"fam{family}-tool-{j}", ALONE)
+                records.append(
+                    self.record(scanner, path, f"{family}{j}", "mal", split, f"content-{family}")
+                )
+        for j, split in enumerate(("sealed" if sealed else "train", "train", "train")):
+            path = LoopKit.tarball(tmp_path, f"fam-third-{j}", ALONE)
+            records.append(self.record(scanner, path, f"t{j}", "mal", split, "content-third"))
+        for j in range(16):
+            path = LoopKit.tarball(tmp_path, f"ordinary-{j}", LOADS)
+            split = "train" if j < 10 else "confirm"
+            records.append(self.record(scanner, path, f"l{j}", "legit", split))
+        return records
+
+    def test_a_sealed_member_and_its_renamed_dev_siblings_are_not_a_third_family(
+        self, tmp_path
+    ) -> None:
+        scanner = Scanner(Config.default())
+        params = {"min_families": 3, "budget": 0.5, "alpha": 0.5}
+        (tmp_path / "leaked").mkdir()
+        (tmp_path / "clean").mkdir()
+        leaked = self.window(tmp_path / "leaked", scanner, sealed=True)
+        clean = self.window(tmp_path / "clean", scanner, sealed=False)
+
+        run, record = LoopRun.distill(leaked, minimum_controls=1, **params)
+        assert run.candidate is None and record["refused_families"] == 1
+        assert record["promotable"] is False
+
+        run, record = LoopRun.distill(clean, minimum_controls=1, **params)
+        assert run.candidate is not None, run.refused
+        assert record["refused_families"] == 0 and record["promotable"] is True
