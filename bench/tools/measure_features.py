@@ -164,12 +164,74 @@ class Shallowest:
 
     LIMIT: ClassVar[int] = 2_000_000
     DEPTH: ClassVar[int] = 4
+    #: The most archive members looked at, so a huge archive costs a bounded read.
+    MEMBERS: ClassVar[int] = 20_000
+
+    @classmethod
+    def _wanted(cls, name: str) -> tuple[int, str] | None:
+        parts = [p for p in name.replace("\\", "/").split("/") if p and p != "."]
+        if (
+            not parts
+            or parts[-1] != "package.json"
+            or "node_modules" in parts
+            or len(parts) > cls.DEPTH
+        ):
+            return None
+        return len(parts), "/".join(parts)
+
+    @classmethod
+    def _tar(cls, path: Any) -> bytes | None:
+        import tarfile
+
+        best: tuple[tuple[int, str], Any] | None = None
+        with tarfile.open(path, "r:*") as archive:
+            for count, member in enumerate(archive, 1):
+                if count > cls.MEMBERS:
+                    break
+                key = (
+                    cls._wanted(member.name)
+                    if member.isfile() and member.size <= cls.LIMIT
+                    else None
+                )
+                if key is None:
+                    continue
+                if best is None or key < best[0]:
+                    best = (key, archive.extractfile(member).read())
+                if key[0] <= 2:
+                    break
+        return None if best is None else best[1]
+
+    @classmethod
+    def _zip(cls, path: Any) -> bytes | None:
+        import zipfile
+
+        with zipfile.ZipFile(path) as archive:
+            found = [
+                (key, info)
+                for info in archive.infolist()[: cls.MEMBERS]
+                if not info.is_dir()
+                and info.file_size <= cls.LIMIT
+                and (key := cls._wanted(info.filename))
+            ]
+            return archive.read(min(found, key=lambda kv: kv[0])[1]) if found else None
 
     @classmethod
     def read(cls, root: Any) -> bytes | None:
         from pathlib import Path
 
         base = Path(root)
+        if base.is_file():
+            import tarfile
+            import zipfile
+
+            try:
+                if zipfile.is_zipfile(base):
+                    return cls._zip(base)
+                if tarfile.is_tarfile(base):
+                    return cls._tar(base)
+            except (OSError, EOFError, ValueError, KeyError, tarfile.TarError, zipfile.BadZipFile):
+                return None
+            return None
         best: tuple[int, str] | None = None
         for path in base.rglob("package.json"):
             parts = path.relative_to(base).parts

@@ -250,3 +250,61 @@ class TestWhatTheScanCouldNotFinish:
             "crossed",
             "crossed_total",
         }
+
+
+class TestFindingTheManifestInAnArchive:
+    @staticmethod
+    def tar(path, members: dict[str, bytes], mode: str = "w:gz") -> None:
+        import io
+        import tarfile
+
+        with tarfile.open(path, mode) as archive:
+            for name, data in members.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+
+    def test_a_tarball_of_a_published_package_gives_its_manifest(self, tmp_path) -> None:
+        path = tmp_path / "p.tgz"
+        self.tar(
+            path,
+            {
+                "package/package.json": b'{"name": "top"}',
+                "package/lib/package.json": b'{"name": "deep"}',
+            },
+        )
+        assert json.loads(Shallowest.read(path))["name"] == "top"
+
+    def test_the_shallowest_manifest_is_taken_when_the_deep_one_comes_first(self, tmp_path) -> None:
+        path = tmp_path / "p.tar"
+        self.tar(
+            path,
+            {"a/b/package.json": b'{"name": "deep"}', "a/package.json": b'{"name": "top"}'},
+            mode="w",
+        )
+        assert json.loads(Shallowest.read(path))["name"] == "top"
+
+    def test_one_under_node_modules_is_not_the_packages_own(self, tmp_path) -> None:
+        path = tmp_path / "p.tgz"
+        self.tar(path, {"package/node_modules/x/package.json": b"{}"})
+        assert Shallowest.read(path) is None
+
+    def test_a_zip_gives_its_manifest(self, tmp_path) -> None:
+        import zipfile
+
+        path = tmp_path / "p.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("pkg/package.json", '{"name": "zipped"}')
+        assert json.loads(Shallowest.read(path))["name"] == "zipped"
+
+    def test_a_file_that_is_no_archive_and_a_broken_archive_give_none(self, tmp_path) -> None:
+        plain = tmp_path / "plain.bin"
+        plain.write_bytes(b"not an archive")
+        broken = tmp_path / "broken.tgz"
+        broken.write_bytes(b"\x1f\x8b" + b"\x00" * 20)
+        assert Shallowest.read(plain) is None and Shallowest.read(broken) is None
+
+    def test_a_member_over_the_size_limit_is_not_read(self, tmp_path) -> None:
+        path = tmp_path / "p.tgz"
+        self.tar(path, {"package/package.json": b" " * (Shallowest.LIMIT + 1)})
+        assert Shallowest.read(path) is None

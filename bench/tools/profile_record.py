@@ -101,6 +101,20 @@ class ProfileRecord:
         return wanted[:limit] if limit else wanted
 
     @staticmethod
+    def done_keys(files: list[str]) -> set[str]:
+        """The unit keys the given row files already hold (a file that is not there holds none): a run skips these."""
+        done: set[str] = set()
+        for name in files:
+            if not os.path.exists(name):
+                continue
+            for line in Path(name).read_text(encoding="utf-8").splitlines():
+                try:
+                    done.add(json.loads(line)["k"])
+                except (ValueError, KeyError):
+                    pass
+        return done
+
+    @staticmethod
     def shard_of(wanted: list[str], shard: int, shards: int) -> list[str]:
         """The units one shard scans: every `shards`-th, from `shard`."""
         return [k for i, k in enumerate(wanted) if i % shards == shard]
@@ -193,13 +207,7 @@ class ProfileRecord:
         )
         mine = cls.shard_of(wanted, shard, shards)
         target = f"/out/profrec-{tag}.jsonl"
-        done = set()
-        if os.path.exists(target):
-            for line in Path(target).read_text(encoding="utf-8").splitlines():
-                try:
-                    done.add(json.loads(line)["k"])
-                except ValueError:
-                    pass
+        done = cls.done_keys([target])
         todo = [k for k in mine if k not in done]
         print(f"SHARD {shard} OF {shards} UNITS {len(mine)} TODO {len(todo)}", flush=True)
         with open(target, "a", encoding="utf-8") as handle:
