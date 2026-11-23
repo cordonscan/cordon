@@ -24,7 +24,7 @@ from typing import Any, ClassVar
 
 from bench.cdi.age import Strata
 from bench.cdi.candidate import CandidateFactory
-from bench.cdi.census import Census, MissRow
+from bench.cdi.census import FACTS_EXIST, Census, MissRow
 from bench.cdi.distill import Distillation, Distiller, Unit
 from bench.cdi.families import Families
 from bench.cdi.leakage import FamilyLeakage
@@ -144,6 +144,36 @@ class LoopRun:
             train_dataset_digest=train_dataset_digest,
             manifests=manifests,
             refused_digests=refused_digests,
+        )
+
+    @classmethod
+    def behavioural_digests(
+        cls, records: Sequence[Mapping[str, Any]], legit: Iterable[Mapping[str, Any]]
+    ) -> frozenset[str]:
+        """The digests of the malicious releases the census finds a behavioural route for: facts exist that separate them
+        from the established legitimate releases."""
+        digest_of = {str(r["key"]): str(r.get("digest")) for r in records}
+        report = cls.census("route", records, legit)
+        return frozenset(digest_of[v.key] for v in report.verdicts if v.klass == FACTS_EXIST)
+
+    @classmethod
+    def make(
+        cls,
+        records: Sequence[Mapping[str, Any]],
+        legit: Iterable[Mapping[str, Any]],
+        misses: list[dict[str, Any]],
+        **candidate: Any,
+    ) -> dict[str, Any]:
+        """A candidate from `misses` by the factory, with both guards: a miss of a refused family is refused, and a candidate
+        that only names a sample is refused when the census finds a behavioural route for any of its misses."""
+        _, refused_digests = cls.refused(records)
+        behavioural = cls.behavioural_digests(records, legit)
+        route = any(str(miss.get("artifact_digest")) in behavioural for miss in misses)
+        return CandidateFactory.make_candidate(
+            source_misses=misses,
+            refused_digests=refused_digests,
+            behavioural_route=route,
+            **candidate,
         )
 
 

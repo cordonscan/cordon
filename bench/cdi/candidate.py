@@ -22,6 +22,9 @@ from .manifests import ManifestConflict, Manifests
 
 _KINDS = frozenset({"rule", "signal_combination", "feature", "model_update", "ecosystem_logic"})
 _LANES = frozenset({"rule_pack", "model"})
+#: A rule pack whose `signal` starts with one of these names an exact indicator (a sample, a hash, a name, a string). Every other
+#: signal is a capability or an intent: a behaviour that holds across samples.
+INDICATOR_PREFIXES = ("indicator.", "hash.", "name.", "string.", "sample.", "host.")
 #: What a declarative rule may name: its id and version, where it applies and what it emits. A key outside this list is
 #: code (a script, a handler, an expression to run) or something the loader does not read, and a candidate carrying one is
 #: refused before it exists.
@@ -84,6 +87,7 @@ class CandidateFactory:
         rule_pack: dict[str, Any] | None = None,
         datasets: list[str] | None = None,
         refused_digests: frozenset[str] = frozenset(),
+        behavioural_route: bool = False,
     ) -> dict[str, Any]:
         if kind not in _KINDS:
             raise FactoryRejection(f"kind {kind!r} not in {sorted(_KINDS)}")
@@ -91,6 +95,11 @@ class CandidateFactory:
             raise FactoryRejection(f"lane {lane!r} not in {sorted(_LANES)}")
         if lane == "rule_pack" and not rule_pack:
             raise FactoryRejection("a rule_pack candidate must carry a declarative rule_pack")
+        if behavioural_route and CandidateFactory.names_a_sample(rule_pack):
+            raise FactoryRejection(
+                "a candidate that only names a sample is refused: the misses have a behavioural route (facts exist that separate "
+                "them from legitimate releases), so the behaviour is what is distilled; exact indicators are kept apart"
+            )
         if rule_pack:
             CandidateFactory.require_declarative(rule_pack)
         if not source_misses:
@@ -142,6 +151,7 @@ class CandidateFactory:
         train_dataset_digest: str,
         manifests: Manifests,
         refused_digests: frozenset[str] = frozenset(),
+        behavioural_route: bool = False,
     ) -> dict[str, Any]:
         return CandidateFactory.make_candidate(
             candidate_id="cdi.skill.file_exfil",
@@ -365,6 +375,13 @@ class CandidateFactory:
         rejected["status"] = "rejected"
         rejected["rejection_reason"] = reason
         return schemas.Schemas.validate("CandidateDetector", rejected)
+
+    @staticmethod
+    def names_a_sample(rule_pack: dict[str, Any] | None) -> bool:
+        """Whether a rule pack matches an exact indicator (a sample, hash, name, string or host) and nothing more general: its signal
+        is one of `INDICATOR_PREFIXES`. A pack with no signal names nothing, so it is not one."""
+        signal = (rule_pack or {}).get("signal")
+        return isinstance(signal, str) and signal.startswith(INDICATOR_PREFIXES)
 
     @staticmethod
     def require_declarative(rule_pack: dict[str, Any]) -> None:

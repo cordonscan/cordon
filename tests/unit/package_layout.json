@@ -2447,7 +2447,8 @@
     "test_improvement_report.py": "bench/cdi",
     "test_family_leakage.py": "bench/cdi",
     "test_age_strata.py": "bench/cdi",
-    "test_loop_run.py": "bench/cdi"
+    "test_loop_run.py": "bench/cdi",
+    "test_sample_naming.py": "bench/cdi"
   },
   "shims": {
     "intel/provenance/_der": {
