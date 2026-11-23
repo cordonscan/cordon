@@ -212,7 +212,8 @@ class TestTheSealedAssertion:
             "class Harness:\n"
             "    @staticmethod\n"
             "    def units(name, which):\n"
-            "        return [{'k': 'in1'}, {'k': 'out1'}] if name == 'DEVMAL' else [{'k': 'in1'}]\n"
+            "        return [{'k': 'in1'}, {'k': 'out1'}] if name == 'DEVMAL' else [{'k': 'in1'}]\n",
+            encoding="utf-8",
         )
         listed = tmp_path / "list.jsonl"
         listed.write_text(json.dumps({"file": "in1"}) + "\n", encoding="utf-8")
@@ -220,7 +221,8 @@ class TestTheSealedAssertion:
         runner.write_text(
             "import sys\nsys.path.insert(0, %r)\nimport sealed_assert\n"
             "sealed_assert.sys.path[:0] = [%r]\nsealed_assert.SealedAssert.main()\n"
-            % (str(TOOLS), str(lever))
+            % (str(TOOLS), str(lever)),
+            encoding="utf-8",
         )
         done = subprocess.run(
             [sys.executable, str(runner), str(listed)], capture_output=True, text=True, check=False
