@@ -244,12 +244,14 @@ class ProfileRecord:
                 )
                 row["schema"] = features.get("schema", "")
                 row["area"] = verdict.get("area", "")
+                measure_started = time.monotonic()
                 row["measure"] = {
                     **MeasureFeatures.row(Shallowest.read(paths[key])),
                     "incomplete": Incomplete.of(
                         (f.rule_id for f in result.findings), result.content_complete
                     ),
                 }
+                row["measure_t"] = round(time.monotonic() - measure_started, 3)
                 if os.environ.get("FULL"):
                     row["features"] = features.get("values", {})
                 if os.environ.get("FINDINGS"):
