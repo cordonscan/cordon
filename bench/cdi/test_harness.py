@@ -198,3 +198,35 @@ class TestEachSideHasItsOwnHomeTempAndCache:
         assert set(seen) == {"base", "candidate"}
         for name in SideEnvironment.VARIABLES:
             assert seen["base"][name] != seen["candidate"][name]
+
+
+class TestWhatTheMutationsFound:
+    def test_a_side_declared_with_a_bad_commit_is_refused_at_the_start_too(self, tmp_path: Path) -> None:
+        base, cand, _, _, digests = Kit.declared(tmp_path)
+        with pytest.raises(BadDeclaration, match="not a commit hash"):
+            PairRun.start({**base, "commit": "main"}, cand, digests)
+
+    @pytest.mark.parametrize("commit,ok", [("a" * 6, False), ("a" * 7, True), ("a" * 40, True), ("a" * 41, False), ("", False)])
+    def test_a_commit_is_seven_to_forty_hex_characters(self, commit: str, ok: bool) -> None:
+        if ok:
+            assert PairRun.declare("base", commit, "0" * 64)["commit"] == commit
+        else:
+            with pytest.raises(BadDeclaration, match="not a commit hash"):
+                PairRun.declare("base", commit, "0" * 64)
+
+    def test_a_compiled_cache_and_a_file_of_another_kind_do_not_change_the_digest(self, tmp_path: Path) -> None:
+        root = Kit.tree(tmp_path / "t", "x: 1\n")
+        before = TreeDigest.of_directory(root)
+        (root / "__pycache__").mkdir()
+        (root / "__pycache__" / "engine.py").write_text("cached\n", encoding="utf-8")
+        (root / "notes.txt").write_text("not source\n", encoding="utf-8")
+        assert TreeDigest.of_directory(root) == before
+
+    def test_a_directory_is_not_a_file_of_the_tree(self, tmp_path: Path) -> None:
+        root = Kit.tree(tmp_path / "t", "x: 1\n")
+        before = TreeDigest.of_directory(root)
+        (root / "folder.py").mkdir()
+        assert TreeDigest.of_directory(root) == before
+
+    def test_a_rows_digest_does_not_depend_on_the_order_its_keys_were_written_in(self) -> None:
+        assert Row.seal({"a": 1, "b": 2}) == Row.seal({"b": 2, "a": 1})

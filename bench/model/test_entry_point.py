@@ -209,3 +209,24 @@ class TestTheSameListAndSeedGiveTheSameModelByteForByte:
     def test_a_missing_list_is_refused(self, train, tmp_path: Path) -> None:
         args = argparse.Namespace(train=tmp_path / "none.txt", seed=1, work=tmp_path)
         assert train.Training.fixture(args) == 2
+
+
+class TestWhatTheMutationsFound:
+    def test_the_environment_keeps_everything_else_and_names_the_grant_once(self, monkeypatch) -> None:
+        monkeypatch.setenv("CORDON_KEEP_ME", "yes")
+        env = area.EntryPoint.environment()
+        assert env["CORDON_KEEP_ME"] == "yes" and env[area.EntryPoint.ENV] == str(os.getpid())
+
+    def test_where_the_parents_command_line_cannot_be_read_the_grant_alone_decides(self, monkeypatch) -> None:
+        monkeypatch.setenv(area.EntryPoint.ENV, "4242")
+        monkeypatch.setattr(area.Path, "exists", lambda self: False)
+        assert area.EntryPoint.granted(parent=4242) is True
+        assert area.EntryPoint.granted(parent=4243) is False
+
+    def test_a_command_line_that_is_not_text_is_read_without_failing(self, monkeypatch) -> None:
+        monkeypatch.setenv(area.EntryPoint.ENV, "4242")
+        monkeypatch.setattr(area.Path, "exists", lambda self: True)
+        monkeypatch.setattr(area.Path, "read_bytes", lambda self: b"\xff\xfe python train.py\x00--area\x00fixture")
+        assert area.EntryPoint.granted(parent=4242) is True
+        monkeypatch.setattr(area.Path, "read_bytes", lambda self: b"\xff\xfe python other.py")
+        assert area.EntryPoint.granted(parent=4242) is False
