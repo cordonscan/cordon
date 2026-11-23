@@ -2443,12 +2443,12 @@
     "test_zip_views_agree.py": "sources",
     "test_zstd.py": "intel/store",
     "test_prepush_performance.py": "engine/performance",
-    "test_improvement_report.py": "bench/cdi",
-    "test_family_leakage.py": "bench/cdi",
-    "test_age_strata.py": "bench/cdi",
-    "test_loop_run.py": "bench/cdi",
-    "test_sample_naming.py": "bench/cdi",
-    "test_miss_batch.py": "bench/cdi"
+    "test_improvement_report.py": "bench/loop",
+    "test_family_leakage.py": "bench/loop",
+    "test_age_strata.py": "bench/loop",
+    "test_loop_run.py": "bench/loop",
+    "test_sample_naming.py": "bench/loop",
+    "test_miss_batch.py": "bench/loop"
   },
   "shims": {
     "intel/provenance/_der": {
