@@ -19,7 +19,7 @@ The run's record carries counts and stratum labels only: no unit key, digest or 
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, ClassVar
 
 from bench.cdi.age import Strata
@@ -29,6 +29,7 @@ from bench.cdi.distill import Distillation, Distiller, Unit
 from bench.cdi.families import Families
 from bench.cdi.leakage import FamilyLeakage
 from bench.cdi.miss_batch import MissBatch
+from bench.cdi.pretest import PreTest
 
 
 class LoopRun:
@@ -177,6 +178,44 @@ class LoopRun:
             **candidate,
         )
 
+
+    @classmethod
+    def advance(
+        cls,
+        candidate: str,
+        ecosystem: str,
+        *,
+        families_caught: Sequence[str],
+        own_family: str,
+        legit_hits: int,
+        legit_units: int,
+        milliseconds: float,
+        budget_ms: float,
+        gate: Callable[[str], Mapping[str, Any]],
+        shadow: Callable[[str], Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """A candidate through the stages in their order, each one only if the one before let it through: the pre-test
+        (`PreTest.decide`), then `gate` (a candidate id in, a record with `decision` out), then `shadow` the same. The
+        first stage that drops it ends the run: the record names it (`stopped_at`) and holds that stage's own record, and
+        a stage after it is not called at all."""
+        pretest = PreTest.decide(
+            candidate,
+            ecosystem,
+            families_caught=families_caught,
+            own_family=own_family,
+            legit_hits=legit_hits,
+            legit_units=legit_units,
+            milliseconds=milliseconds,
+            budget_ms=budget_ms,
+        )
+        record: dict[str, Any] = {"candidate": candidate, "ecosystem": ecosystem, "pretest": pretest}
+        if pretest["decision"] != "proceed":
+            return {**record, "decision": "drop", "stopped_at": "pretest"}
+        for stage, run in (("gate", gate), ("shadow", shadow)):
+            record[stage] = dict(run(candidate))
+            if record[stage].get("decision") != "proceed":
+                return {**record, "decision": "drop", "stopped_at": stage}
+        return {**record, "decision": "proceed", "stopped_at": None}
     @classmethod
     def misses(
         cls,

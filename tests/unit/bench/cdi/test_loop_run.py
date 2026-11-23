@@ -194,3 +194,71 @@ class TestStrataAndTheirControls:
             "strata_short",
             "promotable",
         }
+
+
+class Stages:
+    """Stand-ins for the gate and the shadow run that say what they were asked and answer as told."""
+
+    def __init__(self, gate: str = "proceed", shadow: str = "proceed") -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.answers = {"gate": gate, "shadow": shadow}
+
+    def run(self, stage: str):
+        def answer(candidate: str) -> dict[str, Any]:
+            self.calls.append((stage, candidate))
+            return {"decision": self.answers[stage], "stage": stage}
+
+        return answer
+
+
+class TestACandidateGoesThroughTheStagesInOrder:
+    @staticmethod
+    def advance(stages: Stages, *, hits: int, units: int = 4000, families=("a", "b", "c")) -> dict[str, Any]:
+        return LoopRun.advance(
+            "cand-1",
+            "npm",
+            families_caught=families,
+            own_family="own",
+            legit_hits=hits,
+            legit_units=units,
+            milliseconds=10.0,
+            budget_ms=100.0,
+            gate=stages.run("gate"),
+            shadow=stages.run("shadow"),
+        )
+
+    def test_a_candidate_that_fires_on_five_percent_of_the_legitimate_units_is_dropped_at_the_pretest(self) -> None:
+        stages = Stages()
+        record = self.advance(stages, hits=200)
+        assert (record["decision"], record["stopped_at"]) == ("drop", "pretest")
+        assert record["pretest"]["decision"] == "drop" and record["pretest"]["reasons"]
+        assert record["pretest"]["legit"]["k"] == 200 and record["pretest"]["legit"]["n"] == 4000
+        assert record["pretest"]["legit"]["upper"] > 0.05
+
+    def test_neither_the_gate_nor_the_shadow_run_is_asked_about_it(self) -> None:
+        stages = Stages()
+        record = self.advance(stages, hits=200)
+        assert stages.calls == [] and "gate" not in record and "shadow" not in record
+
+    def test_a_sound_candidate_goes_to_the_gate_and_then_the_shadow_run_in_that_order(self) -> None:
+        stages = Stages()
+        record = self.advance(stages, hits=0)
+        assert stages.calls == [("gate", "cand-1"), ("shadow", "cand-1")]
+        assert (record["decision"], record["stopped_at"]) == ("proceed", None)
+        assert record["pretest"]["decision"] == "proceed"
+
+    def test_a_candidate_the_gate_refuses_is_never_run_in_shadow(self) -> None:
+        stages = Stages(gate="drop")
+        record = self.advance(stages, hits=0)
+        assert stages.calls == [("gate", "cand-1")] and record["stopped_at"] == "gate"
+        assert "shadow" not in record
+
+    def test_a_candidate_the_shadow_run_refuses_is_dropped_there_with_both_earlier_records(self) -> None:
+        stages = Stages(shadow="drop")
+        record = self.advance(stages, hits=0)
+        assert record["stopped_at"] == "shadow" and record["gate"]["decision"] == "proceed"
+
+    def test_too_few_families_out_of_family_also_stops_it_before_the_gate(self) -> None:
+        stages = Stages()
+        record = self.advance(stages, hits=0, families=("own",))
+        assert record["stopped_at"] == "pretest" and stages.calls == []
