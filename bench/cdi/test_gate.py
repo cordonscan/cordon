@@ -298,3 +298,21 @@ class TestTheWilsonBoundsEveryBarRestsOn:
         for k, n in [(0, 5), (5, 5), (2, 7), (30, 31)]:
             low, high = Gate.wilson(k, n)
             assert 0.0 <= low <= k / n <= high <= 1.0
+
+
+class TestTheSlowestScansTheGateReads:
+    def test_the_p99_of_a_hundred_scans_is_the_slowest_one(self) -> None:
+        rows = {f"u{i}": {"seconds": float(i)} for i in range(1, 101)}
+        assert Gate.p99(rows) == 100.0
+
+    def test_the_p99_of_two_hundred_scans_skips_the_slowest_one_and_a_half(self) -> None:
+        rows = {f"u{i}": {"seconds": float(i)} for i in range(1, 201)}
+        assert Gate.p99(rows) == 199.0
+
+    def test_one_scan_is_its_own_p99_and_none_is_zero(self) -> None:
+        assert Gate.p99({"a": {"seconds": 7.5}}) == 7.5
+        assert Gate.p99({}) == 0.0
+
+    def test_a_scan_with_no_time_counts_as_no_time(self) -> None:
+        assert Gate.p99({"a": {}, "b": {"seconds": None}, "c": {"seconds": 3.0}}) == 3.0
+        assert Gate.p99({"a": {}, "b": {"seconds": None}}) == 0.0
