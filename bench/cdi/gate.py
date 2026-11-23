@@ -85,7 +85,7 @@ class Gate:
         p = k / n
         d = 1 + Z * Z / n
         m = Z * math.sqrt(p * (1 - p) / n + Z * Z / (4 * n * n))
-        return ((p + Z * Z / (2 * n) - m) / d, (p + Z * Z / (2 * n) + m) / d)
+        return (max(0.0, (p + Z * Z / (2 * n) - m) / d), min(1.0, (p + Z * Z / (2 * n) + m) / d))
 
     @staticmethod
     def read_scans(path: str) -> dict[str, dict[str, Any]]:
