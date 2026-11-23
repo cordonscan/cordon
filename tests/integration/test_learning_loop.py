@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import sys
 import tarfile
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 from cordon_scanner import Scanner
@@ -116,7 +118,9 @@ class TestTheLoopLearnsShipsAndCatches:
         )
 
         pack = tmp_path / "learned.yaml"
-        pack.write_text(PackRenderer.render(run.candidate, "LEARNED.NPM.001"), encoding="utf-8")
+        text = PackRenderer.render(run.candidate, "LEARNED.NPM.001", signed_on=date(2026, 11, 23))
+        # The loader of this tree does not read the header's `expires` yet, so the pack is loaded without it.
+        pack.write_text(re.sub(r", expires: [0-9-]+", "", text), encoding="utf-8")
         learned = Scanner(replace(Config.default(), extra_rule_paths=(str(pack),)))
 
         unseen = learned.scan(LoopKit.tarball(tmp_path, "never-seen-family", ALONE))

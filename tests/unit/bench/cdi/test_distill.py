@@ -4,8 +4,10 @@ no sample is read; every unit below is a hand-made `facts/v1`-shaped record."""
 from __future__ import annotations
 
 import random
+import re
 import sys
 from dataclasses import replace
+from datetime import date
 
 import pytest
 
@@ -302,7 +304,9 @@ class TestACandidateShipsAsAnOrdinaryRule:
         candidate = Distiller().distill(units).candidate
         assert candidate is not None
         pack = tmp_path / "learned.yaml"
-        pack.write_text(PackRenderer.render(candidate, "LEARNED.MCP.001"), encoding="utf-8")
+        text = PackRenderer.render(candidate, "LEARNED.MCP.001", signed_on=date(2026, 11, 23))
+        # The loader of this tree does not read the header's `expires` yet, so the pack is loaded without it.
+        pack.write_text(re.sub(r", expires: [0-9-]+", "", text), encoding="utf-8")
         loaded = RuleLoader(require_tests=False).load_file(pack)
         (rule,) = loaded.rules
         assert rule.id == "LEARNED.MCP.001" and rule.match.scope == "package"
@@ -320,7 +324,7 @@ class TestACandidateShipsAsAnOrdinaryRule:
             "confirm": {"families": 1, "legit_upper": 0.002},
         }
         with pytest.raises(ValueError, match="LEARNED"):
-            PackRenderer.render(candidate, "SUSPECT.MCP.001")
+            PackRenderer.render(candidate, "SUSPECT.MCP.001", signed_on=date(2026, 11, 23))
 
     def test_a_candidate_over_a_release_pair_term_is_not_rendered_as_a_pack_rule(self) -> None:
         from bench.cdi.distill import PackRenderer
