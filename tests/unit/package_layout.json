@@ -2445,7 +2445,8 @@
     "test_zstd.py": "intel/store",
     "test_prepush_performance.py": "engine/performance",
     "test_improvement_report.py": "bench/cdi",
-    "test_family_leakage.py": "bench/cdi"
+    "test_family_leakage.py": "bench/cdi",
+    "test_age_strata.py": "bench/cdi"
   },
   "shims": {
     "intel/provenance/_der": {
