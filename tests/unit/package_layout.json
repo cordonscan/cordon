@@ -2444,8 +2444,9 @@
     "test_zip_views_agree.py": "sources",
     "test_zstd.py": "intel/store",
     "test_prepush_performance.py": "engine/performance",
-    "test_refit_tools.py": "bench",
-    "test_measure_features.py": "bench"
+    "test_refit_tools.py": "bench/tools",
+    "test_measure_features.py": "bench/tools",
+    "test_concealment_features.py": "bench/tools"
   },
   "shims": {
     "intel/provenance/_der": {

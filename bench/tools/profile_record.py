@@ -125,6 +125,7 @@ class ProfileRecord:
         import dataclasses
 
         import lever_pair
+        from concealment_features import Concealment
         from measure_features import Incomplete, MeasureFeatures, Shallowest
 
         from cordon_scanner import Scanner
@@ -247,6 +248,7 @@ class ProfileRecord:
                 measure_started = time.monotonic()
                 row["measure"] = {
                     **MeasureFeatures.row(Shallowest.read(paths[key])),
+                    "concealment": Concealment.of(paths[key]),
                     "incomplete": Incomplete.of(
                         (f.rule_id for f in result.findings), result.content_complete
                     ),
