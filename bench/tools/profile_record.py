@@ -101,6 +101,23 @@ class ProfileRecord:
         return wanted[:limit] if limit else wanted
 
     @staticmethod
+    def mcp_claims(path: Any, verdict: dict) -> dict[str, Any]:
+        """The measure-only MCP claims of a package (`McpClaims.record`), or nothing: when the scanner under test does
+        not have them, when the package has no tool description, or when its code cannot be read."""
+        try:
+            from concealment_features import Concealment
+
+            from cordon_scanner.detect.agents.measure.mcp_claims import McpClaims
+        except ImportError:
+            return {}
+        sources = [
+            (name, data.decode("utf-8", errors="replace"))
+            for name, data in Concealment.named(Path(path))
+        ]
+        package = verdict.get("package") if isinstance(verdict.get("package"), dict) else {}
+        return dict(McpClaims.record(sources, package).get("measure", {}))
+
+    @staticmethod
     def done_keys(files: list[str]) -> set[str]:
         """The unit keys the given row files already hold (a file that is not there holds none): a run skips these."""
         done: set[str] = set()
@@ -254,6 +271,14 @@ class ProfileRecord:
                     ),
                 }
                 row["measure_t"] = round(time.monotonic() - measure_started, 3)
+                # Where the package's files run from (`ScanResult.places` is not in the scan's JSON), each place's paths.
+                row["places"] = {
+                    place: sorted(places)[:2000]
+                    for place, places in sorted((result.places or {}).items())
+                }
+                claims = ProfileRecord.mcp_claims(paths[key], verdict)
+                if claims:
+                    row["measure"].update(claims)
                 if os.environ.get("FULL"):
                     row["features"] = features.get("values", {})
                 if os.environ.get("FINDINGS"):

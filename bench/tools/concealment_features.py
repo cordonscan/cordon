@@ -136,8 +136,8 @@ class Concealment:
         return lowered.endswith(cls.CODE) and "node_modules/" not in lowered
 
     @classmethod
-    def _members(cls, path: Path) -> Iterator[bytes]:
-        """The bytes of the package's code files, each cut at `PER_FILE`, in order, within the file and byte bounds."""
+    def named(cls, path: Path) -> Iterator[tuple[str, bytes]]:
+        """The package's code files as (name, bytes), each cut at `PER_FILE`, within the file and byte bounds."""
         taken = 0
         if path.is_dir():
             for count, found in enumerate(
@@ -147,7 +147,7 @@ class Concealment:
                     return
                 data = found.read_bytes()[: cls.PER_FILE]
                 taken += len(data)
-                yield data
+                yield found.as_posix(), data
             return
         if zipfile.is_zipfile(path):
             with zipfile.ZipFile(path) as archive:
@@ -162,7 +162,7 @@ class Concealment:
                     with archive.open(info) as handle:
                         data = handle.read(cls.PER_FILE)
                     taken += len(data)
-                    yield data
+                    yield info.filename, data
             return
         if tarfile.is_tarfile(path):
             with tarfile.open(path, "r:*") as archive:
@@ -177,7 +177,13 @@ class Concealment:
                         data = handle.read(cls.PER_FILE)
                         used += 1
                         taken += len(data)
-                        yield data
+                        yield member.name, data
+
+    @classmethod
+    def _members(cls, path: Path) -> Iterator[bytes]:
+        """The bytes of the package's code files, in order, within the file and byte bounds."""
+        for _, data in cls.named(path):
+            yield data
 
     @classmethod
     def of(cls, path: Any) -> dict[str, Any]:

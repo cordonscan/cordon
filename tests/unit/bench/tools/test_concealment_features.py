@@ -8,6 +8,7 @@ import json
 import sys
 import tarfile
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -154,3 +155,41 @@ class TestReadingAPackage:
         assert Concealment.of(path)["files"] == 3
         monkeypatch.setattr(Concealment, "PER_FILE", 100)
         assert Concealment.of(path)["longest_line_max"] <= 100
+
+
+class TestTheNamesOfTheCodeFiles:
+    def test_each_code_file_is_given_with_its_name_in_a_tarball_a_zip_and_a_folder(
+        self, tmp_path
+    ) -> None:
+        members = {
+            "package/index.js": HAND,
+            "package/lib/a.py": MINIFIED,
+            "package/readme.md": b"x" * 100,
+        }
+        tar = tmp_path / "p.tgz"
+        TestReadingAPackage.tarball(tar, members)
+        zipped = tmp_path / "p.zip"
+        with zipfile.ZipFile(zipped, "w") as archive:
+            for name, data in members.items():
+                archive.writestr(name, data)
+        folder = tmp_path / "folder"
+        for name, data in members.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_bytes(data)
+        for source in (tar, zipped, folder):
+            found = {Path(name).name: data for name, data in Concealment.named(source)}
+            assert found == {"index.js": HAND, "a.py": MINIFIED}, source
+
+    def test_the_bytes_alone_are_what_the_features_are_made_from(self, tmp_path) -> None:
+        tar = tmp_path / "p.tgz"
+        TestReadingAPackage.tarball(tar, {"package/index.js": HAND})
+        assert list(Concealment._members(tar)) == [HAND]
+
+
+class TestTheMcpClaimsMergeIsGuarded:
+    def test_a_scanner_without_the_claims_gives_nothing_and_never_raises(self, tmp_path) -> None:
+        from profile_record import ProfileRecord
+
+        tar = tmp_path / "p.tgz"
+        TestReadingAPackage.tarball(tar, {"package/index.js": HAND})
+        assert ProfileRecord.mcp_claims(tar, {"package": {}}) in ({}, {"mcp_claims": {}})
