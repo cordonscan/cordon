@@ -11,7 +11,7 @@ from support import ROOT as REPO
 
 sys.path.insert(0, str(REPO / "bench" / "tools"))
 
-from measure_features import MeasureFeatures, Shallowest
+from measure_features import Incomplete, MeasureFeatures, Shallowest
 
 from cordon_scanner.decide.feature_schema import FeatureSchema
 
@@ -218,3 +218,35 @@ class TestFindingTheManifestOfAnUnpackedPackage:
     def test_a_manifest_below_the_depth_limit_is_not_read(self, tmp_path) -> None:
         self.write(tmp_path, "a/b/c/d/e/package.json", {"name": "far"})
         assert Shallowest.read(tmp_path) is None
+
+
+class TestWhatTheScanCouldNotFinish:
+    def test_each_crossed_limit_is_counted_by_its_rule(self) -> None:
+        found = Incomplete.of(
+            [
+                "OPERATIONAL.ARCHIVE.REJECTED",
+                "SUSPECT.X.001",
+                "OPERATIONAL.ARCHIVE.REJECTED",
+                "OPERATIONAL.SCAN.TIMEOUT",
+            ],
+            False,
+        )
+        assert found == {
+            "content_complete": False,
+            "crossed": {"OPERATIONAL.ARCHIVE.REJECTED": 2, "OPERATIONAL.SCAN.TIMEOUT": 1},
+            "crossed_total": 3,
+        }
+
+    def test_a_scan_that_read_everything_records_none_crossed(self) -> None:
+        assert Incomplete.of(["SUSPECT.X.001"], True) == {
+            "content_complete": True,
+            "crossed": {},
+            "crossed_total": 0,
+        }
+
+    def test_only_rule_ids_and_counts_are_kept(self) -> None:
+        assert set(Incomplete.of(["OPERATIONAL.SCAN.LIMIT"], False)) == {
+            "content_complete",
+            "crossed",
+            "crossed_total",
+        }

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__))]
-from measure_features import MeasureFeatures, Shallowest  # noqa: E402
+from measure_features import Incomplete, MeasureFeatures, Shallowest  # noqa: E402
 from profile_offline import ProfileOffline  # noqa: E402
 
 
@@ -236,7 +236,12 @@ class ProfileRecord:
                 )
                 row["schema"] = features.get("schema", "")
                 row["area"] = verdict.get("area", "")
-                row["measure"] = MeasureFeatures.row(Shallowest.read(paths[key]))
+                row["measure"] = {
+                    **MeasureFeatures.row(Shallowest.read(paths[key])),
+                    "incomplete": Incomplete.of(
+                        (f.rule_id for f in result.findings), result.content_complete
+                    ),
+                }
                 if os.environ.get("FULL"):
                     row["features"] = features.get("values", {})
                 if os.environ.get("FINDINGS"):

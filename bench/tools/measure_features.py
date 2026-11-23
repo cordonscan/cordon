@@ -182,3 +182,22 @@ class Shallowest:
             return None
         path = Path(best[1])
         return path.read_bytes() if path.stat().st_size <= cls.LIMIT else None
+
+
+class Incomplete:
+    """What a scan could not finish, from the rule ids of its operational findings: which limit was crossed and how often,
+    and whether the scan read all of the content. Counts and rule ids only."""
+
+    PREFIX: ClassVar[str] = "OPERATIONAL."
+
+    @classmethod
+    def of(cls, rule_ids: Iterable[str], content_complete: bool) -> dict[str, Any]:
+        crossed: dict[str, int] = {}
+        for rule in rule_ids:
+            if rule.startswith(cls.PREFIX):
+                crossed[rule] = crossed.get(rule, 0) + 1
+        return {
+            "content_complete": bool(content_complete),
+            "crossed": dict(sorted(crossed.items())),
+            "crossed_total": sum(crossed.values()),
+        }
