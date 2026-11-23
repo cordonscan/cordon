@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__))]
-from measure_features import Incomplete, MeasureFeatures, Shallowest  # noqa: E402
 from profile_offline import ProfileOffline  # noqa: E402
 
 
@@ -112,6 +111,7 @@ class ProfileRecord:
         import dataclasses
 
         import lever_pair
+        from measure_features import Incomplete, MeasureFeatures, Shallowest
 
         from cordon_scanner import Scanner
         from cordon_scanner.decide.policy import PolicyGate
