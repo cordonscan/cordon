@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from bench.cdi.gate import Gate
 
 from cordon_scanner.intel.provenance._ed25519_signer import Ed25519Signer
