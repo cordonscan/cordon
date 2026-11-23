@@ -336,7 +336,7 @@ class TestACandidateShipsAsAnOrdinaryRule:
             "confirm": {"families": 1, "legit_upper": 0.002},
         }
         with pytest.raises(ValueError, match="not scanner-computable"):
-            PackRenderer.render(candidate, "LEARNED.NPM.001")
+            PackRenderer.render(candidate, "LEARNED.NPM.001", signed_on=date(2026, 11, 23))
 
 
 class TestOneDistillationReadsOneFactsVersion:
