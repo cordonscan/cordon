@@ -28,6 +28,7 @@ from bench.cdi.census import FACTS_EXIST, Census, MissRow
 from bench.cdi.distill import Distillation, Distiller, Unit
 from bench.cdi.families import Families
 from bench.cdi.leakage import FamilyLeakage
+from bench.cdi.miss_batch import MissBatch
 
 
 class LoopRun:
@@ -175,6 +176,20 @@ class LoopRun:
             behavioural_route=route,
             **candidate,
         )
+
+    @classmethod
+    def misses(
+        cls,
+        window: str,
+        records: Sequence[Mapping[str, Any]],
+        legit: Iterable[Mapping[str, Any]],
+        facts: Mapping[str, Mapping[str, Any]],
+        recorded: Iterable[str],
+        tests: Mapping[str, str],
+    ) -> dict[str, Any]:
+        """The window's census, and from it the DetectionMiss record of every new confirmed miss (`MissBatch`): the step the
+        loop runs on every batch, with no one writing a record."""
+        return MissBatch.run(cls.census(window, records, legit), facts, recorded, tests)
 
 
 __all__ = ["LoopRun"]
