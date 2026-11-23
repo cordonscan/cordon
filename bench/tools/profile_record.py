@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__))]
+import measure_features  # noqa: E402
 import profile_offline  # noqa: E402
 
 LEGACY = (1_000_000, 50)
@@ -64,10 +65,11 @@ def main():
     import dataclasses
 
     import lever_pair
+
     from cordon_scanner import Scanner
+    from cordon_scanner.decide.policy import PolicyGate
     from cordon_scanner.detect.code.reached_flows import ReachedFlows
     from cordon_scanner.engine.engine import Engine
-    from cordon_scanner.decide.policy import PolicyGate
     from cordon_scanner.engine.isolation.analysis_facts import ParentAnalysis
     from cordon_scanner.foundation.config.settings import Config
 
@@ -149,6 +151,7 @@ def main():
             features = verdict.get("features") if isinstance(verdict.get("features"), dict) else {}
             row["schema"] = features.get("schema", "")
             row["area"] = verdict.get("area", "")
+            row["measure"] = measure_features.MeasureFeatures.row(measure_features.Shallowest.read(paths[key]))
             if os.environ.get("FULL"):
                 row["features"] = features.get("values", {})
             if os.environ.get("FINDINGS"):
