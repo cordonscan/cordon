@@ -152,9 +152,10 @@ class Rollout:
 
     def _save_state(self, done: dict[str, dict[str, str]]) -> None:
         if self.state_file is not None:
-            self.state_file.write_text(
-                json.dumps(done, indent=1, sort_keys=True) + "\n", encoding="utf-8"
-            )
+            from cordon_scanner.integrate.plan import Files
+
+            # Atomic: an interrupted rollout never leaves half a state file to resume from.
+            Files.write(self.state_file, json.dumps(done, indent=1, sort_keys=True) + "\n")
 
 
 __all__ = ["Outcome", "Rollout"]

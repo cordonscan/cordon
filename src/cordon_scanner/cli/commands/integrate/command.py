@@ -463,6 +463,10 @@ class IntegrateCommand:
         placement = Placement()
         if chosen.config:
             placement.extend(RepoConfig.place(root))
+        if chosen.hooks or chosen.config:
+            from cordon_scanner.integrate.scripts import Scripts
+
+            placement.extend(Scripts.place(root, facts))
         if chosen.hooks:
             placement.extend(Hooks.place(root))
         for agent in dict.fromkeys(chosen.agents):

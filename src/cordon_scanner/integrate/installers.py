@@ -9,10 +9,13 @@ one the guard would pass through unscanned.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from cordon_scanner.integrate.project import Directory
 
 
@@ -104,10 +107,25 @@ class Installers:
             return cls.LANGUAGES[target]
         return (target,)
 
+    #: Directory names Cordon puts into a shell command: anything else could change the command.
+    SAFE_DIRECTORY: ClassVar[re.Pattern[str]] = re.compile(r"[\w./+@-]+(?: [\w./+@-]+)*")
+
     @classmethod
-    def step(cls, ecosystem: str, directory: Directory) -> InstallStep | NoStep:
+    def step(
+        cls, ecosystem: str, directory: Directory, root: Path | None = None
+    ) -> InstallStep | NoStep:
         files = set(directory.lockfiles) | set(directory.manifests)
         where = directory.path
+        if not cls.SAFE_DIRECTORY.fullmatch(where):
+            return NoStep(
+                where,
+                "its directory name holds characters Cordon will not put into a shell command; "
+                "the scan still reads it",
+            )
+        if root is not None:
+            files |= {f".content:{name}" for name in cls._content_markers(root / where)}
+        if (root is not None) and ((root / where / ".yarnrc.yml").is_file()):
+            files.add(".yarnrc.yml")
         chooser = getattr(cls, f"_{ecosystem}", None)
         if chooser is not None:
             chosen: InstallStep | NoStep | None = chooser(where, files)
@@ -119,6 +137,19 @@ class Installers:
             where,
             "no lockfile here, so an install cannot be checked ahead of time; commit the lockfile",
         )
+
+    @staticmethod
+    def _content_markers(directory: Path) -> set[str]:
+        """What a step depends on beyond file names: whether pinned requirements carry hashes."""
+        markers: set[str] = set()
+        for name in ("requirements.txt",):
+            try:
+                text = (directory / name).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if "--hash=" in text:
+                markers.add(f"{name}:hashed")
+        return markers
 
     @staticmethod
     def _npm(where: str, files: set[str]) -> InstallStep | NoStep | None:
@@ -134,10 +165,12 @@ class Installers:
                 "installs exactly the lockfile, every package scanned first",
             )
         if "yarn.lock" in files:
+            # Yarn 2 and later (a .yarnrc.yml beside the lockfile) spell it --immutable.
+            flag = "--immutable" if ".yarnrc.yml" in files else "--frozen-lockfile"
             return InstallStep(
                 where,
                 "yarn",
-                ("install", "--frozen-lockfile"),
+                ("install", flag),
                 "installs exactly the lockfile, every package scanned first",
             )
         if files & {"bun.lock", "bun.lockb"}:
@@ -163,11 +196,19 @@ class Installers:
         pinned = sorted(f for f in files if f.startswith("requirements") and f.endswith(".txt"))
         if pinned:
             name = "requirements.txt" if "requirements.txt" in pinned else pinned[0]
+            if f".content:{name}:hashed" in files:
+                return InstallStep(
+                    where,
+                    "pip",
+                    ("install", "--require-hashes", "-r", name),
+                    "installs the pinned requirements, refusing any file whose hash is not listed",
+                )
             return InstallStep(
                 where,
                 "pip",
-                ("install", "--require-hashes", "-r", name),
-                "installs the pinned requirements, refusing any file whose hash is not listed",
+                ("install", "-r", name),
+                "installs the requirements, every file scanned first (add hashes with "
+                "`pip-compile --generate-hashes` so pip also refuses a swapped file)",
             )
         if "Pipfile.lock" in files:
             return NoStep(where, "Pipenv is not wrapped yet; the scan reads Pipfile.lock")

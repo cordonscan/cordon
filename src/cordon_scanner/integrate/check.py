@@ -100,9 +100,8 @@ class Checks:
     @staticmethod
     def _hooks(root: Path) -> list[Result]:
         config = root / ".pre-commit-config.yaml"
-        if not config.is_file() or "cordon-scanner scan --staged" not in config.read_text(
-            encoding="utf-8"
-        ):
+        text = config.read_text(encoding="utf-8") if config.is_file() else ""
+        if "scan.sh --staged" not in text and "cordon-scanner scan --staged" not in text:
             return []
         hooks = root / ".git" / "hooks"
         missing = [

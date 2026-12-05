@@ -95,8 +95,9 @@ class ManagedBlock:
                     flags = frozenset(
                         flag for part in parts if "=" not in part for flag in part.split(",")
                     )
-                    # The note line is Cordon's own and outside the digest.
-                    body = "".join(lines[start + 2 : stop])
+                    # The note line is Cordon's own and outside the digest. A file with Windows line
+                    # endings carries the block in them; the digest is over the text itself.
+                    body = "".join(lines[start + 2 : stop]).replace("\r\n", "\n")
                     return _Found(
                         start,
                         stop,
@@ -113,6 +114,28 @@ class ManagedBlock:
     ) -> Outcome:
         if not body.endswith("\n"):
             body += "\n"
+        outcome = self._apply(existing, body, version, force=force)
+        crlf = existing is not None and "\r\n" in existing
+        if crlf and outcome.text is not None and outcome.change in (Change.ADD, Change.UPDATE):
+            # Keep the file's own line endings: Cordon's block in CRLF like the rest.
+            head, block, tail = self._split(outcome.text)
+            outcome = Outcome(
+                head + block.replace("\r\n", "\n").replace("\n", "\r\n") + tail, outcome.change
+            )
+        return outcome
+
+    def _split(self, text: str) -> tuple[str, str, str]:
+        found = self.find(text)
+        if found is None:
+            return text, "", ""
+        lines = text.splitlines(keepends=True)
+        return (
+            "".join(lines[: found.start]),
+            "".join(lines[found.start : found.end + 1]),
+            "".join(lines[found.end + 1 :]),
+        )
+
+    def _apply(self, existing: str | None, body: str, version: str, *, force: bool) -> Outcome:
         if existing is None:
             return Outcome(self.wrap(body, version, frozenset({self.CREATED})), Change.CREATE)
         found = self.find(existing)
@@ -120,7 +143,7 @@ class ManagedBlock:
             flags: set[str] = set()
             prefix = existing
             if existing and not existing.endswith("\n"):
-                prefix += "\n"
+                prefix += "\r\n" if "\r\n" in existing else "\n"
                 flags.add(self.NEWLINE_ADDED)
             return Outcome(prefix + self.wrap(body, version, frozenset(flags)), Change.ADD)
         if self.digest(found.body) != found.digest and not force:
@@ -143,7 +166,9 @@ class ManagedBlock:
         rest = "".join(lines[: found.start]) + "".join(lines[found.end + 1 :])
         if self.CREATED in found.flags and rest == "":
             return Outcome(None, Change.DELETE)
-        if self.NEWLINE_ADDED in found.flags and rest.endswith("\n"):
+        if self.NEWLINE_ADDED in found.flags and rest.endswith("\r\n"):
+            rest = rest[:-2]
+        elif self.NEWLINE_ADDED in found.flags and rest.endswith("\n"):
             rest = rest[:-1]
         return Outcome(rest, Change.REMOVE)
 
