@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import heapq
 import io
 import tarfile
 from typing import TYPE_CHECKING, ClassVar
@@ -67,11 +68,22 @@ class Folder:
     def __init__(self) -> None:
         self.children: dict[bytes, File | Link | Folder] = {}
         self.emitted: set[bytes] = set()
+        #: The children's names not yet written, smallest first: the next to write is read in O(log n), never by sorting
+        #: every remaining name again (which made a flat directory of n entries cost n^2 log n).
+        self.pending: list[bytes] = []
         self.last_key = b""
         self.closed = False
         self.begun = False
         self.finished = False
         self.open_child: bytes | None = None
+
+
+    def add(self, name: bytes, node: File | Link | Folder) -> File | Link | Folder:
+        """Holds `node` under `name`, queued to be written in name order."""
+        if name not in self.children:
+            heapq.heappush(self.pending, name)
+        self.children[name] = node
+        return node
 
 
 class NarStream:
@@ -156,18 +168,16 @@ class NarStream:
                         raise NarRefused("the tarball is not in git's order")
                     parent.last_key = key
                     if member.isdir():
-                        node: File | Link | Folder = parent.children.setdefault(leaf, Folder())
+                        node: File | Link | Folder = parent.children.get(leaf) or parent.add(leaf, Folder())
                         trail.append((leaf, node))  # type: ignore[arg-type]
                     elif member.issym():
-                        parent.children[leaf] = Link(
-                            member.linkname.encode("utf-8", "surrogateescape")
-                        )
+                        parent.add(leaf, Link(member.linkname.encode("utf-8", "surrogateescape")))
                     elif member.isreg():
                         total += member.size
                         if total > self.MOST_BYTES:
                             raise NarRefused("the tarball unpacks to too much")
                         node = File(bool(member.mode & 0o100), member.size)
-                        parent.children[leaf] = node
+                        parent.add(leaf, node)
                         self.pump(self.root)
                         self.receive(tar, member, node)
                     else:
@@ -195,7 +205,7 @@ class NarStream:
         for name in folders[keep:]:
             child = node.children.get(name)
             if child is None:
-                child = node.children[name] = Folder()
+                child = node.add(name, Folder())
                 node.last_key = max(node.last_key, name + b"/")
             if not isinstance(child, Folder):
                 raise NarRefused("the tarball puts a directory under a file")
@@ -271,14 +281,15 @@ class NarStream:
                 folder.emitted.add(name)
                 folder.open_child = None
                 continue
-            waiting = sorted(n for n in folder.children if n not in folder.emitted)
-            if not waiting:
+            while folder.pending and folder.pending[0] in folder.emitted:
+                heapq.heappop(folder.pending)
+            if not folder.pending:
                 if folder.closed:
                     self.digest.update(s(b")"))
                     folder.finished = True
                     return True
                 return False
-            name = waiting[0]
+            name = folder.pending[0]
             if not self.safe(folder, name):
                 return False
             child = folder.children[name]
