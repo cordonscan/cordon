@@ -8,8 +8,9 @@ edited Cordon's block) before it does it.
 from __future__ import annotations
 
 import os
+import re
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
@@ -76,7 +77,7 @@ class Plan:
             if not directories:
                 plan.skipped.append(NoStep(".", f"no {ecosystem} files found in this project"))
             for directory in directories:
-                step = Installers.step(ecosystem, directory)
+                step = Installers.step(ecosystem, directory, facts.root)
                 if isinstance(step, InstallStep) and not pin.supports("install_guard"):
                     step = NoStep(
                         directory.path,
@@ -87,6 +88,7 @@ class Plan:
                     plan.steps.append(step)
                 else:
                     plan.skipped.append(step)
+        plan.skipped = plan._covered_by_a_workspace_root(plan.steps, plan.skipped)
         if upload and not organization and set(ci) & {"azure", "circleci", "buildkite"}:
             raise ConfigError(
                 "uploading from Azure, CircleCI or Buildkite needs --organization (Settings, "
@@ -137,9 +139,42 @@ class Plan:
         )
         return plan
 
+    @staticmethod
+    def _covered_by_a_workspace_root(
+        steps: list[InstallStep], skipped: list[NoStep]
+    ) -> list[NoStep]:
+        """A workspace member without its own lockfile is installed by the root's install (npm,
+        pnpm and yarn workspaces, a uv or Cargo workspace): drop its "no lockfile" note."""
+        roots = {s.directory for s in steps}
+
+        def covered(path: str) -> bool:
+            return "." in roots or any(path.startswith(f"{r}/") for r in roots)
+
+        return [
+            s
+            for s in skipped
+            if not (s.reason.startswith("no lockfile here") and covered(s.directory))
+        ]
+
     def _add_ci(self, system: str, settings: JobSettings, force: bool) -> None:
         target = CiJobs.FILES[system]
+        if system == "gitlab":
+            settings = replace(settings, gitlab_stage=self._gitlab_stage(target.path))
         lines = CiJobs.lines(system, settings)
+        existing = self._read(target.path)
+        if (
+            target.placement == "owned"
+            and existing is not None
+            and ManagedBlock(target.comment).find(existing) is None
+        ):
+            # A file of the project's own at the path Cordon would own: never merged into.
+            stem, dot, suffix = target.path.rpartition(".")
+            path = f"{stem}-supply-chain.{suffix}" if dot else f"{target.path}-supply-chain"
+            self.manual.append(
+                f"{system}: {target.path} is the project's own file, so Cordon's job is in {path}"
+            )
+            self._add(path, target.comment, lines, f"the {system} scan job", force)
+            return
         if target.placement == "single" and (self.root / target.path).exists():
             path = target.snippet_path
             self.manual.append(
@@ -149,6 +184,16 @@ class Plan:
         else:
             path = target.path
         self._add(path, target.comment, lines, f"the {system} scan job", force)
+
+    def _gitlab_stage(self, path: str) -> str:
+        """`test`, unless the pipeline declares stages without it: then `.pre`, which every
+        GitLab pipeline has, so the job never makes the pipeline invalid."""
+        text = self._read(path) or ""
+        declared = re.search(r"(?m)^stages:\s*(\[[^\]]*\]|(?:\n\s+-\s*\S+)+)", text)
+        if declared is None:
+            return "test"
+        names = re.findall(r"[\w.-]+", declared.group(1))
+        return "test" if "test" in names else ".pre"
 
     def _add(
         self,
@@ -185,6 +230,7 @@ class Plan:
 
     def _read(self, path: str) -> str | None:
         full = self.root / path
+        Files.contained(full, self.root)
         try:
             return full.read_text(encoding="utf-8")
         except FileNotFoundError:
@@ -211,7 +257,7 @@ class Plan:
         for change in self.changes:
             if change.outcome.change is Change.UNCHANGED or change.outcome.text is None:
                 continue
-            Files.write(self.root / change.path, change.outcome.text)
+            Files.write(self.root / change.path, change.outcome.text, self.root)
             written.append(change)
         return written
 
@@ -222,6 +268,7 @@ class Plan:
         done: list[tuple[str, Change]] = []
         for path, comment in paths:
             full = root / path
+            Files.contained(full, root)
             try:
                 existing = full.read_text(encoding="utf-8")
             except FileNotFoundError:
@@ -231,7 +278,7 @@ class Plan:
                 full.unlink()
                 Files.prune(full.parent, root)
             elif outcome.change is Change.REMOVE and outcome.text is not None:
-                Files.write(full, outcome.text)
+                Files.write(full, outcome.text, root)
             if outcome.change is not Change.ABSENT:
                 done.append((path, outcome.change))
         return done
@@ -260,6 +307,9 @@ class Plan:
         (".pre-commit-config.yaml", "#"),
         (".cordon/hooks/pre-commit-repo.yaml", "#"),
         (".cordon/firewall/env.sh", "#"),
+        (".cordon/bin/scan.sh", "#"),
+        (".cordon/bin/scan-image.sh", "#"),
+        (".cordon/bin/reports.sh", "#"),
         (".cordon/firewall/maven-settings.xml", "<!--"),
         (".cordon/firewall/condarc", "#"),
         (".cordon/firewall/terraformrc", "#"),
@@ -298,8 +348,30 @@ class Files:
             current = current.parent
 
     @staticmethod
-    def write(path: Path, text: str) -> None:
-        """Atomically: a reader sees the old file or the new one, never half of one."""
+    def contained(path: Path, root: Path) -> None:
+        """Refuses a path that is, or passes through, a symbolic link, or that leaves the root: a
+        repository could otherwise point `.npmrc` at the developer's own `~/.npmrc` and have
+        `--write` overwrite it."""
+        relative = path.relative_to(root) if path.is_absolute() else path
+        root = root.resolve()
+        current = root
+        for part in relative.parts:
+            current = current / part
+            if current.is_symlink():
+                raise ConfigError(
+                    f"{current.relative_to(root)} is a symbolic link; Cordon does not write "
+                    "through links",
+                    hint="replace the link with a regular file, or remove it, and rerun",
+                )
+        if ".." in relative.parts or root not in (root / relative).resolve().parents:
+            raise ConfigError(f"{relative} is outside the repository")
+
+    @staticmethod
+    def write(path: Path, text: str, root: Path | None = None) -> None:
+        """Atomically: a reader sees the old file or the new one, never half of one. Never through
+        a symbolic link, never outside the repository."""
+        if root is not None:
+            Files.contained(path, root)
         path.parent.mkdir(parents=True, exist_ok=True)
         mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
         descriptor, temporary = tempfile.mkstemp(prefix=".cordon-", dir=path.parent)

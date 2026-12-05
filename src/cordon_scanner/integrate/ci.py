@@ -51,6 +51,8 @@ class JobSettings:
     runner: str = "linux"
     #: Apply the organisation's signed policy from Cordon Cloud (`--cloud-policy`).
     cloud_policy: bool = False
+    #: The GitLab stage the job runs in: `test`, or `.pre` when the pipeline declares no `test`.
+    gitlab_stage: str = "test"
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +102,20 @@ class CiJobs:
     WHY_VERIFY: ClassVar[str] = (
         "Proves the installed scanner is the release Cordon's own workflow built and signed: the "
         "wheel's provenance is checked against Sigstore, and every installed file against it."
+    )
+    GUARD: ClassVar[str] = (
+        "if [ -f .cordon-guard.sha256 ]; then cordon-scanner guard verify --manifest-only; "
+        "else echo 'cordon: no guard manifest; run cordon-scanner guard update and commit it'; fi"
+    )
+    WHY_GUARD: ClassVar[str] = (
+        "Fails when a guarded file (this job, the hooks, cordon.yaml, a baseline) changed without "
+        "the guard manifest changing in the same reviewed commit: weakening the setup cannot be "
+        "silent."
+    )
+    RECORDS: ClassVar[str] = "bash .cordon/bin/reports.sh cordon-records"
+    WHY_RECORDS: ClassVar[str] = (
+        "On the default branch and on tags: the release's records (CycloneDX and SPDX SBOMs with "
+        "vulnerabilities, AI bill of materials, inventory, dependency graph), kept for a year."
     )
     SYNC: ClassVar[str] = "cordon-scanner advisories sync"
     WHY_SYNC: ClassVar[str] = (
@@ -194,6 +210,7 @@ class CiJobs:
                 ("Prove the scanner is Cordon's signed release", cls.VERIFY, cls.WHY_VERIFY)
             )
         steps.append(("Refresh the advisory database", cls._sync(s), cls.WHY_SYNC))
+        steps.append(("Check the guard manifest", cls.GUARD, cls.WHY_GUARD))
         return steps
 
     @classmethod
@@ -239,7 +256,10 @@ class CiJobs:
         if settings is not None and settings.firewall:
             depth = 0 if step.directory == "." else step.directory.count("/") + 1
             command = f". {'../' * depth}{cls.FIREWALL_ENV} && {command}"
-        return command if step.directory == "." else f"cd {step.directory} && {command}"
+        if step.directory == ".":
+            return command
+        directory = f'"{step.directory}"' if " " in step.directory else step.directory
+        return f"cd {directory} && {command}"
 
     @classmethod
     def _deferred(cls, s: JobSettings) -> tuple[str, str]:
@@ -450,6 +470,20 @@ class CiJobs:
             Line("            cordon-review.md"),
             Line("          if-no-files-found: ignore"),
             Line("          retention-days: 90"),
+            Line("      - name: Release records", cls.WHY_RECORDS),
+            Line(
+                "        if: ${{ !cancelled() && github.event_name != 'pull_request' && "
+                "hashFiles('.cordon/bin/reports.sh') != '' }}"
+            ),
+            Line(f"        run: {cls.RECORDS}"),
+            Line(f"      - uses: {cls.UPLOAD_ARTIFACT}"),
+            Line(
+                "        if: ${{ !cancelled() && hashFiles('cordon-records/sbom.cdx.json') != '' }}"
+            ),
+            Line("        with:"),
+            Line("          name: cordon-records"),
+            Line("          path: cordon-records/"),
+            Line("          retention-days: 365"),
         ]
 
     # -- GitLab CI ------------------------------------------------------------------------------
@@ -459,7 +493,12 @@ class CiJobs:
         mark, close = cls._deferred(s)
         lines = [
             Line("cordon:scan:", "Cordon's supply-chain scan, as a job in this pipeline."),
-            Line("  stage: test"),
+            Line(
+                f"  stage: {s.gitlab_stage}",
+                ""
+                if s.gitlab_stage == "test"
+                else "This pipeline declares no `test` stage; `.pre` runs first in every pipeline.",
+            ),
             Line("  image: python:3.12-slim"),
             Line("  timeout: 30m", "A hung scan fails instead of holding a runner."),
             Line("  interruptible: true", "A newer pipeline for the same branch cancels this one."),
@@ -499,6 +538,13 @@ class CiJobs:
             ),
         ]
         lines += [Line(f"    - {cls._cd(step, s)}", cls._install_why(step)) for step in s.steps]
+        lines.append(
+            Line(
+                '    - if [ "$CI_PIPELINE_SOURCE" != "merge_request_event" ] && '
+                f"[ -f .cordon/bin/reports.sh ]; then {cls.RECORDS}; fi",
+                cls.WHY_RECORDS,
+            )
+        )
         if close:
             lines.append(Line(f"    - {close}", cls.WHY_DEFERRED))
         lines += [
@@ -510,7 +556,8 @@ class CiJobs:
             Line("    when: always"),
             Line("    expire_in: 90 days"),
             Line(
-                f"    paths: [cordon.sarif, cordon-result.json, cordon-review.md, {cls.AUDIT_LOG}]"
+                "    paths: [cordon.sarif, cordon-result.json, cordon-review.md, "
+                f"{cls.AUDIT_LOG}, cordon-records/]"
             ),
             Line("    reports:"),
             Line("      junit: cordon-junit.xml"),

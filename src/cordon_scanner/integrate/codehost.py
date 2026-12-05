@@ -12,6 +12,7 @@ import base64
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -45,6 +46,20 @@ class Remote:
     @property
     def clone_url(self) -> str:
         return f"https://{self.host}/{self.path}.git"
+
+
+class HostRefused(ConfigError):
+    """The code host answered with an error status."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class _RateLimited(Exception):
+    def __init__(self, wait: float) -> None:
+        super().__init__(f"rate limited for {wait:.0f}s")
+        self.wait = wait
 
 
 class CodeHost:
@@ -96,18 +111,52 @@ class CodeHost:
         else:
             headers["Authorization"] = f"Bearer {self.token}"
             headers["X-GitHub-Api-Version"] = "2022-11-28"
+        for attempt in range(self.RETRIES + 1):
+            try:
+                return self._once(url, method, data, headers)
+            except _RateLimited as limited:
+                if attempt == self.RETRIES:
+                    raise ConfigError(
+                        f"{self.remote.host} is rate-limiting this token; run again later "
+                        "(a --repos rollout resumes where it stopped)"
+                    ) from limited
+                time.sleep(min(limited.wait, self.MAX_WAIT))
+        raise AssertionError("unreachable")
+
+    RETRIES: ClassVar[int] = 3
+    MAX_WAIT: ClassVar[float] = 60.0
+
+    def _once(self, url: str, method: str, data: bytes | None, headers: dict[str, str]) -> Any:
+        path = url[len(self.api) :]
         req = urllib.request.Request(url, data=data, method=method, headers=headers)  # noqa: S310 - https only, checked above
         try:
             with urllib.request.urlopen(req, timeout=self.TIMEOUT) as response:  # noqa: S310 - https only, checked above
                 raw = response.read()
         except urllib.error.HTTPError as exc:
+            remaining = exc.headers.get("x-ratelimit-remaining") if exc.headers else None
+            if exc.code == 429 or (
+                exc.code == 403 and (remaining == "0" or exc.headers.get("retry-after"))
+            ):
+                raise _RateLimited(self._wait(exc)) from exc
             detail = exc.read(2000).decode("utf-8", errors="replace")
-            raise ConfigError(
-                f"{self.remote.host} answered {exc.code} to {method} {path}: {detail}"
+            raise HostRefused(
+                exc.code, f"{self.remote.host} answered {exc.code} to {method} {path}: {detail}"
             ) from exc
         except (urllib.error.URLError, OSError) as exc:
             raise ConfigError(f"cannot reach {self.api}: {exc}") from exc
         return json.loads(raw) if raw else None
+
+    @staticmethod
+    def _wait(exc: urllib.error.HTTPError) -> float:
+        """Seconds to wait from the host's own headers: Retry-After, else the rate limit's reset."""
+        headers = exc.headers
+        retry = headers.get("retry-after") if headers else None
+        if retry and retry.isdigit():
+            return float(retry)
+        reset = headers.get("x-ratelimit-reset") if headers else None
+        if reset and reset.isdigit():
+            return max(1.0, float(reset) - time.time())
+        return 10.0
 
     def default_branch(self) -> str:
         if self.remote.kind == "gitlab":
@@ -127,11 +176,23 @@ class CodeHost:
                 {"source_branch": head, "target_branch": base, "title": title, "description": body},
             )
             return str(created.get("web_url", ""))
-        created = self.request(
-            "POST",
-            f"repos/{self.remote.path}/pulls",
-            {"head": head, "base": base, "title": title, "body": body},
-        )
+        try:
+            created = self.request(
+                "POST",
+                f"repos/{self.remote.path}/pulls",
+                {"head": head, "base": base, "title": title, "body": body},
+            )
+        except HostRefused as refused:
+            if refused.status != 422:
+                raise
+            # A pull request from this branch is already open: the push updated it.
+            owner = self.remote.path.split("/", 1)[0]
+            existing = self.request(
+                "GET", f"repos/{self.remote.path}/pulls?state=open&head={owner}:{head}"
+            )
+            if existing:
+                return str(existing[0].get("html_url", ""))
+            raise
         return str(created.get("html_url", ""))
 
     def repositories(self, owner: str) -> list[str]:
@@ -145,10 +206,21 @@ class CodeHost:
                     f"groups/{urllib.parse.quote(owner, safe='')}/projects"
                     f"?include_subgroups=true&archived=false&per_page=100&page={page}",
                 )
-                found += [str(p["path_with_namespace"]) for p in batch or ()]
+                found += [
+                    str(p["path_with_namespace"])
+                    for p in batch or ()
+                    if not p.get("archived")
+                    and not p.get("empty_repo")
+                    and not p.get("forked_from_project")
+                ]
             else:
                 batch = self.request("GET", f"orgs/{owner}/repos?per_page=100&page={page}")
-                found += [str(r["full_name"]) for r in batch or () if not r.get("archived")]
+                # Archived, forked and empty repositories are left out: nothing to integrate.
+                found += [
+                    str(r["full_name"])
+                    for r in batch or ()
+                    if not r.get("archived") and not r.get("fork") and r.get("size", 1) != 0
+                ]
             if not batch or len(batch) < 100:
                 return found
             page += 1

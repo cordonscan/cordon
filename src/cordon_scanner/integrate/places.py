@@ -78,7 +78,7 @@ class Hooks:
             Line("      - id: cordon-staged"),
             Line("        name: cordon (staged content)"),
             Line(
-                "        entry: cordon-scanner scan --staged --fail-on critical --quiet",
+                "        entry: bash .cordon/bin/scan.sh --staged --fail-on critical --quiet",
                 "Reads what is staged in the index, not the working tree, so a poisoned file "
                 "staged and then restored on disk is still caught. Only critical findings stop a "
                 "commit, so the hook is not worth bypassing.",
@@ -90,7 +90,7 @@ class Hooks:
             Line("      - id: cordon-push"),
             Line("        name: cordon (whole tree)"),
             Line(
-                "        entry: cordon-scanner scan --fail-on high --quiet",
+                "        entry: bash .cordon/bin/scan.sh --tracked --fail-on high --quiet",
                 "Before a push, the whole tree at the CI's threshold, so CI rarely fails on "
                 "something the developer could have seen first.",
             ),

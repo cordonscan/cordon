@@ -89,13 +89,21 @@ class ProjectFacts:
     @staticmethod
     def _default_branch(root: Path) -> str:
         """The remote's default branch as git last recorded it, else `main`."""
-        head = root / ".git" / "refs" / "remotes" / "origin" / "HEAD"
+        git = root / ".git"
         try:
-            text = head.read_text(encoding="utf-8").strip()
+            text = (
+                (git / "refs" / "remotes" / "origin" / "HEAD").read_text(encoding="utf-8").strip()
+            )
         except OSError:
-            return "main"
+            text = ""
         prefix = "ref: refs/remotes/origin/"
-        return text[len(prefix) :] if text.startswith(prefix) else "main"
+        if text.startswith(prefix):
+            return text[len(prefix) :]
+        # No recorded remote default: a repository with `master` and no `main` uses `master`.
+        heads = git / "refs" / "heads"
+        if (heads / "master").is_file() and not (heads / "main").is_file():
+            return "master"
+        return "main"
 
 
 __all__ = ["Directory", "ProjectFacts"]
