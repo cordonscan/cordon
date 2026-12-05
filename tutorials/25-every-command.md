@@ -657,6 +657,63 @@ Notification channels: send a test message to each.
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
+## Set up
+
+- `integrate`: set Cordon up in this project
+
+## integrate
+
+Set Cordon up in this project: CI job, guarded installs, explained line by line.
+
+`cordon-scanner integrate` reads the project and shows what it would write. Name what to set up, or nothing for everything it finds: `ci github` (or gitlab, azure, bitbucket, circleci, buildkite, jenkins), a language (javascript, python, php, java, ...) or an ecosystem (npm, pypi, composer, maven, ...). `remove` takes it all out again. Nothing is written without --write, and nothing is sent anywhere.
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│ TARGET                    what to set up; `remove` to take it out          │
+│ --path PATH               the project's root (default: here)               │
+│ --mode {watch,warn,block} watch (report only, the default), warn (fail the │
+│                           job) or block (fail and require it)              │
+│ --upload                  send results to Cordon Cloud with the CI job's   │
+│                           own identity token (no secret stored)            │
+│ --organization ID         the Cordon organisation id, which Azure,         │
+│                           CircleCI and Buildkite uploads must name         │
+│ --write                   write the files                                  │
+│ --explain                 print what every generated line does; write      │
+│                           nothing                                          │
+│ --force                   replace a Cordon block someone edited by hand    │
+│ --pin-file PATH           install this scanner release instead (a `cordon- │
+│                           scanner==V --hash=...` file)                     │
+│ --firewall-url URL        the organisation's Cordon firewall (https, no    │
+│                           path), for the `firewall` target                 │
+│ --format {text,json}      how to print the plan                            │
+│ --fail-on {critical,high,medium,low}                                       │
+│                           the severity that fails the job (default high,   │
+│                           or the organisation profile's)                   │
+│ --runner {linux,windows,macos}                                             │
+│                           the CI runner's operating system                 │
+│ --pip-index URL           install the scanner from this mirror of PyPI     │
+│                           (air-gapped or proxied networks)                 │
+│ --intel-bundle DIR        sync advisories from this carried, signed bundle │
+│                           and scan offline                                 │
+│ --profile PATH|org        the organisation's signed integration profile: a │
+│                           file, or `org` to fetch it from Cordon Cloud;    │
+│                           checked against CORDON_POLICY_KEYS, refused      │
+│                           unless it verifies                               │
+│ --open-pr                 write the integration on a branch and open a     │
+│                           pull request (GITHUB_TOKEN or GITLAB_TOKEN)      │
+│ --repos SPEC              open the integration as a pull request in many   │
+│                           repositories: org:NAME, group:NAME (GitLab), a   │
+│                           comma list of owner/name, or @FILE with one per  │
+│                           line                                             │
+│ --state-file PATH         where a --repos rollout records progress, so a   │
+│                           second run resumes                               │
+│ --online                  `integrate check`: also check the firewall       │
+│                           answers                                          │
+│ --no-network              never read anything from the network; pin the    │
+│                           release this scanner carries                     │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
 ## Install, checked first
 
 - `npm`: npm install, scanned first
@@ -1514,8 +1571,8 @@ This machine's AI agents and MCP servers, for an organisation's MDM (read-only, 
 │ agent mcp-approve             record the tools each remote MCP server in   │
 │                               the repository serves now (.cordon/mcp-      │
 │                               tools.json)                                  │
-│ agent hook                    an agent's pre-tool hook: PreToolUse JSON    │
-│                               in, allow or deny out                        │
+│ agent hook                    an agent's pre-tool hook: its hook JSON in,  │
+│                               allow or deny out                            │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -1556,6 +1613,16 @@ This machine's AI agents and MCP servers, for an organisation's MDM (read-only, 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
 │ target                    repository directory (default: .)                │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+### agent hook
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│ --format {claude-code,cursor,gemini-cli}                                   │
+│                           the agent whose hook format to read and answer   │
+│                           (default: claude-code)                           │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 

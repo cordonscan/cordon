@@ -65,6 +65,7 @@ picture, run the command, move on. They assume nothing beyond a terminal.
     ├─ 34  Containers and images ....... an image before it is pushed or run
     ├─ 35  Rolling out ................. one policy, baselines, expiring suppressions, alerts
     ├─ 36  From your own code .......... the Python API and the JSON result
+    ├─ 37  Integrate ................... one command: CI, hooks, agents, firewall, org, explained
     │
   REFERENCE
     ├─ 24  Every ecosystem ............. all 29: the files read, the checks, the commands

@@ -120,3 +120,5 @@ validate what it reads. For a dashboard, `-f sarif:` feeds any SARIF viewer and
 
 That is the last implementation tutorial. Tutorials 24 to 27 are the reference: every
 ecosystem, command, agent location and rule.
+Next: **[37 · Integrate](37-integrate.md)** sets all of this up with one command. Tutorials 24
+to 28 are the reference: every ecosystem, command, agent location and rule.
