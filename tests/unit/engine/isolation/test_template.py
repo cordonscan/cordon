@@ -88,6 +88,11 @@ class TemplateFixtures:
 
     @pytest.fixture
     def template(self):
+        if NoFork.here():
+            # No fork (Windows): there is no template to start. Each test states what the platform does instead
+            # (`NoFork.here()` checks that none is offered and that starting one gives none) and ends there.
+            yield None
+            return
         started = Template.start(WorkerMain.from_template)
         assert started is not None
         try:
