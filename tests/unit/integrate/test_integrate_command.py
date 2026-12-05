@@ -45,6 +45,7 @@ def plan(capsys: pytest.CaptureFixture[str], root: Path, *argv: str) -> dict[str
     return json.loads(out)
 
 
+@pytest.mark.usefixtures("current_release")
 class TestThePlan:
     def test_it_finds_every_ecosystem_and_skips_installed_copies(
         self, monorepo: Path, capsys: pytest.CaptureFixture[str]
@@ -105,6 +106,7 @@ class TestThePlan:
         assert not (monorepo / ".github").exists()
 
 
+@pytest.mark.usefixtures("current_release")
 class TestWritingAndUndoing:
     def test_write_rerun_edit_and_remove(
         self, monorepo: Path, capsys: pytest.CaptureFixture[str]
@@ -141,7 +143,7 @@ class TestWritingAndUndoing:
         changes = {c["path"]: c["change"] for c in result["changes"]}  # type: ignore[union-attr]
         assert changes[".gitlab-ci.yml"] == "update"
         text = (monorepo / ".gitlab-ci.yml").read_text()
-        assert text.startswith(GITLAB_BEFORE + "\n") and "allow_failure: false" in text
+        assert text.startswith(GITLAB_BEFORE + "\n") and "--fail-on high" in text
 
     def test_a_single_file_ci_that_exists_gets_a_snippet_and_a_manual_step(
         self, monorepo: Path, capsys: pytest.CaptureFixture[str]
@@ -174,3 +176,41 @@ class TestThePin:
         path.write_text("cordon-scanner==9.9.9\n")
         with pytest.raises(ConfigError, match="hash"):
             ScannerPin.from_file(path)
+
+
+class TestThePinnedReleaseDecidesWhatIsWritten:
+    def test_an_older_pin_writes_no_install_step_and_says_why(
+        self, monorepo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        old = monorepo / "old-pin.txt"
+        old.write_text("cordon-scanner==0.7.0 \\\n    --hash=sha256:" + "c" * 64 + "\n")
+        result = plan(capsys, monorepo, "--pin-file", str(old))
+        assert result["install_steps"] == []
+        reasons = " ".join(s["reason"] for s in result["no_install_step"])  # type: ignore[union-attr]
+        assert "needs cordon-scanner 0.8 or later" in reasons
+
+    def test_the_pin_for_this_release_is_read_from_pypi_when_the_packaged_one_is_older(
+        self, monorepo: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import cordon_scanner.version
+
+        monkeypatch.setattr(cordon_scanner.version, "__version__", "0.9.0")
+        fetched = ScannerPin("0.9.0", ("d" * 64,))
+        monkeypatch.setattr(ScannerPin, "from_pypi", classmethod(lambda cls, version: fetched))
+        result = plan(capsys, monorepo)
+        assert result["scanner"] == "0.9.0"
+        assert any("read from pypi.org" in note for note in result["notes"])  # type: ignore[union-attr]
+
+    def test_no_network_keeps_the_packaged_pin(
+        self, monorepo: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import cordon_scanner.version
+
+        monkeypatch.setattr(cordon_scanner.version, "__version__", "0.9.0")
+
+        def refuse(cls: object, version: str) -> ScannerPin:
+            raise AssertionError("the network was used")
+
+        monkeypatch.setattr(ScannerPin, "from_pypi", classmethod(refuse))
+        result = plan(capsys, monorepo, "--no-network")
+        assert result["scanner"] == ScannerPin.packaged().version

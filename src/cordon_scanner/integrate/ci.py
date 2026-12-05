@@ -1,16 +1,22 @@
 """The scan job for each CI system, written line by line with the reason for each line.
 
-Every job does the same four things, in each CI's own words:
+Every job does the same things, in each CI's own words, the way Cordon's own repositories run it:
 
 1. installs the scanner from `.cordon/scanner-pin.txt`, refusing any file whose hash is not listed
-   there (so a compromised package index cannot swap the scanner);
-2. scans the repository, failing closed when the scan could not read everything;
-3. sends each install the project makes through Cordon's install guard, so every package is checked
-   before it lands;
-4. keeps the results where that CI shows them (code scanning, test reports, artifacts).
+   (a compromised package index cannot swap the scanner), then proves the installed files are the
+   ones Cordon's release workflow signed (`verify --online`);
+2. refreshes the advisory database, so the scan never runs on intel past its age limit;
+3. scans the tracked tree and the whole git history (secrets removed from the tree but still in
+   history), failing closed when it could not read everything, keeping an audit log;
+4. on a pull request, reviews what each dependency change adds, old and new releases scanned and
+   compared;
+5. runs every install the project makes through Cordon's install guard, so nothing malicious lands;
+6. keeps the results where that CI shows them, and runs again every night, because unchanged code
+   still becomes dangerous when a new advisory or revocation lands.
 
-How strictly it fails is the mode: `watch` reports and never fails the pipeline, `warn` fails the
-job without it being a required check, `block` fails it and asks for it to be required.
+Strictness is the mode. `watch` fails only on critical findings (known malware, a live secret) and
+reports the rest, so nothing known to be malicious merges even on the first day; `warn` fails at the
+chosen threshold without being a required check; `block` fails at it and asks for it to be required.
 """
 
 from __future__ import annotations
@@ -35,7 +41,7 @@ class JobSettings:
     organization: str = ""
     #: Install steps load `.cordon/firewall/env.sh`, which points the package managers at the firewall.
     firewall: bool = False
-    #: The severity that fails the job.
+    #: The severity that fails the job in warn and block mode.
     fail_on: str = "high"
     #: An organisation's mirror of PyPI to install the scanner from (air-gapped and proxied networks).
     pip_index: str = ""
@@ -43,6 +49,8 @@ class JobSettings:
     intel_bundle: str = ""
     #: The runner's operating system: linux, windows or macos.
     runner: str = "linux"
+    #: Apply the organisation's signed policy from Cordon Cloud (`--cloud-policy`).
+    cloud_policy: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +72,21 @@ class CiFile:
 
 class CiJobs:
     MODES: ClassVar[tuple[str, ...]] = ("watch", "warn", "block")
+    RUNNERS: ClassVar[tuple[str, ...]] = ("linux", "windows", "macos")
+    SEVERITIES: ClassVar[tuple[str, ...]] = ("critical", "high", "medium", "low")
+    GITHUB_RUNNERS: ClassVar[dict[str, str]] = {
+        "linux": "ubuntu-latest",
+        "windows": "windows-latest",
+        "macos": "macos-latest",
+    }
+    AZURE_IMAGES: ClassVar[dict[str, str]] = {
+        "linux": "ubuntu-latest",
+        "windows": "windows-latest",
+        "macos": "macOS-latest",
+    }
+    #: Every night at 03:17 UTC: off the hour, so it does not queue behind everyone else's jobs.
+    NIGHTLY: ClassVar[str] = "17 3 * * *"
+    AUDIT_LOG: ClassVar[str] = "cordon-audit.jsonl"
 
     INSTALL: ClassVar[str] = (
         "python -m pip install --disable-pip-version-check --quiet --require-hashes --no-deps "
@@ -73,6 +96,11 @@ class CiJobs:
         "Installs the scanner from the hash pin: pip refuses any file whose sha256 is not listed, "
         "so a compromised index cannot swap it. Wheels only, so nothing is built from source."
     )
+    VERIFY: ClassVar[str] = "cordon-scanner verify --online"
+    WHY_VERIFY: ClassVar[str] = (
+        "Proves the installed scanner is the release Cordon's own workflow built and signed: the "
+        "wheel's provenance is checked against Sigstore, and every installed file against it."
+    )
     SYNC: ClassVar[str] = "cordon-scanner advisories sync"
     WHY_SYNC: ClassVar[str] = (
         "Refreshes the advisory database first: the scanner's own copy is as old as its release, "
@@ -80,12 +108,31 @@ class CiJobs:
         "in this repository."
     )
     WHY_SCAN: ClassVar[str] = (
-        "Scans the whole repository. --fail-on-incomplete fails closed: a scan that could not "
-        "read everything has not passed."
+        "Scans every tracked file and the whole git history (a secret deleted from the tree is "
+        "still in history), fails closed when it could not read everything, and keeps an audit log "
+        "of what it read and decided."
     )
     WHY_UPLOAD: ClassVar[str] = (
         "Sends the result to Cordon Cloud with a short-lived token made from this job's own "
         "identity; no secret is stored."
+    )
+    WHY_CLOUD_POLICY: ClassVar[str] = (
+        "Applies the organisation's signed policy from Cordon Cloud, checked against the key in "
+        "CORDON_POLICY_KEYS; without a current, verified policy the scan does not run."
+    )
+    WHY_REVIEW: ClassVar[str] = (
+        "On a pull request: what each dependency change adds. The old and new releases are "
+        "fetched, verified, scanned and compared, and a known-malicious or high-risk release fails "
+        "the job."
+    )
+    WHY_FIREWALL_ACCESS: ClassVar[str] = (
+        "The firewall client token, from this CI's secret store; it is never written to a file."
+    )
+    FIREWALL_ENV: ClassVar[str] = ".cordon/firewall/env.sh"
+    FAILED_MARK: ClassVar[str] = ".cordon-scan-failed"
+    WHY_DEFERRED: ClassVar[str] = (
+        "Fails the job here if the scan or the review failed above. The installs ran first, so "
+        "every install is still checked and its result is in the log."
     )
 
     FILES: ClassVar[dict[str, CiFile]] = {
@@ -119,18 +166,10 @@ class CiJobs:
 
     # -- shared pieces --------------------------------------------------------------------------
 
-    RUNNERS: ClassVar[tuple[str, ...]] = ("linux", "windows", "macos")
-    GITHUB_RUNNERS: ClassVar[dict[str, str]] = {
-        "linux": "ubuntu-latest",
-        "windows": "windows-latest",
-        "macos": "macos-latest",
-    }
-    AZURE_IMAGES: ClassVar[dict[str, str]] = {
-        "linux": "ubuntu-latest",
-        "windows": "windows-latest",
-        "macos": "macOS-latest",
-    }
-    SEVERITIES: ClassVar[tuple[str, ...]] = ("critical", "high", "medium", "low")
+    @staticmethod
+    def threshold(s: JobSettings) -> str:
+        """What fails the job: critical in watch mode, the chosen severity otherwise."""
+        return "critical" if s.mode == "watch" else s.fail_on
 
     @classmethod
     def _install(cls, s: JobSettings) -> str:
@@ -146,21 +185,53 @@ class CiJobs:
         return cls.SYNC
 
     @classmethod
-    def _scan(cls, settings: JobSettings, formats: tuple[str, ...]) -> str:
+    def _preparation(cls, s: JobSettings) -> list[tuple[str, str, str]]:
+        """(step name, command, why): install, prove the install, refresh the intel. The proof
+        needs PyPI, so an offline job relies on the hash pin alone."""
+        steps = [("Install Cordon", cls._install(s), cls.WHY_INSTALL)]
+        if not s.intel_bundle:
+            steps.append(
+                ("Prove the scanner is Cordon's signed release", cls.VERIFY, cls.WHY_VERIFY)
+            )
+        steps.append(("Refresh the advisory database", cls._sync(s), cls.WHY_SYNC))
+        return steps
+
+    @classmethod
+    def _scan(cls, s: JobSettings, formats: tuple[str, ...]) -> str:
         parts = [
-            f"cordon-scanner scan . --fail-on {settings.fail_on} --fail-on-incomplete --no-color",
+            f"cordon-scanner scan . --tracked --history --fail-on {cls.threshold(s)} "
+            f"--fail-on-incomplete --no-color --audit-log {cls.AUDIT_LOG}",
             *(f"--format {f}" for f in formats),
         ]
-        if settings.intel_bundle:
+        if s.intel_bundle:
             parts.append("--offline")
-        if settings.upload:
+        if s.cloud_policy:
+            parts.append("--cloud-policy")
+        if s.upload:
             parts.append("--upload")
         return " ".join(parts)
 
-    FIREWALL_ENV: ClassVar[str] = ".cordon/firewall/env.sh"
-    WHY_FIREWALL_ACCESS: ClassVar[str] = (
-        "The firewall client token, from this CI's secret store; it is never written to a file."
-    )
+    @classmethod
+    def _scan_why(cls, s: JobSettings) -> str:
+        why = cls.WHY_SCAN + " " + cls._mode_why(s)
+        if s.cloud_policy:
+            why += " " + cls.WHY_CLOUD_POLICY
+        if s.upload:
+            why += " " + cls.WHY_UPLOAD
+        return why
+
+    @classmethod
+    def _review(cls, s: JobSettings, base_variable: str, *, fetch: bool) -> str:
+        """One shell line: when the variable names a base, review the dependency changes against
+        it. `fetch` fetches the base branch first, for CIs that hand over a branch name."""
+        branch = f"${{{base_variable}#refs/heads/}}"
+        base = f"origin/{branch}" if fetch else f"${base_variable}"
+        online = "" if s.intel_bundle else " --online"
+        fetched = f'git fetch --no-tags origin "{branch}" && ' if fetch else ""
+        return (
+            f'if [ -n "${{{base_variable}:-}}" ]; then {fetched}cordon-scanner review . '
+            f'--base "{base}" --format markdown --quiet{online} > cordon-review.md; fi'
+        )
 
     @classmethod
     def _cd(cls, step: InstallStep, settings: JobSettings | None = None) -> str:
@@ -170,64 +241,81 @@ class CiJobs:
             command = f". {'../' * depth}{cls.FIREWALL_ENV} && {command}"
         return command if step.directory == "." else f"cd {step.directory} && {command}"
 
-    FAILED_MARK: ClassVar[str] = ".cordon-scan-failed"
-    WHY_DEFERRED: ClassVar[str] = (
-        "Fails the job here if the scan failed above. The installs ran first, so every install "
-        "is still checked and its result is in the log."
-    )
-
     @classmethod
     def _deferred(cls, s: JobSettings) -> tuple[str, str]:
-        """(what follows the scan command, the closing command): with install steps after it, a
-        failing scan is recorded and the job fails at the end, not before the installs run."""
-        if s.mode == "watch" or not s.steps:
+        """(what follows the scan and review commands, the closing command): with install steps
+        after them, a failure is recorded and the job fails at the end, after the installs ran."""
+        if not s.steps:
             return "", ""
         return f" || touch {cls.FAILED_MARK}", f"test ! -f {cls.FAILED_MARK}"
+
+    @classmethod
+    def _install_why(cls, step: InstallStep) -> str:
+        return f"`{step.command}` {step.why}; nothing is installed if a package is malicious."
 
     @staticmethod
     def _mode_why(settings: JobSettings) -> str:
         return {
             "watch": (
-                "Watch mode: findings are reported but never fail the pipeline. Run "
-                "`cordon-scanner integrate --mode warn --write` when the team is ready."
+                "Watch mode: only a critical finding (known malware, a live secret) fails the job; "
+                "everything else is reported. Raise it with `cordon-scanner integrate --mode warn "
+                "--write` when the team is ready."
             ),
             "warn": (
-                "Warn mode: the job fails on a finding, but it is not a required check yet. Run "
-                "`cordon-scanner integrate --mode block --write` to require it."
+                f"Warn mode: the job fails at {settings.fail_on} or above, but it is not a required "
+                "check yet. `cordon-scanner integrate --mode block --write` requires it."
             ),
             "block": (
-                "Block mode: the job fails on a finding. Make it a required status check so a "
-                "failing change cannot merge."
+                f"Block mode: the job fails at {settings.fail_on} or above. Make it a required "
+                "status check so a failing change cannot merge."
             ),
         }[settings.mode]
 
-    # -- each CI system -------------------------------------------------------------------------
+    # -- GitHub Actions -------------------------------------------------------------------------
+
+    UPLOAD_ARTIFACT: ClassVar[str] = (
+        "actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0"
+    )
 
     @classmethod
     def _github(cls, s: JobSettings) -> list[Line]:
-        return cls._github_job(s) + cls._github_steps(s)
+        return cls._github_triggers(s) + cls._github_job(s) + cls._github_steps(s)
 
     @classmethod
-    def _github_job(cls, s: JobSettings) -> list[Line]:
-        lines = [
+    def _github_triggers(cls, s: JobSettings) -> list[Line]:
+        return [
             Line("name: cordon", "Cordon's supply-chain scan for this repository."),
-            Line(
-                "on:",
-                "Runs on every pull request, on pushes to the default branch, and by hand.",
-            ),
+            Line("on:"),
             Line(
                 "  pull_request:",
                 "pull_request, never pull_request_target: a fork's code must not run with this "
                 "repository's token or secrets.",
             ),
+            Line("  merge_group:", "And in the merge queue, so a queued change is checked too."),
             Line("  push:"),
             Line(f"    branches: [{s.default_branch}]"),
+            Line(
+                "  schedule:",
+                "Every night: code that has not changed still becomes dangerous when a new "
+                "advisory or revocation lands.",
+            ),
+            Line(f'    - cron: "{cls.NIGHTLY}"'),
             Line("  workflow_dispatch:"),
             Line(
-                "permissions:",
-                "Nothing in this workflow can write unless a job below asks for it.",
+                "permissions: {}",
+                "No permission at all by default; the job below asks for exactly what it needs.",
             ),
-            Line("  contents: read"),
+            Line(
+                "concurrency:",
+                "A newer push to the same pull request cancels the older run.",
+            ),
+            Line("  group: cordon-${{ github.workflow }}-${{ github.ref }}"),
+            Line("  cancel-in-progress: ${{ github.event_name == 'pull_request' }}"),
+        ]
+
+    @classmethod
+    def _github_job(cls, s: JobSettings) -> list[Line]:
+        lines = [
             Line("jobs:"),
             Line("  cordon:"),
             Line(
@@ -253,10 +341,6 @@ class CiJobs:
                     "To mint this job's identity token, exchanged for a short-lived Cordon token.",
                 )
             )
-        if s.mode == "watch":
-            lines.append(Line("    continue-on-error: true", cls._mode_why(s)))
-        else:
-            lines.append(Line(f"    # {s.mode} mode", cls._mode_why(s)))
         return lines
 
     @classmethod
@@ -268,6 +352,7 @@ class CiJobs:
                 "Every action is pinned to a commit, so a moved tag cannot change what runs.",
             ),
             Line("        with:"),
+            Line("          fetch-depth: 0", "The whole history, for the history scan."),
             Line(
                 "          persist-credentials: false",
                 "The checkout leaves no token behind for later steps to find.",
@@ -277,21 +362,44 @@ class CiJobs:
             ),
             Line("        with:"),
             Line('          python-version: "3.12"'),
-            Line("      - name: Install Cordon", cls.WHY_INSTALL),
-            Line(f"        run: {cls._install(s)}"),
-            Line("      - name: Refresh the advisory database", cls.WHY_SYNC),
-            Line(f"        run: {cls._sync(s)}"),
-            Line("      - name: Scan", cls.WHY_SCAN + (" " + cls.WHY_UPLOAD if s.upload else "")),
+        ]
+        for name, command, why in cls._preparation(s):
+            lines += [Line(f"      - name: {name}", why), Line(f"        run: {command}")]
+        scan = cls._scan(
+            s,
+            (
+                "text",
+                "github",
+                "sarif:cordon.sarif",
+                "json:cordon-result.json",
+                "markdown:cordon-summary.md",
+            ),
+        )
+        lines += [
+            Line("      - name: Scan", cls._scan_why(s)),
+            Line(f"        run: {scan}"),
+            Line("      - name: Review the dependency changes", cls.WHY_REVIEW),
+            Line("        if: ${{ !cancelled() && github.event_name == 'pull_request' }}"),
             Line(
-                "        run: "
-                + cls._scan(s, ("text", "github", "sarif:cordon.sarif", "json:cordon-result.json"))
+                "        env:",
+                "The base reaches the script through the environment, never pasted into it.",
+            ),
+            Line("          BASE: ${{ github.event.pull_request.base.sha }}"),
+            Line("        run: |"),
+            Line("          set -o pipefail"),
+            Line(
+                '          cordon-scanner review . --base "$BASE" --format markdown --quiet'
+                + ("" if s.intel_bundle else " --online")
+                + ' | tee cordon-review.md >> "$GITHUB_STEP_SUMMARY"',
+                "The review goes to the run's summary page and is kept with the audit log; "
+                "pipefail keeps its verdict as the step's result.",
             ),
         ]
         for step in s.steps:
             lines += [
                 Line(
                     f"      - name: Install through Cordon ({step.tool} in {step.directory})",
-                    f"`{step.command}` {step.why}; nothing is installed if a package is malicious.",
+                    cls._install_why(step),
                 ),
                 Line(
                     "        if: ${{ !cancelled() }}",
@@ -307,7 +415,12 @@ class CiJobs:
                         cls.WHY_FIREWALL_ACCESS,
                     ),
                 ]
-        lines += [
+        return lines + cls._github_results()
+
+    @classmethod
+    def _github_results(cls) -> list[Line]:
+        """Code scanning, the summary page and the audit log, kept even when the scan fails."""
+        return [
             Line(
                 "      - name: Publish to code scanning",
                 "Runs even when the scan fails, so findings are visible exactly when there are some.",
@@ -320,21 +433,39 @@ class CiJobs:
             Line("        with:"),
             Line("          sarif_file: cordon.sarif"),
             Line("          category: cordon"),
+            Line("      - name: Summary", "The readable report, on the run's summary page."),
+            Line("        if: always() && hashFiles('cordon-summary.md') != ''"),
+            Line('        run: cat cordon-summary.md >> "$GITHUB_STEP_SUMMARY"'),
+            Line(
+                "      - name: Keep the audit log",
+                "What the scan read and decided, kept for 90 days for audit.",
+            ),
+            Line(f"        if: always() && hashFiles('{cls.AUDIT_LOG}') != ''"),
+            Line(f"        uses: {cls.UPLOAD_ARTIFACT}"),
+            Line("        with:"),
+            Line("          name: cordon-audit"),
+            Line("          path: |"),
+            Line(f"            {cls.AUDIT_LOG}"),
+            Line("            cordon-result.json"),
+            Line("            cordon-review.md"),
+            Line("          if-no-files-found: ignore"),
+            Line("          retention-days: 90"),
         ]
-        return lines
+
+    # -- GitLab CI ------------------------------------------------------------------------------
 
     @classmethod
     def _gitlab(cls, s: JobSettings) -> list[Line]:
+        mark, close = cls._deferred(s)
         lines = [
             Line("cordon:scan:", "Cordon's supply-chain scan, as a job in this pipeline."),
             Line("  stage: test"),
             Line("  image: python:3.12-slim"),
             Line("  timeout: 30m", "A hung scan fails instead of holding a runner."),
+            Line("  interruptible: true", "A newer pipeline for the same branch cancels this one."),
+            Line("  variables:"),
+            Line('    GIT_DEPTH: "0"', "The whole history, for the history scan."),
         ]
-        if s.mode == "watch":
-            lines.append(Line("  allow_failure: true", cls._mode_why(s)))
-        else:
-            lines.append(Line("  allow_failure: false", cls._mode_why(s)))
         if s.upload:
             lines += [
                 Line(
@@ -344,10 +475,9 @@ class CiJobs:
                 Line("    CORDON_ID_TOKEN:"),
                 Line("      aud: cordon"),
             ]
+        lines.append(Line("  script:"))
+        lines += [Line(f"    - {command}", why) for _, command, why in cls._preparation(s)]
         lines += [
-            Line("  script:"),
-            Line(f"    - {cls._install(s)}", cls.WHY_INSTALL),
-            Line(f"    - {cls._sync(s)}", cls.WHY_SYNC),
             Line(
                 "    - "
                 + cls._scan(
@@ -360,40 +490,51 @@ class CiJobs:
                         "codeclimate:gl-code-quality-report.json",
                     ),
                 )
-                + cls._deferred(s)[0],
-                cls.WHY_SCAN,
+                + mark,
+                cls._scan_why(s),
+            ),
+            Line(
+                "    - " + cls._review(s, "CI_MERGE_REQUEST_DIFF_BASE_SHA", fetch=False) + mark,
+                cls.WHY_REVIEW,
             ),
         ]
-        for step in s.steps:
-            lines.append(
-                Line(
-                    f"    - {cls._cd(step, s)}",
-                    f"`{step.command}` {step.why}; nothing is installed if a package is malicious.",
-                )
-            )
-        if cls._deferred(s)[1]:
-            lines.append(Line(f"    - {cls._deferred(s)[1]}", cls.WHY_DEFERRED))
+        lines += [Line(f"    - {cls._cd(step, s)}", cls._install_why(step)) for step in s.steps]
+        if close:
+            lines.append(Line(f"    - {close}", cls.WHY_DEFERRED))
         lines += [
             Line(
                 "  artifacts:",
                 "Kept even when the job fails; findings show in merge requests as test results "
-                "and code quality.",
+                "and code quality, and the audit log is kept for 90 days.",
             ),
             Line("    when: always"),
-            Line("    expire_in: 30 days"),
-            Line("    paths: [cordon.sarif, cordon-result.json]"),
+            Line("    expire_in: 90 days"),
+            Line(
+                f"    paths: [cordon.sarif, cordon-result.json, cordon-review.md, {cls.AUDIT_LOG}]"
+            ),
             Line("    reports:"),
             Line("      junit: cordon-junit.xml"),
             Line("      codequality: gl-code-quality-report.json"),
-            Line("  rules:", "Merge requests and the default branch."),
+            Line("  rules:", "Merge requests, the default branch, and the nightly schedule."),
             Line('    - if: $CI_PIPELINE_SOURCE == "merge_request_event"'),
             Line("    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"),
+            Line(
+                '    - if: $CI_PIPELINE_SOURCE == "schedule"',
+                "Add a nightly pipeline schedule (Build, Pipeline schedules) so this runs every "
+                "night: new advisories and revocations land against unchanged code.",
+            ),
         ]
         return lines
 
+    # -- Azure Pipelines ------------------------------------------------------------------------
+
     @classmethod
     def _azure(cls, s: JobSettings) -> list[Line]:
-        lines = [
+        return cls._azure_triggers(s) + cls._azure_steps(s)
+
+    @classmethod
+    def _azure_triggers(cls, s: JobSettings) -> list[Line]:
+        return [
             Line(
                 "trigger:",
                 "A pipeline of its own: in Azure DevOps, add it with New pipeline, Existing YAML "
@@ -402,17 +543,29 @@ class CiJobs:
             Line(f"  - {s.default_branch}"),
             Line("pr:", "Runs on pull requests to any branch."),
             Line("  - '*'"),
+            Line(
+                "schedules:",
+                "Every night: new advisories and revocations land against unchanged code.",
+            ),
+            Line(f'  - cron: "{cls.NIGHTLY}"'),
+            Line("    displayName: nightly"),
+            Line("    branches:"),
+            Line(f"      include: [{s.default_branch}]"),
+            Line("    always: true", "Even when nothing changed: that is the point of it."),
+        ]
+
+    @classmethod
+    def _azure_steps(cls, s: JobSettings) -> list[Line]:
+        mark, close = cls._deferred(s)
+        lines = [
             Line("pool:"),
             Line(f"  vmImage: {cls.AZURE_IMAGES[s.runner]}"),
             Line("jobs:"),
             Line("  - job: cordon"),
             Line("    timeoutInMinutes: 30", "A hung scan fails instead of holding an agent."),
-            Line(
-                f"    continueOnError: {'true' if s.mode == 'watch' else 'false'}",
-                cls._mode_why(s),
-            ),
             Line("    steps:"),
             Line("      - checkout: self"),
+            Line("        fetchDepth: 0", "The whole history, for the history scan."),
             Line(
                 "        persistCredentials: false",
                 "The checkout leaves no token behind for later steps to find.",
@@ -420,14 +573,15 @@ class CiJobs:
             Line("      - task: UsePythonVersion@0"),
             Line("        inputs:"),
             Line("          versionSpec: '3.12'"),
-            Line(f"      - bash: {cls._install(s)}", cls.WHY_INSTALL),
-            Line("        displayName: Install Cordon"),
-            Line(f"      - bash: {cls._sync(s)}", cls.WHY_SYNC),
-            Line("        displayName: Refresh the advisory database"),
+        ]
+        for name, command, why in cls._preparation(s):
+            lines += [Line(f"      - bash: {command}", why), Line(f"        displayName: {name}")]
+        lines += [
             Line(
                 "      - bash: "
-                + cls._scan(s, ("text", "sarif:cordon.sarif", "junit:cordon-junit.xml")),
-                cls.WHY_SCAN,
+                + cls._scan(s, ("text", "sarif:cordon.sarif", "junit:cordon-junit.xml"))
+                + mark,
+                cls._scan_why(s),
             ),
             Line("        displayName: Scan"),
         ]
@@ -445,12 +599,21 @@ class CiJobs:
                     "Names the Cordon organisation this pipeline uploads to.",
                 ),
             ]
+        lines += [
+            Line(
+                "      - bash: " + cls._review(s, "CORDON_REVIEW_BRANCH", fetch=True) + mark,
+                cls.WHY_REVIEW,
+            ),
+            Line("        displayName: Review the dependency changes"),
+            Line(
+                "        condition: and(succeededOrFailed(), eq(variables['Build.Reason'], 'PullRequest'))"
+            ),
+            Line("        env:"),
+            Line("          CORDON_REVIEW_BRANCH: $(System.PullRequest.TargetBranch)"),
+        ]
         for step in s.steps:
             lines += [
-                Line(
-                    f"      - bash: {cls._cd(step, s)}",
-                    f"`{step.command}` {step.why}; nothing is installed if a package is malicious.",
-                ),
+                Line(f"      - bash: {cls._cd(step, s)}", cls._install_why(step)),
                 Line(f"        displayName: Install through Cordon ({step.tool})"),
                 Line(
                     "        condition: succeededOrFailed()",
@@ -465,7 +628,17 @@ class CiJobs:
                         cls.WHY_FIREWALL_ACCESS,
                     ),
                 ]
-        lines += [
+        if close:
+            lines += [
+                Line(f"      - bash: {close}", cls.WHY_DEFERRED),
+                Line("        displayName: Fail if the scan or review failed"),
+                Line("        condition: succeededOrFailed()"),
+            ]
+        return lines + cls._azure_results()
+
+    @classmethod
+    def _azure_results(cls) -> list[Line]:
+        return [
             Line(
                 "      - task: PublishTestResults@2",
                 "Findings show as test results on the run, even when the scan fails.",
@@ -473,42 +646,49 @@ class CiJobs:
             Line("        condition: always()"),
             Line("        inputs:"),
             Line("          testResultsFiles: cordon-junit.xml"),
+            Line(
+                "      - publish: " + cls.AUDIT_LOG,
+                "The audit log of what the scan read and decided, kept with the run.",
+            ),
+            Line("        artifact: cordon-audit"),
+            Line("        condition: always()"),
         ]
-        return lines
+
+    # -- the CIs whose job is a list of shell commands -------------------------------------------
 
     @classmethod
-    def _script_lines(cls, s: JobSettings, indent: str, identity: str = "") -> list[Line]:
-        """The install, scan and guarded installs as plain shell lines, for CIs whose job is a
-        list of commands. `identity` is the environment the upload needs, set on the scan line
-        itself because some CIs run every line in a fresh shell. Watch mode keeps the job green
-        with `|| true`."""
-        tail = " || true" if s.mode == "watch" else ""
+    def _script_lines(
+        cls,
+        s: JobSettings,
+        indent: str,
+        identity: str = "",
+        review: tuple[str, bool] | None = None,
+    ) -> list[Line]:
+        """Preparation, scan, review and guarded installs as plain shell lines. `identity` is the
+        environment the upload needs, set on the scan line itself because some CIs run every line
+        in a fresh shell. `review` is (the variable naming the pull request's base, whether it is a
+        branch to fetch)."""
+        mark, close = cls._deferred(s)
         scan = cls._scan(s, ("text", "junit:cordon-junit.xml"))
-        why = cls.WHY_SCAN
         if s.upload and identity:
             scan = f"{identity} {scan}"
-            why += " " + cls.WHY_UPLOAD
-        if s.mode == "watch":
-            why += " " + cls._mode_why(s)
-        lines = [
-            Line(f"{indent}- {cls._install(s)}", cls.WHY_INSTALL),
-            Line(f"{indent}- {cls._sync(s)}", cls.WHY_SYNC),
-            Line(f"{indent}- {scan}{tail}{cls._deferred(s)[0]}", why),
-        ]
-        for step in s.steps:
+        lines = [Line(f"{indent}- {command}", why) for _, command, why in cls._preparation(s)]
+        lines.append(Line(f"{indent}- {scan}{mark}", cls._scan_why(s)))
+        if review is not None:
             lines.append(
                 Line(
-                    f"{indent}- {cls._cd(step, s)}{tail}",
-                    f"`{step.command}` {step.why}; nothing is installed if a package is malicious.",
+                    f"{indent}- {cls._review(s, review[0], fetch=review[1])}{mark}",
+                    cls.WHY_REVIEW,
                 )
             )
-        if cls._deferred(s)[1]:
-            lines.append(Line(f"{indent}- {cls._deferred(s)[1]}", cls.WHY_DEFERRED))
+        lines += [Line(f"{indent}- {cls._cd(step, s)}", cls._install_why(step)) for step in s.steps]
+        if close:
+            lines.append(Line(f"{indent}- {close}", cls.WHY_DEFERRED))
         return lines
 
     @classmethod
     def _bitbucket(cls, s: JobSettings) -> list[Line]:
-        def step(note: str) -> list[Line]:
+        def step(note: str, review: tuple[str, bool] | None) -> list[Line]:
             return [
                 Line("      - step:", note),
                 Line("          name: cordon"),
@@ -524,18 +704,31 @@ class CiJobs:
                     else []
                 ),
                 Line("          script:"),
-                *cls._script_lines(s, "            "),
+                *cls._script_lines(s, "            ", review=review),
+                Line(
+                    "          artifacts:",
+                    "The test results and the audit log, kept with the run.",
+                ),
+                Line(f"            - {cls.AUDIT_LOG}"),
+                Line("            - cordon-junit.xml"),
+                Line("            - cordon-review.md"),
             ]
 
         return [
             Line("image: python:3.12-slim"),
+            Line("clone:"),
+            Line("  depth: full", "The whole history, for the history scan."),
             Line("pipelines:"),
             Line("  pull-requests:"),
             Line("    '**':"),
-            *step("Runs on every pull request."),
+            *step("Runs on every pull request.", ("BITBUCKET_PR_DESTINATION_BRANCH", True)),
             Line("  branches:"),
             Line(f"    {s.default_branch}:"),
-            *step("And on the default branch (the same step; Bitbucket has no shared job)."),
+            *step(
+                "On the default branch, and nightly: add a schedule for this branch (Pipelines, "
+                "Schedules) so new advisories are caught against unchanged code.",
+                None,
+            ),
         ]
 
     @classmethod
@@ -557,12 +750,27 @@ class CiJobs:
             Line("    docker:"),
             Line("      - image: cimg/python:3.12"),
             Line("    steps:"),
-            Line("      - checkout"),
+            Line(
+                "      - checkout", "CircleCI checks out the whole history, for the history scan."
+            ),
             *runs,
             Line("      - store_test_results:", "Findings show as test results on the run."),
             Line("          path: cordon-junit.xml"),
+            Line("      - store_artifacts:", "The audit log of what the scan read and decided."),
+            Line(f"          path: {cls.AUDIT_LOG}"),
             Line("workflows:"),
             Line("  cordon:"),
+            Line("    jobs: [cordon]"),
+            Line(
+                "  nightly:",
+                "Every night on the default branch: new advisories land against unchanged code.",
+            ),
+            Line("    triggers:"),
+            Line("      - schedule:"),
+            Line(f'          cron: "{cls.NIGHTLY}"'),
+            Line("          filters:"),
+            Line("            branches:"),
+            Line(f"              only: [{s.default_branch}]"),
             Line("    jobs: [cordon]"),
         ]
 
@@ -572,34 +780,35 @@ class CiJobs:
             Line(
                 "steps:",
                 "A pipeline file of its own: add `buildkite-agent pipeline upload "
-                ".buildkite/cordon.yml` as a step of the main pipeline.",
+                ".buildkite/cordon.yml` as a step of the main pipeline, and a nightly schedule "
+                "for it (Pipeline settings, Schedules).",
             ),
             Line("  - label: cordon"),
             Line("    timeout_in_minutes: 30", "A hung scan fails instead of holding an agent."),
-            Line(
-                f"    soft_fail: {'true' if s.mode == 'watch' else 'false'}",
-                cls._mode_why(s),
-            ),
             Line("    command:"),
-            *(
-                Line(line.text.replace(" || true", ""), line.why)
-                for line in cls._script_lines(
-                    s,
-                    "      ",
-                    'CORDON_ID_TOKEN="$(buildkite-agent oidc request-token --audience cordon)" '
-                    f"CORDON_ORGANIZATION={s.organization}",
-                )
+            *cls._script_lines(
+                s,
+                "      ",
+                'CORDON_ID_TOKEN="$(buildkite-agent oidc request-token --audience cordon)" '
+                f"CORDON_ORGANIZATION={s.organization}",
+                review=("BUILDKITE_PULL_REQUEST_BASE_BRANCH", True),
             ),
-            Line("    artifact_paths: cordon-junit.xml"),
+            Line(
+                f"    artifact_paths: [cordon-junit.xml, cordon-review.md, {cls.AUDIT_LOG}]",
+                "The test results, the review and the audit log, kept with the build.",
+            ),
         ]
+
+    # -- Jenkins --------------------------------------------------------------------------------
 
     @classmethod
     def _jenkins(cls, s: JobSettings) -> list[Line]:
-        catch = s.mode == "watch"
+        mark, close = cls._deferred(s)
+        inner = "        "
         lines = [
             Line(
                 "pipeline {",
-                "A pipeline of its own: create a Pipeline job that reads this file "
+                "A pipeline of its own: create a multibranch Pipeline job that reads this file "
                 "(Script Path: Jenkinsfile.cordon).",
             ),
             Line("  agent { docker { image 'python:3.12-slim' } }"),
@@ -607,27 +816,23 @@ class CiJobs:
                 "  options { timeout(time: 30, unit: 'MINUTES') }",
                 "A hung scan fails instead of holding an executor.",
             ),
+            Line(
+                "  triggers { cron('H 3 * * *') }",
+                "Every night: new advisories and revocations land against unchanged code.",
+            ),
             Line("  stages {"),
             Line("    stage('cordon') {"),
             Line("      steps {"),
         ]
-        if catch:
-            lines.append(
-                Line(
-                    "        catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {",
-                    cls._mode_why(s),
-                )
-            )
-        inner = "          " if catch else "        "
+        lines += [Line(f"{inner}sh '{command}'", why) for _, command, why in cls._preparation(s)]
         lines += [
-            Line(f"{inner}sh '{cls._install(s)}'", cls.WHY_INSTALL),
-            Line(f"{inner}sh '{cls._sync(s)}'", cls.WHY_SYNC),
             Line(
-                f"{inner}sh '"
-                + cls._scan(s, ("text", "junit:cordon-junit.xml"))
-                + cls._deferred(s)[0]
-                + "'",
-                cls.WHY_SCAN,
+                f"{inner}sh '" + cls._scan(s, ("text", "junit:cordon-junit.xml")) + mark + "'",
+                cls._scan_why(s),
+            ),
+            Line(
+                f"{inner}sh '" + cls._review(s, "CHANGE_TARGET", fetch=True) + mark + "'",
+                cls.WHY_REVIEW,
             ),
         ]
         wrap = s.firewall and bool(s.steps)
@@ -640,25 +845,25 @@ class CiJobs:
                 )
             )
         step_indent = inner + ("  " if wrap else "")
-        for step in s.steps:
-            lines.append(
-                Line(
-                    f"{step_indent}sh '{cls._cd(step, s)}'",
-                    f"`{step.command}` {step.why}; nothing is installed if a package is malicious.",
-                )
-            )
+        lines += [
+            Line(f"{step_indent}sh '{cls._cd(step, s)}'", cls._install_why(step))
+            for step in s.steps
+        ]
         if wrap:
             lines.append(Line(f"{inner}}}"))
-        if cls._deferred(s)[1]:
-            lines.append(Line(f"{inner}sh '{cls._deferred(s)[1]}'", cls.WHY_DEFERRED))
-        if catch:
-            lines.append(Line("        }"))
+        if close:
+            lines.append(Line(f"{inner}sh '{close}'", cls.WHY_DEFERRED))
         lines += [
             Line("      }"),
             Line(
-                "      post { always { junit allowEmptyResults: true, testResults: 'cordon-junit.xml' } }",
-                "Findings show as test results, even when the scan fails.",
+                "      post { always {",
+                "The test results and the audit log, kept even when the scan fails.",
             ),
+            Line("        junit allowEmptyResults: true, testResults: 'cordon-junit.xml'"),
+            Line(
+                f"        archiveArtifacts allowEmptyArchive: true, artifacts: '{cls.AUDIT_LOG}, cordon-review.md'"
+            ),
+            Line("      } }"),
             Line("    }"),
             Line("  }"),
             Line("}"),

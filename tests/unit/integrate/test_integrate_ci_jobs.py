@@ -80,29 +80,51 @@ class TestGitHub:
 
     def test_least_privilege(self) -> None:
         document = DataYaml.load(render("github"))
-        assert document["permissions"] == {"contents": "read"}
+        assert document["permissions"] == {}
         job = document["jobs"]["cordon"]
         assert job["permissions"] == {"contents": "read", "security-events": "write"}
         uploading = DataYaml.load(render("github", upload=True))["jobs"]["cordon"]
         assert uploading["permissions"]["id-token"] == "write"
 
-    def test_the_checkout_keeps_no_token(self) -> None:
+    def test_the_checkout_keeps_no_token_and_has_the_whole_history(self) -> None:
         steps = DataYaml.load(render("github"))["jobs"]["cordon"]["steps"]
         assert steps[0]["with"]["persist-credentials"] is False
+        assert str(steps[0]["with"]["fetch-depth"]) == "0"
 
-    def test_watch_mode_never_fails_the_workflow_and_block_mode_does(self) -> None:
-        watch = DataYaml.load(render("github", mode="watch"))["jobs"]["cordon"]
-        block = DataYaml.load(render("github", mode="block"))["jobs"]["cordon"]
-        assert watch["continue-on-error"] is True
-        assert "continue-on-error" not in block
+    def test_no_mode_lets_a_critical_finding_through(self) -> None:
+        for mode in CiJobs.MODES:
+            job = DataYaml.load(render("github", mode=mode))["jobs"]["cordon"]
+            assert "continue-on-error" not in job
+        assert "--fail-on critical" in render("github", mode="watch")
+        assert "--fail-on high" in render("github", mode="block")
+
+    def test_it_runs_nightly_and_in_the_merge_queue(self) -> None:
+        document = DataYaml.load(render("github"))
+        triggers = document[True if True in document else "on"]
+        assert triggers["schedule"][0]["cron"] == CiJobs.NIGHTLY
+        assert "merge_group" in triggers
+
+    def test_pull_requests_get_a_dependency_review_and_the_run_keeps_its_audit_log(self) -> None:
+        steps = DataYaml.load(render("github"))["jobs"]["cordon"]["steps"]
+        names = [step.get("name", "") for step in steps]
+        assert "Review the dependency changes" in names
+        assert "Keep the audit log" in names
+        review = steps[names.index("Review the dependency changes")]
+        assert "pull_request" in review["if"] and review["env"]["BASE"].startswith("${{")
 
 
 class TestGitLab:
-    def test_watch_allows_failure_and_block_does_not(self) -> None:
-        assert DataYaml.load(render("gitlab", mode="watch"))["cordon:scan"]["allow_failure"] is True
-        assert (
-            DataYaml.load(render("gitlab", mode="block"))["cordon:scan"]["allow_failure"] is False
-        )
+    def test_no_mode_allows_a_failure_and_the_threshold_follows_the_mode(self) -> None:
+        for mode in CiJobs.MODES:
+            assert "allow_failure" not in DataYaml.load(render("gitlab", mode=mode))["cordon:scan"]
+        assert "--fail-on critical" in render("gitlab", mode="watch")
+        assert "--fail-on high" in render("gitlab", mode="warn")
+
+    def test_full_history_review_and_schedule(self) -> None:
+        job = DataYaml.load(render("gitlab"))["cordon:scan"]
+        assert str(job["variables"]["GIT_DEPTH"]) == "0"
+        assert any("CI_MERGE_REQUEST_DIFF_BASE_SHA" in line for line in job["script"])
+        assert any("schedule" in rule["if"] for rule in job["rules"])
 
     def test_the_upload_uses_the_jobs_identity_token(self) -> None:
         job = DataYaml.load(render("gitlab", upload=True))["cordon:scan"]
@@ -137,5 +159,35 @@ class TestInstallsRunEvenWhenTheScanFails:
         [install] = [s for s in jobs[0]["steps"] if "npm ci" in str(s.get("bash", ""))]
         assert install["condition"] == "succeededOrFailed()"
 
-    def test_watch_mode_needs_no_deferral(self) -> None:
-        assert ".cordon-scan-failed" not in render("gitlab", mode="watch")
+    def test_watch_mode_defers_too_so_installs_are_always_checked(self) -> None:
+        assert "test ! -f .cordon-scan-failed" in render("gitlab", mode="watch")
+        assert ".cordon-scan-failed" not in render("gitlab", steps=())
+
+
+class TestEveryJobIsHardened:
+    @pytest.mark.parametrize("system", CiJobs.systems())
+    def test_the_install_is_proved_and_history_is_scanned(self, system: str) -> None:
+        text = render(system)
+        assert "cordon-scanner verify --online" in text
+        assert "--tracked --history" in text
+        assert f"--audit-log {CiJobs.AUDIT_LOG}" in text
+
+    @pytest.mark.parametrize("system", CiJobs.systems())
+    def test_offline_jobs_rely_on_the_pin_and_scan_offline(self, system: str) -> None:
+        text = render(system, intel_bundle="/media/intel")
+        assert "verify --online" not in text and "--offline" in text
+
+    @pytest.mark.parametrize("system", ["github", "gitlab", "azure", "circleci", "jenkins"])
+    def test_it_runs_every_night(self, system: str) -> None:
+        text = render(system)
+        assert CiJobs.NIGHTLY in text or "cron('H 3 * * *')" in text or "schedule" in text
+
+    @pytest.mark.parametrize(
+        "system", ["github", "gitlab", "azure", "bitbucket", "buildkite", "jenkins"]
+    )
+    def test_pull_requests_get_a_dependency_review(self, system: str) -> None:
+        assert "cordon-scanner review" in render(system)
+
+    def test_the_organisation_policy_applies_when_asked(self) -> None:
+        assert "--cloud-policy" in render("github", cloud_policy=True, upload=True)
+        assert "--cloud-policy" not in render("github")

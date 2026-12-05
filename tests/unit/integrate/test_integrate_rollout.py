@@ -109,7 +109,9 @@ class TestJobOptions:
         assert "--offline" in text
 
     def test_the_failure_threshold_is_the_one_asked_for(self) -> None:
-        text = Explained.render(CiJobs.lines("github", JobSettings(fail_on="medium")), "#")
+        text = Explained.render(
+            CiJobs.lines("github", JobSettings(mode="block", fail_on="medium")), "#"
+        )
         assert "--fail-on medium" in text
 
     @pytest.mark.parametrize(

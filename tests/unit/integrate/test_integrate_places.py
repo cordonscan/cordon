@@ -184,6 +184,7 @@ class TestRepoConfig:
         assert not RepoConfig.place(tmp_path).writes
 
 
+@pytest.mark.usefixtures("current_release")
 class TestTheCommand:
     def test_everything_at_once_then_removed_exactly(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -219,3 +220,15 @@ class TestTheCommand:
             code, result = run(capsys, tmp_path, *argv)
             assert code == 0, argv
             assert result["changes"] or result["by_hand"] or result["notes"], argv
+
+
+class TestAgentHooksNeedAScannerThatAnswersThem:
+    @pytest.mark.parametrize("agent", ["claude-code", "cursor", "gemini-cli"])
+    def test_an_older_pinned_scanner_writes_no_hook(self, tmp_path: Path, agent: str) -> None:
+        placement = Agents.place(tmp_path, agent, "0.7.0")
+        assert not placement.writes
+        assert "0.8 or later" in placement.notes[0]
+
+    @pytest.mark.parametrize("agent", ["claude-code", "cursor", "gemini-cli"])
+    def test_a_scanner_that_answers_them_gets_the_hook(self, tmp_path: Path, agent: str) -> None:
+        assert Agents.place(tmp_path, agent, "0.8.0").writes

@@ -68,6 +68,7 @@ class Plan:
         pip_index: str = "",
         intel_bundle: str = "",
         runner: str = "linux",
+        cloud_policy: bool = False,
     ) -> Plan:
         plan = cls(facts.root, pin.version, facts=facts)
         for ecosystem in ecosystems:
@@ -76,6 +77,12 @@ class Plan:
                 plan.skipped.append(NoStep(".", f"no {ecosystem} files found in this project"))
             for directory in directories:
                 step = Installers.step(ecosystem, directory)
+                if isinstance(step, InstallStep) and not pin.supports("install_guard"):
+                    step = NoStep(
+                        directory.path,
+                        f"`{step.command}` {pin.needs('install_guard')}; the scan still reads "
+                        "the manifest and lockfile",
+                    )
                 if isinstance(step, InstallStep):
                     plan.steps.append(step)
                 else:
@@ -97,6 +104,7 @@ class Plan:
             pip_index=pip_index,
             intel_bundle=intel_bundle,
             runner=runner,
+            cloud_policy=cloud_policy,
         )
         plan._add(
             ".cordon/scanner-pin.txt",
