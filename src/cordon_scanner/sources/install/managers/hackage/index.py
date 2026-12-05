@@ -16,6 +16,7 @@ import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
+from cordon_scanner.foundation.files.ownership import Ownership
 from cordon_scanner.foundation.network.downloads import Download
 from cordon_scanner.foundation.network.failures import NetworkFailure
 from cordon_scanner.foundation.network.redirects import NoRedirects
@@ -83,7 +84,7 @@ class HackageIndex:
     @classmethod
     def current(cls, cache: Path, facts: IndexFacts, fetch: Ranged | None = None) -> Path:
         """The cached index, brought to the length and SHA-256 `facts` states."""
-        cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+        Ownership.make_directory(cache, parents=True, exist_ok=True)
         path = cache / cls.FILE
         if path.is_symlink():
             path.unlink()
@@ -98,7 +99,7 @@ class HackageIndex:
                     handle.write(chunk)
                 handle.truncate(facts.length)
             if path.stat().st_size == facts.length and cls.sha256(path) == facts.sha256:
-                path.chmod(0o600)
+                Ownership.restrict(path)
                 return path
         path.unlink(missing_ok=True)
         raise InstallRefused(

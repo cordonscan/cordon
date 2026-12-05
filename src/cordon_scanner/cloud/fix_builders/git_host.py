@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
 from cordon_scanner.cloud.fix_builders.base import BuildRefused
+from cordon_scanner.foundation.files.ownership import Ownership
 from cordon_scanner.intel.base import PrivateRegistry
 from cordon_scanner.intel.registries.private_registries import PrivateRegistries
 
@@ -180,7 +181,7 @@ class GitHost:
     def home(self) -> Iterator[Path]:
         """A directory for this request alone, private to this user, removed when it ends."""
         folder = Path(tempfile.mkdtemp(prefix="cordon-githost-"))
-        folder.chmod(0o700)
+        Ownership.restrict(folder, 0o700)
         try:
             yield folder
         finally:

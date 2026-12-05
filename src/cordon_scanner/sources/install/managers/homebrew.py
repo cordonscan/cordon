@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from cordon_scanner.foundation.files.ownership import Ownership
 from cordon_scanner.sources.install.plan import InstallPlan, InstallRefused
 
 if TYPE_CHECKING:
@@ -121,7 +122,7 @@ class HomebrewPlanner:
         except ValueError as exc:
             raise InstallRefused(f"`brew info` gave something that is not JSON: {exc}") from exc
         known = cls.formulae(document, requested)
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        Ownership.make_directory(directory, parents=True, exist_ok=True)
         labels: list[str] = []
         for name in wanted:
             entry = known.get(name)
@@ -200,7 +201,7 @@ class HomebrewPlanner:
         safe = re.sub(r"[^A-Za-z0-9._+-]", "_", f"{name}-{version}")
         target = directory / f"{safe}.bottle.tar.gz"
         target.write_bytes(data)
-        target.chmod(0o600)
+        Ownership.restrict(target)
         return f"{name}@{version}"
 
     @staticmethod

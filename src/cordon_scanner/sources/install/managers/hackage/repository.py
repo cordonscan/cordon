@@ -22,6 +22,7 @@ import re
 import shutil
 from typing import TYPE_CHECKING, ClassVar
 
+from cordon_scanner.foundation.files.ownership import Ownership
 from cordon_scanner.sources.install.plan import InstallRefused
 
 if TYPE_CHECKING:
@@ -70,7 +71,7 @@ class HackageRepository:
         repository: Path,
     ) -> None:
         """Copy each scanned tarball into `repository` as `<name>-<version>.tar.gz`, with its latest .cabal revision beside it."""
-        repository.mkdir(parents=True, exist_ok=True, mode=0o700)
+        Ownership.make_directory(repository, parents=True, exist_ok=True)
         for file in plan.files:
             stem = f"{file.name}-{file.version}"
             if not cls.SAFE.fullmatch(stem):

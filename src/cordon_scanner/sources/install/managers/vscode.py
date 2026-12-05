@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from cordon_scanner.foundation.files.ownership import Ownership
 from cordon_scanner.sources.install.plan import InstallPlan, InstallRefused
 
 if TYPE_CHECKING:
@@ -87,7 +88,7 @@ class VscodePlanner:
         latest: Callable[[str], str] | None = None,
     ) -> VscodePlan:
         rest, wanted = cls.split(args)
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        Ownership.make_directory(directory, parents=True, exist_ok=True)
         run = _Run(directory, signed or cls.signed, latest or cls.latest)
         for spec in wanted:
             run.add(spec, depth=0)
@@ -212,7 +213,7 @@ class _Run:
         safe = re.sub(r"[^A-Za-z0-9._-]", "_", stem)[:120].removesuffix(".vsix")
         target = self.directory / f"{safe}.vsix"
         target.write_bytes(package)
-        target.chmod(0o600)
+        Ownership.restrict(target)
         self.order.append(target)
 
 

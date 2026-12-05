@@ -110,3 +110,65 @@ class TestAsWindowsSeesIt:
         file.write_bytes(b"x")
         monkeypatch.setattr(os, "name", "nt")
         assert not Ownership.private(file.stat()) and not Ownership.mine(file.stat())
+
+    def test_a_file_is_closed_by_its_own_access_list(self, tmp_path: Path, monkeypatch) -> None:
+        file = tmp_path / "entry"
+        file.write_bytes(b"x")
+        closed: list[Path] = []
+        monkeypatch.setattr(os, "name", "nt")
+        monkeypatch.setattr(
+            Ownership,
+            "_windows_make_private",
+            staticmethod(lambda path: closed.append(path) or True),
+        )
+        assert Ownership.restrict(file) is True
+        assert closed == [file]
+
+
+class TestMakingWhatTheProductWritesPrivate:
+    """`restrict` and `make_directory` close what the product made on this platform: the mode bits on POSIX, the access
+    list on Windows, where `mkdir(mode=0o700)` meant nothing before Python 3.13 and a file takes its folder's list."""
+
+    def test_a_file_is_private_after_restrict(self, tmp_path: Path) -> None:
+        file = tmp_path / "entry"
+        file.write_bytes(b"x")
+        if os.name != "nt":
+            file.chmod(0o644)
+        assert Ownership.restrict(file) is True
+        assert Private.holds(file)
+
+    def test_restrict_gives_the_mode_asked_for_where_a_mode_means_something(
+        self, tmp_path: Path
+    ) -> None:
+        file = tmp_path / "entry"
+        file.write_bytes(b"x")
+        assert Ownership.restrict(file, 0o640) is True
+        if os.name == "nt":
+            # A mode means nothing here: the access list closes it whatever the mode.
+            assert Private.holds(file)
+        else:
+            assert file.stat().st_mode & 0o777 == 0o640
+
+    def test_restrict_reports_a_path_it_cannot_close(self, tmp_path: Path) -> None:
+        assert Ownership.restrict(tmp_path / "absent") is False
+
+    def test_every_folder_made_is_private_and_a_parent_that_was_there_is_not_touched(
+        self, tmp_path: Path
+    ) -> None:
+        if os.name != "nt":
+            tmp_path.chmod(0o755)
+        deep = tmp_path / "one" / "two" / "three"
+        Ownership.make_directory(deep, parents=True)
+        for folder in (tmp_path / "one", tmp_path / "one" / "two", deep):
+            assert Private.holds(folder, 0o700), folder
+        if os.name != "nt":
+            assert tmp_path.stat().st_mode & 0o777 == 0o755
+
+    def test_a_folder_that_exists_is_accepted_with_exist_ok_and_not_without(
+        self, tmp_path: Path
+    ) -> None:
+        folder = tmp_path / "there"
+        Ownership.make_directory(folder)
+        Ownership.make_directory(folder, exist_ok=True)
+        with pytest.raises(FileExistsError):
+            Ownership.make_directory(folder)

@@ -29,6 +29,7 @@ from typing import Any, Final
 from cordon_scanner.cloud import CloudEndpoint, CloudError
 from cordon_scanner.cloud.transport import CloudTransport, Transport
 from cordon_scanner.foundation.files.atomic import AtomicFile
+from cordon_scanner.foundation.files.ownership import Ownership
 from cordon_scanner.foundation.secrets.keychain import SecretStore, SystemKeychain
 from cordon_scanner.version import PROGRAM
 
@@ -129,7 +130,7 @@ class CloudAuth:
                 (CloudAuth.config_dir() / CREDENTIALS_NAME).unlink()
             return "the system keychain"
         directory = CloudAuth.config_dir()
-        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        Ownership.make_directory(directory, parents=True, exist_ok=True)
         target = directory / CREDENTIALS_NAME
         AtomicFile.write(target, text)
         return f"{target} (mode 0600)"

@@ -405,6 +405,7 @@ class Server:
         try:
             with self.audit_lock:
                 # Created owner-only: what was checked, and when, is nobody else's to read.
+                created = not Path(self.audit).exists()
                 descriptor = os.open(
                     self.audit,
                     os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0),
@@ -412,6 +413,11 @@ class Server:
                 )
                 with os.fdopen(descriptor, "a", encoding="utf-8") as handle:
                     handle.write(json.dumps(entry) + "\n")
+                if created:
+                    # The mode above means nothing on Windows: the file takes its folder's access list.
+                    from cordon_scanner.foundation.files.ownership import Ownership
+
+                    Ownership.restrict(Path(self.audit))
         except OSError as exc:
             # A log that cannot be written is said, and the call's answer still goes back.
             print(f"cordon-scanner mcp: could not write the audit log: {exc}", file=sys.stderr)

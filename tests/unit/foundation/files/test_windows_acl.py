@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -117,6 +118,10 @@ class TestWhatThePlatformGrantsTheOwner:
 
         folder = tmp_path / "ab"
         folder.mkdir(mode=0o700)
+        if os.name == "nt" and sys.version_info < (3, 13):
+            # Before 3.13 Windows' `mkdir` ignores the mode and the folder takes its parent's access list (here the
+            # runner's temp folder, which lists Users); the product closes it itself (`Ownership.make_directory`).
+            assert Ownership.restrict(folder, 0o700)
         descriptor, name = tempfile.mkstemp(dir=folder)
         os.close(descriptor)
         entry = Path(name)

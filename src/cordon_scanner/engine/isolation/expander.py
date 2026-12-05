@@ -72,7 +72,7 @@ class SpillDirectory:
     def __init__(self) -> None:
         SpillDirectory.sweep()
         self.path = Path(tempfile.mkdtemp(prefix=PREFIX))
-        self.path.chmod(0o700)
+        Ownership.restrict(self.path, 0o700)
         self._lock = SpillDirectory._hold(self.path / SpillDirectory.LOCK)
         (self.path / SpillDirectory.READY).touch()
 

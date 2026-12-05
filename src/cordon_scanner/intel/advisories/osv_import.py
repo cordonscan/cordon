@@ -40,6 +40,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
+from cordon_scanner.foundation.files.ownership import Ownership
 from cordon_scanner.foundation.network.downloads import Download
 from cordon_scanner.foundation.network.failures import NetworkFailure
 from cordon_scanner.foundation.network.redirects import NoRedirects
@@ -815,7 +816,7 @@ class OsvImport:
             # sometimes the user's persistent cache (from `advisories sync`)
             # where it is the point -- see `_write_text_0600`. Never fatal:
             # failing to tighten a permission is not a reason to fail a sync.
-            output_dir.chmod(0o700)
+            Ownership.restrict(output_dir, 0o700)
         for ecosystem, records in result.per_ecosystem.items():
             path = output_dir / f"advisories-{ecosystem}.json.gz"
             if not records:

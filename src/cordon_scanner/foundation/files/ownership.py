@@ -63,6 +63,29 @@ class Ownership:
         return True
 
     @staticmethod
+    def restrict(path: Path, mode: int = 0o600) -> bool:
+        """Close a file or folder this process made to everyone but this user: `mode` on POSIX, the protected access
+        list of `make_private` on Windows, where a mode means nothing (and `mkdir(mode=0o700)` meant nothing before
+        Python 3.13). Whether it was done."""
+        if Ownership.windows():
+            return Ownership._windows_make_private(path)
+        try:
+            path.chmod(mode)
+        except OSError:
+            return False
+        return True
+
+    @staticmethod
+    def make_directory(path: Path, *, parents: bool = False, exist_ok: bool = False) -> None:
+        """`path.mkdir`, with every folder it makes (parents included) closed to everyone but this user."""
+        made = [] if exist_ok and path.is_dir() else [path]
+        if parents:
+            made = [p for p in (*reversed(path.parents), path) if not p.exists()]
+        path.mkdir(mode=0o700, parents=parents, exist_ok=exist_ok)
+        for folder in made:
+            Ownership.restrict(folder, 0o700)
+
+    @staticmethod
     def _windows_private(path: Path) -> bool:  # pragma: no cover - only Windows runs this
         from cordon_scanner.foundation.files.windows_acl import WindowsAcl
 
