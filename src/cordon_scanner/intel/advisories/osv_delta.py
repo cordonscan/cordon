@@ -52,6 +52,7 @@ MAX_CHANGES: Final = 3000
 `advisories sync`, which takes the whole export at once."""
 MAX_RECORD_BYTES: Final = 1 << 20
 TIMEOUT: Final = 8.0
+RETRY_WAITS: Final = (0.5, 2.0)  # seconds before the second and third try
 RECHECK_SECONDS: Final = 15 * 60
 """A refresh this recent is current enough; the next scan within it makes no request."""
 ONLY_IDS: Final[dict[str, str]] = {"GIT": "MAL-"}
@@ -73,6 +74,10 @@ a subprocess does not reach the network either (`tests/conftest.py`)."""
 
 class OsvDeltaError(RuntimeError):
     pass
+
+
+class _Transient(OsvDeltaError):
+    """A connection that failed or timed out: worth one more try."""
 
 
 @dataclass(frozen=True)
@@ -157,6 +162,22 @@ class OsvDelta:
 
     @staticmethod
     def _get(path: str, *, byte_range: tuple[int, int] | None = None, limit: int) -> bytes:
+        """One request, tried again after a connection that failed or timed out.
+
+        A busy machine or network can time out one TLS handshake among dozens of parallel ones;
+        that alone must not leave an ecosystem's advisories stale. An HTTP error, an oversized
+        answer or a third failure is final."""
+        for wait in (*RETRY_WAITS, None):
+            try:
+                return OsvDelta._get_once(path, byte_range=byte_range, limit=limit)
+            except _Transient:
+                if wait is None:
+                    raise
+                time.sleep(wait)
+        raise AssertionError("unreachable")
+
+    @staticmethod
+    def _get_once(path: str, *, byte_range: tuple[int, int] | None, limit: int) -> bytes:
         from cordon_scanner.intel.advisories.osv_import import OSV_HOST
         from cordon_scanner.version import USER_AGENT
 
@@ -177,7 +198,7 @@ class OsvDelta:
                 return b""
             raise OsvDeltaError(f"HTTP {exc.code} from OSV") from exc
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
-            raise OsvDeltaError(f"OSV could not be reached ({NetworkFailure.reason(exc)})") from exc
+            raise _Transient(f"OSV could not be reached ({NetworkFailure.reason(exc)})") from exc
         if len(body) > limit:
             raise OsvDeltaError("a response from OSV was larger than expected")
         return bytes(body)

@@ -287,3 +287,44 @@ class TestARefreshThatDidNotReachTheStart:
         result = OsvDelta.refresh(0.0, now=1_000.0)
         assert result.through == 0.0
         assert "advisories sync" in result.error
+
+
+class TestASlowConnectionIsTriedAgain:
+    """One timed-out handshake among many parallel ones must not leave an ecosystem stale."""
+
+    @pytest.fixture
+    def calls(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        made: list[str] = []
+        monkeypatch.setattr(osv_delta.time, "sleep", lambda seconds: made.append(f"wait {seconds}"))
+        return made
+
+    def answers(self, monkeypatch: pytest.MonkeyPatch, calls: list[str], *outcomes: object) -> None:
+        pending = list(outcomes)
+
+        def once(path: str, *, byte_range=None, limit: int) -> bytes:
+            calls.append("get")
+            outcome = pending.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome  # type: ignore[return-value]
+
+        monkeypatch.setattr(OsvDelta, "_get_once", staticmethod(once))
+
+    def test_a_timeout_then_an_answer_returns_the_answer(self, monkeypatch, calls) -> None:
+        timeout = osv_delta._Transient("OSV could not be reached (timed out)")
+        self.answers(monkeypatch, calls, timeout, b"ok")
+        assert OsvDelta._get("npm/x", limit=10) == b"ok"
+        assert calls == ["get", "wait 0.5", "get"]
+
+    def test_three_failed_connections_are_final(self, monkeypatch, calls) -> None:
+        timeout = osv_delta._Transient("OSV could not be reached (timed out)")
+        self.answers(monkeypatch, calls, timeout, timeout, timeout)
+        with pytest.raises(OsvDeltaError, match="could not be reached"):
+            OsvDelta._get("npm/x", limit=10)
+        assert calls == ["get", "wait 0.5", "get", "wait 2.0", "get"]
+
+    def test_an_http_error_is_not_tried_again(self, monkeypatch, calls) -> None:
+        self.answers(monkeypatch, calls, OsvDeltaError("HTTP 503 from OSV"))
+        with pytest.raises(OsvDeltaError, match="HTTP 503"):
+            OsvDelta._get("npm/x", limit=10)
+        assert calls == ["get"]
