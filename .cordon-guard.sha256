@@ -6,6 +6,7 @@
 # guarantees is that such a change cannot be silent: it must appear as a
 # diff. Code-owner rules on this path are what put a human on that diff.
 63bd6e75fcd36f7998b9cb3a97f430526d3cf753aefdfaeb31b965cf034a595f  .github/workflows/checks.yml
+a96c9d9cf6a2a832453d7fa9bff810c1b43f267a28c7e23ccd949aad2f6a2b0a  .github/workflows/live-checks.yml
 9b9b70b7bd5f10a2db750c4e7cca9ba6402a52b237dc836cbda5f68ce04b4b55  .github/workflows/native-wheels.yml
 6b90345b927ff08c6d009032d1f6c7415bf1a7878b952103a7d044a8cb6b5a1a  .github/workflows/policy-engines.yml
 8f18558b9b0f22dbafd357a754153b9bfa1a062c225d31e6e968faf7174b4800  .github/workflows/refresh-advisories.yml

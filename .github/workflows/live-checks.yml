@@ -53,6 +53,12 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e .
 
+      - name: Refresh the advisory database
+        # The live checks include the self-scan, which fails closed on intel past its age limit.
+        # A release run, or a rerun of an older tag, scans with the intel the checkout carries,
+        # so refresh it first, as every pipeline Cordon generates does.
+        run: cordon-scanner advisories sync
+
       - name: Run the live checks
         id: run
         run: |
