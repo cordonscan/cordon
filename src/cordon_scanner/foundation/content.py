@@ -769,10 +769,10 @@ class FileContent(LineIndex, ContentKind):
             # ELOOP is the symlink refusal on POSIX. It is reported as a symlink
             # rather than as an unreadable file so the output distinguishes
             # "deliberately not followed" from "could not be read".
-            if getattr(exc, "errno", None) == errno.ELOOP:
+            if getattr(exc, "errno", None) == errno.ELOOP or real_path.is_symlink():
                 return Skipped(rel_path, SkipReason.SYMLINK, "symlinks are not followed")
-            if real_path.is_symlink():
-                return Skipped(rel_path, SkipReason.SYMLINK, "symlinks are not followed")
+            if real_path.is_dir():
+                return Skipped(rel_path, SkipReason.NOT_REGULAR, "not a regular file")
             return Skipped(rel_path, SkipReason.UNREADABLE, str(exc))
 
         try:
