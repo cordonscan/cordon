@@ -68,13 +68,21 @@ class TestADirectoryReadPastItsBounds:
         (base / "index.js").write_text("module.exports = pad;\n" + "// " * 100, encoding="utf-8")
         return "pkg:npm/left-pad@1.3.0"
 
+    def recorded(self, root: Path) -> dict[str, str] | None:
+        """Windows keeps no execute bit, so a copy is read whole only with git's record of the checkout, which the caller passes:
+        here every file is recorded plain (644). POSIX reads the bits itself."""
+        if not VendoredCopies.NO_EXEC_BIT:
+            return None
+        return {p.relative_to(root).as_posix(): "644" for p in root.rglob("*") if p.is_file()}
+
     def whole(self, root: Path) -> str:
-        return VendoredCopies.of_directory(root)[0].digest
+        return VendoredCopies.of_directory(root, None, self.recorded(root))[0].digest
 
     def test_a_copy_read_whole_is_compared(self, tmp_path: Path) -> None:
         purl = self.write(tmp_path)
         known = {purl: self.whole(tmp_path)}
-        assert VendoredCopies.of_directory(tmp_path, known)[0].state == "identical"
+        found = VendoredCopies.of_directory(tmp_path, known, self.recorded(tmp_path))
+        assert found[0].state == "identical"
 
     def test_the_file_count_bound_makes_the_copy_partial_not_identical(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
