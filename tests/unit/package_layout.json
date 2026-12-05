@@ -198,6 +198,7 @@
   "integrate/check": "integrate/check",
   "integrate/codehost": "integrate/codehost",
   "integrate/profile": "integrate/profile",
+  "integrate/reachability": "integrate/reachability",
   "integrate/rollout": "integrate/rollout",
   "integrate/explained": "integrate/explained",
   "integrate/guide": "integrate/guide",

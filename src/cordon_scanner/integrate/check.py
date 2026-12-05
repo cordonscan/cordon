@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import os
 import re
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -135,47 +133,39 @@ class Checks:
 
     @staticmethod
     def _firewall(root: Path, *, online: bool) -> list[Result]:
+        """The firewall Cordon's own settings file names: its token in this environment and,
+        with `--online`, whether it answers."""
         env = root / ".cordon" / "firewall" / "env.sh"
-        npmrc = root / ".npmrc"
-        texts = [p.read_text(encoding="utf-8") for p in (env, npmrc) if p.is_file()]
+        if not env.is_file():
+            return []
         hosts = sorted(
             {
                 m.group(1)
-                for text in texts
-                for m in re.finditer(r"https://(?:[^@/\s]+@)?([\w.-]+(?::\d+)?)/", text)
+                for m in re.finditer(r"@([\w.-]+(?::\d+)?)/", env.read_text(encoding="utf-8"))
             }
         )
-        if not hosts:
-            return []
-        results = []
-        if env.is_file():
-            ok = bool(os.environ.get("CORDON_FIREWALL_TOKEN"))
-            results.append(
-                Result(
-                    "firewall token",
-                    ok,
-                    "set in this environment" if ok else "CORDON_FIREWALL_TOKEN is not set here",
-                    "" if ok else "export CORDON_FIREWALL_TOKEN (CI: the secret of that name)",
-                )
+        present = "CORDON_FIREWALL_TOKEN" in os.environ
+        results = [
+            Result(
+                "firewall token",
+                present,
+                "set in this environment" if present else "CORDON_FIREWALL_TOKEN is not set here",
+                "" if present else "export CORDON_FIREWALL_TOKEN (CI: the secret of that name)",
             )
+        ]
         if online:
+            from cordon_scanner.integrate.reachability import Reachability
+
             for host in hosts:
-                try:
-                    with urllib.request.urlopen(f"https://{host}/", timeout=10) as response:
-                        status = response.status
-                except urllib.error.HTTPError as exc:
-                    status = exc.code
-                except (urllib.error.URLError, OSError) as exc:
-                    results.append(
-                        Result(
-                            f"firewall {host}",
-                            False,
-                            f"not reachable: {exc}",
-                            "check the address and that this network can reach it",
-                        )
+                answered, detail = Reachability.status(host)
+                results.append(
+                    Result(
+                        f"firewall {host}",
+                        answered,
+                        detail,
+                        "" if answered else "check the address and that this network can reach it",
                     )
-                    continue
-                results.append(Result(f"firewall {host}", True, f"answering (HTTP {status})"))
+                )
         return results
 
 
