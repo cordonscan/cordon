@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 import os
+import signal
 import sys
 import time
 from collections import deque
@@ -65,6 +66,8 @@ class Installed:
     @staticmethod
     def resource(monkeypatch: pytest.MonkeyPatch, fake: Any) -> None:
         monkeypatch.setitem(sys.modules, "resource", fake)
+        # A platform with `resource` also has SIGXCPU, the signal its CPU limit ends a unit with; Windows has neither.
+        monkeypatch.setattr(signal, "SIGXCPU", 24, raising=False)
 
 
 class TestAPlatformWithNoResourceModule:
@@ -263,7 +266,9 @@ class TestWhatTheWorkerKnowsOfItself:
     ) -> None:
         monkeypatch.setattr(FakePath, "outcome", "10 5 3 0 0 0 0")
         monkeypatch.setattr(supervisor_module, "Path", FakePath)
-        assert Limits.address_space() == 10 * os.sysconf("SC_PAGE_SIZE")
+        # `os.sysconf` is POSIX only: the page size is the platform's, stated here so the field's meaning is what is read.
+        monkeypatch.setattr(os, "sysconf", lambda name: 4096, raising=False)
+        assert Limits.address_space() == 10 * 4096
 
     def test_the_out_of_memory_killers_first_choice_is_asked_for_by_writing_1000(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
