@@ -19,6 +19,7 @@ from cordon_scanner.integrate.project import ProjectFacts
 from cordon_scanner.version import PROGRAM
 
 if TYPE_CHECKING:
+    from cordon_scanner.integrate.pin import ScannerPin
     from cordon_scanner.integrate.places import Placement
     from cordon_scanner.integrate.plan import Plan
     from cordon_scanner.integrate.profile import Profile
@@ -163,6 +164,11 @@ class IntegrateCommand:
             action="store_true",
             help="`integrate check`: also check the firewall answers",
         )
+        parser_.add_argument(
+            "--no-network",
+            action="store_true",
+            help="never read anything from the network; pin the release this scanner carries",
+        )
 
     @classmethod
     def run(cls, args: argparse.Namespace) -> int:
@@ -207,7 +213,6 @@ class IntegrateCommand:
 
     @classmethod
     def _plan(cls, root: Path, args: argparse.Namespace, profile: Profile | None) -> Plan:
-        from cordon_scanner.integrate.pin import ScannerPin
         from cordon_scanner.integrate.plan import Plan
 
         facts = ProjectFacts.read(root, frozenset(path for path, _ in Plan.managed_paths()))
@@ -226,8 +231,10 @@ class IntegrateCommand:
             mode, fail_on = profile.stricter(
                 mode if args.mode != "watch" else profile.mode, fail_on
             )
-        places = cls.places(root, facts, chosen, firewall_url)
-        pin = ScannerPin.from_file(Path(args.pin_file)) if args.pin_file else ScannerPin.packaged()
+        pin, pin_note = cls._pin(args)
+        places = cls.places(root, facts, chosen, firewall_url, pin.version)
+        if pin_note:
+            places.notes.append(pin_note)
         return Plan.build(
             facts,
             pin,
@@ -243,7 +250,34 @@ class IntegrateCommand:
             pip_index=args.pip_index or (profile.pip_index if profile else ""),
             intel_bundle=args.intel_bundle or "",
             runner=args.runner or (profile.runner if profile else "linux"),
+            # With an organisation profile and an upload, the organisation's signed policy applies.
+            cloud_policy=bool(
+                profile is not None and (args.upload or chosen.cloud or profile.upload)
+            ),
         )
+
+    @staticmethod
+    def _pin(args: argparse.Namespace) -> tuple[ScannerPin, str]:
+        """The release generated jobs install: the file given, else this scanner's own release. A
+        wheel cannot carry its own hashes, so when the packaged pin is an older release the pin for
+        this version is read from pypi.org (public data; nothing about the project is sent)."""
+        from cordon_scanner.integrate.pin import ScannerPin
+        from cordon_scanner.version import __version__
+
+        if args.pin_file:
+            return ScannerPin.from_file(Path(args.pin_file)), ""
+        packaged = ScannerPin.packaged()
+        if packaged.version == __version__ or args.no_network:
+            return packaged, ""
+        try:
+            return ScannerPin.from_pypi(__version__), (
+                f"scanner pin: the hashes of cordon-scanner {__version__} were read from pypi.org"
+            )
+        except ConfigError as exc:
+            return packaged, (
+                f"scanner pin: {exc.message}; the jobs pin {packaged.version}, the newest release "
+                "this scanner carries. Pass --pin-file to pin another."
+            )
 
     @staticmethod
     def _profile(args: argparse.Namespace) -> Profile | None:
@@ -412,7 +446,9 @@ class IntegrateCommand:
         return chosen
 
     @staticmethod
-    def places(root: Path, facts: ProjectFacts, chosen: Selection, firewall_url: str) -> Placement:
+    def places(
+        root: Path, facts: ProjectFacts, chosen: Selection, firewall_url: str, version: str = ""
+    ) -> Placement:
         from cordon_scanner.integrate.places import (
             Agents,
             BuildFiles,
@@ -430,7 +466,7 @@ class IntegrateCommand:
         if chosen.hooks:
             placement.extend(Hooks.place(root))
         for agent in dict.fromkeys(chosen.agents):
-            placement.extend(Agents.place(root, agent))
+            placement.extend(Agents.place(root, agent, version))
         if chosen.firewall:
             placement.extend(Firewall.place(root, chosen.ecosystems, firewall_url))
         for kind in dict.fromkeys(chosen.deploy):
@@ -438,7 +474,7 @@ class IntegrateCommand:
         if chosen.organisation:
             placement.extend(Organisation.place(chosen.ci))
         if chosen.build_files:
-            placement.extend(BuildFiles.place(root, facts))
+            placement.extend(BuildFiles.place(root, facts, version))
         return placement
 
     @staticmethod

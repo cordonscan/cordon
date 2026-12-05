@@ -185,11 +185,24 @@ class Agents:
         return json.dumps(cls.SUPPORTED[agent][1], indent=2) + "\n"
 
     @classmethod
-    def place(cls, root: Path, agent: str) -> Placement:
+    def place(cls, root: Path, agent: str, version: str = "") -> Placement:
         placement = Placement()
         if agent in cls.NOT_YET:
             placement.notes.append(f"{agent}: {cls.NOT_YET[agent]}.")
             return placement
+        if version:
+            from cordon_scanner.integrate.pin import ScannerPin
+
+            pin = ScannerPin(version, ("-",))
+            capability = "agent_hook" if agent == "claude-code" else "agent_hook_formats"
+            if not pin.supports(capability):
+                # A hook that calls a command the pinned scanner lacks makes the agent refuse
+                # every command (each agent reads the error as a block).
+                placement.notes.append(
+                    f"{agent}: its hook {pin.needs(capability)}; rerun `cordon-scanner integrate` "
+                    "after moving the pin."
+                )
+                return placement
         path, settings = cls.SUPPORTED[agent]
         why = (
             "Before the agent runs a command (and, for Claude Code, loads a skill), it asks Cordon, "
@@ -799,8 +812,17 @@ class BuildFiles:
     GUARDED = re.compile(r"cordon-scanner ")
 
     @classmethod
-    def place(cls, root: Path, facts: ProjectFacts) -> Placement:
+    def place(cls, root: Path, facts: ProjectFacts, version: str = "") -> Placement:
         placement = Placement()
+        if version:
+            from cordon_scanner.integrate.pin import ScannerPin
+
+            pin = ScannerPin(version, ("-",))
+            if not pin.supports("install_guard"):
+                placement.notes.append(
+                    f"build files: rewriting their installs to go through Cordon {pin.needs('install_guard')}"
+                )
+                return placement
         for path in cls._files(root):
             relative = path.relative_to(root).as_posix()
             try:
