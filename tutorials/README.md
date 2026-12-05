@@ -71,6 +71,7 @@ picture, run the command, move on. They assume nothing beyond a terminal.
     ├─ 40  Air-gapped .................. a verified install and current intel, no network
     ├─ 41  AI agents ................... the MCP server, set up for each coding agent
     ├─ 42  From your own code .......... the Python API and the JSON result
+    ├─ 43  Integrate ................... one command: CI, hooks, agents, firewall, org, explained
     │
   REFERENCE
     ├─ 25  Every ecosystem ............. all 28: the files read, the checks, the commands
@@ -100,6 +101,12 @@ picture, run the command, move on. They assume nothing beyond a terminal.
 
 Every extra is opt-in and degrades to a *stated* limit when absent — never a
 silent gap, never a crash. See tutorials 09 and 05.
+
+## New in 0.8.0
+
+- **43 · Integrate**: `cordon-scanner integrate` sets Cordon up in a project, its CI, its package
+  managers, its agents, its firewall, its deploys and its organisation, every generated line
+  explained, as files or as pull requests across an organisation.
 
 ## New in 0.7.0
 

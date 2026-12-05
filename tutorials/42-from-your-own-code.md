@@ -118,5 +118,5 @@ The JSON follows the schema in `schemas/`, versioned with the release, so a cons
 validate what it reads. For a dashboard, `-f sarif:` feeds any SARIF viewer and
 `--upload` sends results to Cordon Cloud (tutorials 35 and 39).
 
-That is the last implementation tutorial. Tutorials 25 to 28 are the reference: every
-ecosystem, command, agent location and rule.
+Next: **[43 · Integrate](43-integrate.md)** sets all of this up with one command. Tutorials 25
+to 28 are the reference: every ecosystem, command, agent location and rule.
