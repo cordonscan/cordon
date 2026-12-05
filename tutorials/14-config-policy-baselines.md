@@ -1,6 +1,6 @@
 # 14 · Config, policy & baselines
 
-> **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/Threx-code/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
+> **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
 Three layers of settings, a baseline to adopt Cordon on a messy codebase, and one policy
 published once and pinned by digest for every repository.

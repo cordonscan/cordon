@@ -13,7 +13,7 @@ like.
   |    +--> attest    SLSA build provenance: wheels and sdist                      |
   |    |              Sigstore keyless signature: wheels, sdist, both SBOMs        |
   |    +--> publish   PyPI trusted publishing, with PEP 740 attestations          |
-  |    +--> image     ghcr.io/threx-code/cordon and cordon-runner:                |
+  |    +--> image     ghcr.io/cordonscan/cordon and cordon-runner:                |
   |    |              SLSA provenance and a cosign keyless signature              |
   |    +--> advisory-bundle   cordon-advisories.tar.gz and its .sig (Ed25519)     |
   +-------------------------------------------------------------------------------+
@@ -36,7 +36,7 @@ like.
 ## The wheel and the sdist
 
 ```bash
-gh attestation verify cordon_scanner-<version>-py3-none-any.whl --repo Threx-code/cordon
+gh attestation verify cordon_scanner-<version>-py3-none-any.whl --repo cordonscan/cordon
 ```
 
 This checks the SLSA build provenance, which binds the file to the workflow, repository, commit and runner
@@ -63,12 +63,12 @@ For the strong form, run `verify` from a separate, trusted copy (a pinned contai
 ## The container image
 
 ```bash
-cosign verify ghcr.io/threx-code/cordon@sha256:<digest> \
-  --certificate-identity-regexp '^https://github.com/Threx-code/cordon/.github/workflows/release.yml@refs/tags/v' \
+cosign verify ghcr.io/cordonscan/cordon@sha256:<digest> \
+  --certificate-identity-regexp '^https://github.com/cordonscan/cordon/.github/workflows/release.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-The runner image (`ghcr.io/threx-code/cordon-runner`) is signed the same way. Verify by digest,
+The runner image (`ghcr.io/cordonscan/cordon-runner`) is signed the same way. Verify by digest,
 not by tag: a tag can move, a digest cannot.
 
 ## The SBOM
@@ -79,7 +79,7 @@ to PyPI. The workflow signs them with the same keyless identity as the wheel
 
 ```bash
 sigstore verify identity sbom.cdx.json \
-  --cert-identity 'https://github.com/Threx-code/cordon/.github/workflows/release.yml@refs/tags/v<version>' \
+  --cert-identity 'https://github.com/cordonscan/cordon/.github/workflows/release.yml@refs/tags/v<version>' \
   --cert-oidc-issuer https://token.actions.githubusercontent.com
 ```
 

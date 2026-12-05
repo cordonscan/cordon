@@ -1,6 +1,6 @@
 # 01 · Your first scan
 
-> **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/Threx-code/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
+> **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
 Install Cordon once, scan the project you are in, read what it says, check a package before it
 is installed, and put a hook in git so a commit that adds something hostile never lands. Then

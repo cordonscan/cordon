@@ -225,8 +225,8 @@ Rules the tests enforce:
 |---|---|---|
 | PyPI | `cordon-scanner` wheel and sdist; platform wheels for the native matcher (manylinux x86_64 and aarch64, macOS arm64 and x86_64, Windows amd64) | PEP 740 attestations, Sigstore |
 | pipx / uvx | `uvx cordon-scanner scan .` | as above |
-| Container | `ghcr.io/threx-code/cordon:<ver>`: distroless Python, non-root, linux/amd64 and linux/arm64 | cosign, SLSA provenance, referenced by digest |
-| Runner container | `ghcr.io/threx-code/cordon-runner:<ver>`: the scanner plus git, same platforms. The distroless image has no git and cannot run `runner` | cosign, SLSA provenance |
+| Container | `ghcr.io/cordonscan/cordon:<ver>`: distroless Python, non-root, linux/amd64 and linux/arm64 | cosign, SLSA provenance, referenced by digest |
+| Runner container | `ghcr.io/cordonscan/cordon-runner:<ver>`: the scanner plus git, same platforms. The distroless image has no git and cannot run `runner` | cosign, SLSA provenance |
 | GitHub Action | composite action, installs the hash-pinned wheel | pin by commit SHA; `verify-install` |
 | Advisory bundle | signed advisory database, installed with `advisories sync --bundle` | Ed25519 signature checked against the pinned release key before unpacking |
 

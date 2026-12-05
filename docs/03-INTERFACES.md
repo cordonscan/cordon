@@ -408,7 +408,7 @@ for finding in scanner.scan("/srv/checkout").findings:
 ### 3.2 Usage
 
 ```yaml
-- uses: Threx-code/cordon/action@<sha>     # pin by commit, not tag
+- uses: cordonscan/cordon/action@<sha>     # pin by commit, not tag
   with:
     fail-on: high
 ```
@@ -495,7 +495,7 @@ output directory):
 docker run --rm --network none -e CORDON_OFFLINE=1 --read-only --cap-drop ALL \
   --security-opt no-new-privileges --user 65534:65534 \
   -v "$PWD:/scan:ro" -v "$PWD/out:/out" \
-  ghcr.io/threx-code/cordon:<version> \
+  ghcr.io/cordonscan/cordon:<version> \
   scan /scan --fail-on high --format text --format sarif:/out/cordon.sarif
 # 0 clean, 1 findings, 2 scanner error, 3 config error, 4 incomplete
 ```

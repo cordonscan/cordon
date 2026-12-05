@@ -1,6 +1,6 @@
 # 18 · AI agents, MCP servers and skills
 
-> **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/Threx-code/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
+> **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
 Coding agents read instruction files, launch MCP servers, load skills and run hooks, and they
 install packages because a README said to. Cordon covers both halves: it reads every file that
