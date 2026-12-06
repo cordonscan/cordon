@@ -569,7 +569,8 @@ class Believed:
 class AnalysisTrust:
     """Verifies the signed verdicts of one feed state."""
 
-    VERDICTS: ClassVar[dict[int, str]] = {1: "malicious", 2: "suspicious", 3: "incomplete"}
+    #: Verdict codes 1, 2 and 3, in order.
+    VERDICTS: ClassVar[tuple[str, ...]] = ("malicious", "suspicious", "incomplete")
     ENVELOPE: ClassVar[frozenset[str]] = frozenset({"algorithm", "epoch", "log_index", "record", "signature", "type"})
     ENVELOPE_TYPE: ClassVar[str] = "cordon-analysis/signed-verdict/v1"
     VERDICT_DOMAIN: ClassVar[bytes] = b"cordon-analysis/verdict/v1\x00"
@@ -637,7 +638,7 @@ class AnalysisTrust:
         if why is not None:
             raise AnalysisRefused(f"revoked by {why}")
         return Believed(
-            verdict=self.VERDICTS[fields.verdict],
+            verdict=self.VERDICTS[fields.verdict - 1],
             run_count=fields.run_count,
             key_epoch=fields.key_epoch,
             issued_at=fields.issued_at,

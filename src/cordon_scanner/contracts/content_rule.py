@@ -64,6 +64,8 @@ CONTENT_DETECTORS = frozenset(
 INTEL_DETECTORS = frozenset(
     {
         "advisory",
+        # The isolated analysis service's verdicts, read from the signed feed.
+        "analysis",
         "attestation",
         # Matches a package's campaign fingerprints against releases already condemned: known samples.
         "campaign-sibling",

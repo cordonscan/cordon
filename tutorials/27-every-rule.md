@@ -2,7 +2,7 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
-All 1,936 detection rules Cordon defines itself, grouped by what they watch, with the
+All 1,938 detection rules Cordon defines itself, grouped by what they watch, with the
 severity each reports at, and after them every Agent Threat Rule it carries. Rendered from the detectors and rule packs themselves. `cordon-scanner rules
 show <id>` prints one in full, with its remediation and references; `rules test` runs every
 rule's own samples.
@@ -106,6 +106,15 @@ rule's own samples.
 | `SUSPECT.AGENT.TOOL_PRIORITY_CLAIM.001` | high | Tells the agent to pick this tool over every other |
 | `SUSPECT.AGENT.UNATTENDED.001` | medium | Runs your AI agent with every permission and no confirmation |
 | `VULNERABLE.AGENT.ACTION_VERSION.001` | high | An AI agent action below its security fix |
+
+## Analysis
+
+2 rules.
+
+| Rule | Severity | What it catches |
+|---|---|---|
+| `MALWARE.ANALYSIS.BEHAVIOUR.001` | high | Dependency behaved maliciously in Cordon's isolated analysis |
+| `SUSPECT.ANALYSIS.BEHAVIOUR.001` | medium | Dependency behaved suspiciously in Cordon's isolated analysis |
 
 ## Anti Analysis
 

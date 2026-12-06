@@ -160,6 +160,9 @@ _SIGNALS_BY_PREFIX: tuple[tuple[str, frozenset[Signal]], ...] = tuple(
         # Known-bad intelligence.
         ("MALWARE.PACKAGE.KNOWN.", {_S.KNOWN_BAD}),
         ("MALWARE.DEPENDENCY.KNOWN.", {_S.KNOWN_BAD}),
+        # The isolated analysis service saw this exact release behave so, in its own runs.
+        ("MALWARE.ANALYSIS.", {_S.KNOWN_BAD}),
+        ("SUSPECT.ANALYSIS.", {_S.KNOWN_BAD}),
         ("MALWARE.EXTENSION.KNOWN.", {_S.KNOWN_BAD}),
         ("MALWARE.EXTENSION.REMOVED.", {_S.KNOWN_BAD}),
         ("MALWARE.RECIPE.KNOWN.", {_S.KNOWN_BAD}),

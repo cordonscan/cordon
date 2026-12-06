@@ -45,6 +45,10 @@ NO_EXTERNAL_AUTHORITY = frozenset(
         # Code added to an installed extension after its signed package was unpacked is this scanner's own
         # comparison of the files on disk against the signed package, not a weakness anyone outside documents.
         "SUSPECT.EXTENSION.ADDED_CODE.001",
+        # A verdict of Cordon's own isolated analysis service about one exact release: what it observed is in the
+        # finding; no page outside documents a run of a particular package.
+        "MALWARE.ANALYSIS.BEHAVIOUR.001",
+        "SUSPECT.ANALYSIS.BEHAVIOUR.001",
         "OPERATIONAL.REGISTRY.NOT_ASKED.001",
         "OPERATIONAL.REGISTRY.NO_SOURCE.001",
         "OPERATIONAL.REGISTRY.UNREACHABLE.001",
