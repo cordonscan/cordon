@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from cordon_scanner.detect.catalogue import DeclaredRule
 from cordon_scanner.detect.supply.advisories.findings import (
+    ANALYSIS_MALICIOUS_RULE,
+    ANALYSIS_SUSPICIOUS_RULE,
     BUNDLED_MALWARE_RULE,
     BUNDLED_RULE,
     EXPLOITED_RULE,
@@ -24,6 +26,36 @@ from cordon_scanner.foundation.models import (
 from cordon_scanner.intel.registry import EUVD_PAGE, KEV_PAGE
 
 DECLARED_RULES: tuple[DeclaredRule, ...] = (
+    DeclaredRule(
+        id=ANALYSIS_MALICIOUS_RULE,
+        title="Dependency behaved maliciously in Cordon's isolated analysis",
+        severity=Severity.HIGH,
+        confidence=Confidence.HIGH,
+        category=Category.MALICIOUS,
+        detector="analysis",
+        message=(
+            "Cordon's isolated analysis service installed and ran this exact release twice, on independent "
+            "hosts, and both runs recorded the same malicious behaviour. The verdict is signed by the service "
+            "and was verified on this machine: its key, its binding to this name, version and artifact, its "
+            "expiry and the revocation lists. It only ever adds a finding; it never clears one."
+        ),
+        remediation=(
+            "Remove the version and treat every machine that installed it as compromised."
+        ),
+    ),
+    DeclaredRule(
+        id=ANALYSIS_SUSPICIOUS_RULE,
+        title="Dependency behaved suspiciously in Cordon's isolated analysis",
+        severity=Severity.MEDIUM,
+        confidence=Confidence.MEDIUM,
+        category=Category.SUSPICIOUS,
+        detector="analysis",
+        message=(
+            "Cordon's isolated analysis service ran this exact release and recorded behaviour worth review, "
+            "short of a malicious verdict. The verdict was verified on this machine before use."
+        ),
+        remediation=("Review the release before installing it; pin the previous version if in doubt."),
+    ),
     DeclaredRule(
         id=MALICIOUS_RULE,
         title="Dependency is a known-malicious release",
