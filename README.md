@@ -180,7 +180,7 @@ org-wide policy: [docs/09-INTEGRATIONS.md](https://github.com/cordonscan/cordon/
 ## Documentation
 
 [Tutorials](https://github.com/cordonscan/cordon/tree/v0.7.0/tutorials) ·
-[Every command](https://github.com/cordonscan/cordon/blob/v0.7.0/tutorials/26-every-command.md) ·
+[Every command](https://github.com/cordonscan/cordon/blob/v0.7.0/tutorials/25-every-command.md) ·
 [Configuration](https://github.com/cordonscan/cordon/blob/v0.7.0/docs/10-CONFIGURATION.md) ·
 [Architecture](https://github.com/cordonscan/cordon/blob/v0.7.0/docs/01-ARCHITECTURE.md) ·
 [Threat model](https://github.com/cordonscan/cordon/blob/v0.7.0/docs/02-THREAT-MODEL.md) ·
