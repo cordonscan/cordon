@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -40,9 +41,11 @@ class TestEachScriptIsValidInItsRuntime:
     @pytest.mark.parametrize("runtime", sorted(CHECKS))
     def test_it_compiles(self, runtime: str, tmp_path: Path) -> None:
         argv = self.CHECKS[runtime]
-        assert shutil.which(argv[0]), (
-            f"{argv[0]} is not installed: every test job installs perl, python, ruby and node"
-        )
+        if not shutil.which(argv[0]):
+            reason = f"{argv[0]} is not installed: every CI test job installs perl, python, ruby and node"
+            if os.environ.get("CI"):
+                pytest.fail(reason)  # in CI a missing runtime is a broken image, never a skip
+            pytest.skip(reason)
         script = tmp_path / "recorder"
         script.write_text(DnsRecorder.RUNTIME_SCRIPTS[runtime], encoding="utf-8")
         done = subprocess.run(
