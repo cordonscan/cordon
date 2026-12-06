@@ -57,7 +57,8 @@
     "d80def491b17e679",
     "30253a519a48a682",
     "c6eac14d7909a165",
-    "532c57d94767cf62"
+    "532c57d94767cf62",
+    "6f9a75fd44db7b0b"
   ],
   "entries": [
     {
@@ -461,6 +462,12 @@
       "rule": "SECRET.URL.CREDENTIAL.001",
       "path": "tests/unit/detect/secrets/test_review_defects.py",
       "note": "git history only (8b466cb4a688, reformatted in 74b1c675c): a detector test fixture - fabricated, assembled from parts, a placeholder, or a public third-party string used as a test case. Reviewed 2026-12-03; nothing to rotate."
+    },
+    {
+      "fingerprint": "6f9a75fd44db7b0b",
+      "rule": "SECRET.GOOGLE.API_KEY.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only: a detector test fixture - the public Firebase sample client key (a project identifier, not a secret) used as a test case. Reviewed 2026-12-06; nothing to rotate."
     }
   ]
 }
