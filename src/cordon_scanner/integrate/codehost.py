@@ -139,8 +139,11 @@ class CodeHost:
             if exc.code == 429 or (
                 exc.code == 403 and (remaining == "0" or exc.headers.get("retry-after"))
             ):
-                raise _RateLimited(self._wait(exc)) from exc
+                wait = self._wait(exc)
+                exc.close()
+                raise _RateLimited(wait) from exc
             detail = Download.read(exc, 2000).decode("utf-8", errors="replace")
+            exc.close()
             raise HostRefused(
                 exc.code, f"{self.remote.host} answered {exc.code} to {method} {path}: {detail}"
             ) from exc

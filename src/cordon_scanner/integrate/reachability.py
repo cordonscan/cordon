@@ -20,6 +20,7 @@ class Reachability:
             with urllib.request.urlopen(f"https://{host}/", timeout=cls.TIMEOUT) as response:
                 return True, f"answering (HTTP {response.status})"
         except urllib.error.HTTPError as exc:
+            exc.close()
             return True, f"answering (HTTP {exc.code})"
         except (urllib.error.URLError, OSError) as exc:
             return False, f"not reachable: {exc}"
