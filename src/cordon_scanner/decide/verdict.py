@@ -389,8 +389,12 @@ class Verdict:
 
     #: Findings the verdict never lowers, whatever the content scores: a release held because its
     #: publisher changed or it lost provenance is read from the registry's history, and a hijacked
-    #: release of a well-known package is exactly one whose content looks ordinary.
-    STANDS: ClassVar[frozenset[str]] = frozenset({"SUSPECT.RELEASE.TAKEOVER_HOLD.001"})
+    #: release of a well-known package is exactly one whose content looks ordinary. The isolated analysis service's
+    #: verdicts are what the release DID when it ran, verified from the signed feed; how its code reads cannot lower
+    #: them.
+    STANDS: ClassVar[frozenset[str]] = frozenset(
+        {"SUSPECT.RELEASE.TAKEOVER_HOLD.001", "MALWARE.ANALYSIS.BEHAVIOUR.001", "SUSPECT.ANALYSIS.BEHAVIOUR.001"}
+    )
     #: Findings the verdict never lowers where the file they are in runs at install time: a credential sent out by
     #: an install hook is the attack itself, and nothing else in the package can excuse it. Elsewhere in a package the
     #: rule is graded by the model as before (it fires on units the benign corpus holds, none of them in an install hook).

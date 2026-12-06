@@ -132,6 +132,7 @@ rather than a document.
 
 | Rule | Severity | Implemented by | Attack category |
 |---|---|---|---|
+| `MALWARE.ANALYSIS.BEHAVIOUR.001` | high | `analysis` | malicious_code |
 | `MALWARE.DEPENDENCY.BUNDLED.001` | high | `advisory` | malicious_code |
 | `MALWARE.DEPENDENCY.KNOWN.001` | critical | `advisory` | malicious_code |
 | `MALWARE.DEPENDENCY.PAYLOAD.001` | critical | `manifest` | malicious_code |
@@ -159,6 +160,7 @@ rather than a document.
 | `POLICY.LOCKFILE.INTEGRITY.001` | medium | `lockfile` | integrity |
 | `POLICY.PACKAGE.DENIED.001` | high | `package-policy` | policy |
 | `POLICY.PACKAGE.NOT_ALLOWED.001` | medium | `package-policy` | policy |
+| `SUSPECT.ANALYSIS.BEHAVIOUR.001` | medium | `analysis` | malicious_code |
 | `SUSPECT.DEPENDENCY.CONFUSION.001` | high | `dependency` | dependency_confusion |
 | `SUSPECT.DEPENDENCY.DEPRECATED_SECURITY.001` | high | `registry` | policy |
 | `SUSPECT.DEPENDENCY.FOREIGN_COMMIT.001` | high | `manifest` | policy |

@@ -19,8 +19,12 @@ import json
 import time
 from typing import Any, ClassVar, Final
 
+from cordon_scanner.foundation.files.atomic import AtomicFile
+from cordon_scanner.foundation.files.seal import LocalSeal
+from cordon_scanner.foundation.paths import PackagePaths
 from cordon_scanner.intel.base import FeedError
-from cordon_scanner.intel.malware.analysis_trust import (
+from cordon_scanner.intel.malware.feed_roles import FeedRoles
+from cordon_scanner.intel.analysis.trust import (
     AnalysisRefused,
     AnalysisTrust,
     RevocationState,
@@ -28,6 +32,49 @@ from cordon_scanner.intel.malware.analysis_trust import (
 )
 
 ORIGIN: Final = "cordon-analysis"
+#: The feed's pinned root, shipped with the package (the same file `feed.ROOT_FILE` names).
+ROOT_FILE: Final = PackagePaths.data("intel") / "feed-root.json"
+
+
+class FeedFiles:
+    """The feed's own sealed files, read here without importing the feed (which imports this module)."""
+
+    @staticmethod
+    def directory():
+        from cordon_scanner.intel.advisories.advisories import AdvisoryFiles
+
+        return AdvisoryFiles.user_sync_dir() / "feed"
+
+    @staticmethod
+    def sealed(name: str, kind: str) -> dict[str, Any] | None:
+        try:
+            raw = json.loads((FeedFiles.directory() / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not LocalSeal.valid(kind, raw):
+            return None
+        value = LocalSeal.unsealed(raw)
+        return value if isinstance(value, dict) else None
+
+    @staticmethod
+    def root() -> dict[str, Any] | None:
+        """The root this install verified through the chain, else the pinned one."""
+        verified = FeedFiles.sealed("root.json", "feed-root")
+        if verified is not None:
+            return verified
+        try:
+            pinned = json.loads(ROOT_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return pinned if isinstance(pinned, dict) else None
+
+    @staticmethod
+    def fresh_at() -> int:
+        state = FeedFiles.sealed("state.json", "feed-state") or {}
+        try:
+            return int(float(state.get("fresh_at", 0)))
+        except (TypeError, ValueError):
+            return 0
 ID_PREFIX: Final = "cordon-analysis:"
 
 
@@ -44,31 +91,19 @@ class AnalysisStore:
 
     @classmethod
     def load(cls) -> dict[str, Any]:
-        from cordon_scanner.intel.malware.feed import FeedStore, LocalSeal
-
-        try:
-            raw = json.loads((FeedStore.state_dir() / cls.FILE).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return cls.empty()
-        if not LocalSeal.valid(cls.SEAL, raw):
-            return cls.empty()
-        value = LocalSeal.unsealed(raw)
-        return value if isinstance(value, dict) else cls.empty()
+        value = FeedFiles.sealed(cls.FILE, cls.SEAL)
+        return value if value is not None else cls.empty()
 
     @classmethod
     def save(cls, kept: dict[str, Any]) -> None:
-        from cordon_scanner.intel.malware.feed import FeedRoles, FeedStore, LocalSeal
-
-        directory = FeedStore.state_dir()
+        directory = FeedFiles.directory()
         directory.mkdir(parents=True, exist_ok=True)
-        FeedStore._atomic_write(directory / cls.FILE, FeedRoles.canonical(LocalSeal.sealed(cls.SEAL, kept)))
+        AtomicFile.write(directory / cls.FILE, FeedRoles.canonical(LocalSeal.sealed(cls.SEAL, kept)))
 
     @staticmethod
     def root_key(root: object) -> RootKey | None:
         if root is None:
-            from cordon_scanner.intel.malware.feed import Feed
-
-            root = Feed.pinned_root()
+            root = FeedFiles.root()
         return RootKey.from_feed_root(root)
 
     @classmethod
@@ -125,16 +160,13 @@ class AnalysisGate:
 
     @staticmethod
     def _trust() -> AnalysisTrust | None:
-        from cordon_scanner.intel.malware.feed import FeedState, FeedStore
-
-        state = FeedState.load(FeedStore.state_dir())
-        root = AnalysisStore.root_key(state.root)
+        root = AnalysisStore.root_key(FeedFiles.root())
         if root is None:
             return None
         kept = AnalysisStore.load()
         try:
             held = AnalysisStore.revocation_state(kept, root)
-            trust = AnalysisTrust(root, held, published_at=int(state.fresh_at))
+            trust = AnalysisTrust(root, held, published_at=FeedFiles.fresh_at())
             for document in kept.get("certificates", []):
                 trust.add_certificate(document)
         except AnalysisRefused:

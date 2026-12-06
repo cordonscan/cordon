@@ -82,7 +82,7 @@ or `2.0.0-security-fix` is somebody's own release and is matched as normal."""
 ANALYSIS_MALICIOUS_RULE = "MALWARE.ANALYSIS.BEHAVIOUR.001"
 """Cordon's isolated analysis service ran this exact release twice, on independent hosts, and both runs saw the same
 malicious behaviour. Believed only after its signature, epoch, binding and revocations verified
-(`intel/malware/analysis_trust`). High, so the default gate blocks."""
+(`intel/analysis/trust`). High, so the default gate blocks."""
 
 ANALYSIS_SUSPICIOUS_RULE = "SUSPECT.ANALYSIS.BEHAVIOUR.001"
 """The analysis service saw behaviour worth a look but not a malicious verdict. Medium: shown, below the default gate."""

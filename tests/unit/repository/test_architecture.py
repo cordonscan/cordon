@@ -529,6 +529,9 @@ class Rules:
     #: Stores a function writes to that are process state by design, and why each is bounded or
     #: must outlive a scan.
     PROCESS_STATE: ClassVar[dict[str, str]] = {
+        "cordon_scanner.intel.analysis.store:AnalysisStore.refused": (
+            "counts of sandbox verdicts not believed, by reason, for the intel status; the reasons are a short fixed list of words, so it is bounded, and it describes the feed state the process read"
+        ),
         "cordon_scanner.intel.malware.feed_models:FeedModels.REFUSALS": (
             "one reason per delivered model file, from a short fixed list of words; it describes the model the process loaded and cached, so it lives as long as that load, and an install clears it"
         ),

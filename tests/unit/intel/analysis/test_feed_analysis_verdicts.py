@@ -28,8 +28,8 @@ from cordon_scanner.foundation.config.settings import Config
 from cordon_scanner.intel.advisories import shipped
 from cordon_scanner.intel.advisories.advisories import Advisory, AdvisoryDatabase
 from cordon_scanner.intel.base import FeedError
-from cordon_scanner.intel.malware import analysis_store
-from cordon_scanner.intel.malware.analysis_store import AnalysisStore
+from cordon_scanner.intel.analysis import store as analysis_store
+from cordon_scanner.intel.analysis.store import AnalysisStore
 from cordon_scanner.intel.malware.feed import FeedRoles, FeedStore
 from kits.feedkit import FeedKit, SignedFeed
 from support import ROOT as REPO
@@ -115,30 +115,33 @@ class Kit:
         return {f.rule_id for f in Scanner(config, detectors=(detector,)).scan(project).findings}
 
 
-@pytest.fixture(autouse=True)
-def isolated(tmp_path, monkeypatch):
-    monkeypatch.setenv("CORDON_CACHE_DIR", str(tmp_path / "cache"))
-    monkeypatch.delenv("CORDON_OFFLINE", raising=False)
-    monkeypatch.setattr(analysis_store.time, "time", lambda: float(NOW))
-    AnalysisStore.refused.clear()
-    shipped.ShippedAdvisories.reset_caches()
-    yield
-    shipped.ShippedAdvisories.reset_caches()
+class Isolated:
+    """A fresh cache, a fixed clock and no refusals counted, for every test."""
+
+    @pytest.fixture(autouse=True)
+    def isolated(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("CORDON_CACHE_DIR", str(tmp_path / "cache"))
+        monkeypatch.delenv("CORDON_OFFLINE", raising=False)
+        monkeypatch.setattr(analysis_store.time, "time", lambda: float(NOW))
+        AnalysisStore.refused.clear()
+        shipped.ShippedAdvisories.reset_caches()
+        yield
+        shipped.ShippedAdvisories.reset_caches()
+
+    @staticmethod
+    def at_serial_two(**delta: Any) -> AnalysisFeed:
+        feed = AnalysisFeed()
+        feed.publish(1, full=(1, FeedKit.full_bundle({"npm": []})), issued=ISSUED)
+        feed.client().update()
+        feed.publish(2, deltas={2: Kit.delta(2, **delta)}, issued=ISSUED)
+        feed.client().update()
+        return feed
 
 
-def at_serial_two(**delta: Any) -> AnalysisFeed:
-    feed = AnalysisFeed()
-    feed.publish(1, full=(1, FeedKit.full_bundle({"npm": []})), issued=ISSUED)
-    feed.client().update()
-    feed.publish(2, deltas={2: Kit.delta(2, **delta)}, issued=ISSUED)
-    feed.client().update()
-    return feed
-
-
-class TestTheFeed:
+class TestTheFeed(Isolated):
     def test_a_believed_confirmed_verdict_is_kept_and_annotated(self) -> None:
         record = Kit.record("malicious_two_runs")
-        at_serial_two(advisories={"npm": {"upsert": [record], "withdraw": []}}, analysis=Kit.KEYS)
+        Isolated.at_serial_two(advisories={"npm": {"upsert": [record], "withdraw": []}}, analysis=Kit.KEYS)
         kept, _ = FeedStore.read_overlay("npm")
         assert [r["id"] for r in kept] == [record["id"]]
         assert kept[0]["analysis"]["verdict"] == "malicious" and kept[0]["analysis"]["runs"] == 2
@@ -147,44 +150,44 @@ class TestTheFeed:
         "case", ["tampered_after_signing", "signed_by_a_stranger", "expired", "revoked_host", "revoked_by_delegate"]
     )
     def test_a_verdict_not_believed_is_dropped_and_counted(self, case: str) -> None:
-        at_serial_two(advisories={"npm": {"upsert": [Kit.record(case)], "withdraw": []}}, analysis=Kit.KEYS)
+        Isolated.at_serial_two(advisories={"npm": {"upsert": [Kit.record(case)], "withdraw": []}}, analysis=Kit.KEYS)
         assert FeedStore.read_overlay("npm")[0] == []
         assert sum(AnalysisStore.refused.values()) == 1
 
     def test_labels_that_name_another_package_or_version_are_refused(self) -> None:
         wrong = [Kit.record("malicious_two_runs", name="other"), Kit.record("malicious_two_runs", version="1.0.1")]
-        at_serial_two(advisories={"npm": {"upsert": wrong, "withdraw": []}}, analysis=Kit.KEYS)
+        Isolated.at_serial_two(advisories={"npm": {"upsert": wrong, "withdraw": []}}, analysis=Kit.KEYS)
         assert FeedStore.read_overlay("npm")[0] == []
 
     def test_an_id_that_is_not_the_signed_records_is_refused(self) -> None:
         forged = {**Kit.record("malicious_two_runs"), "id": "cordon-analysis:" + "0" * 64}
-        at_serial_two(advisories={"npm": {"upsert": [forged], "withdraw": []}}, analysis=Kit.KEYS)
+        Isolated.at_serial_two(advisories={"npm": {"upsert": [forged], "withdraw": []}}, analysis=Kit.KEYS)
         assert FeedStore.read_overlay("npm")[0] == []
 
     def test_a_record_claiming_the_prefix_without_the_origin_is_refused(self) -> None:
         sneaky = {**Kit.record("malicious_two_runs")}
         del sneaky["origin"]
-        at_serial_two(advisories={"npm": {"upsert": [sneaky], "withdraw": []}}, analysis=Kit.KEYS)
+        Isolated.at_serial_two(advisories={"npm": {"upsert": [sneaky], "withdraw": []}}, analysis=Kit.KEYS)
         assert FeedStore.read_overlay("npm")[0] == []
 
     def test_a_suspicious_verdict_is_never_a_confirmed_record(self) -> None:
         record = Kit.record("suspicious_npm", name="odd-thing")
-        at_serial_two(advisories={"npm": {"upsert": [record], "withdraw": []}}, analysis=Kit.KEYS)
+        Isolated.at_serial_two(advisories={"npm": {"upsert": [record], "withdraw": []}}, analysis=Kit.KEYS)
         assert FeedStore.read_overlay("npm")[0] == []
 
     def test_other_records_are_untouched(self) -> None:
         other = {"id": "OSV-1", "ecosystem": "npm", "name": "x", "versions": ["1"], "malicious": True}
-        at_serial_two(advisories={"npm": {"upsert": [other], "withdraw": []}}, analysis=Kit.KEYS)
+        Isolated.at_serial_two(advisories={"npm": {"upsert": [other], "withdraw": []}}, analysis=Kit.KEYS)
         assert [r["id"] for r in FeedStore.read_overlay("npm")[0]] == ["OSV-1"]
 
     def test_without_the_keys_nothing_from_the_service_is_believed(self) -> None:
-        at_serial_two(advisories={"npm": {"upsert": [Kit.record("malicious_two_runs")], "withdraw": []}})
+        Isolated.at_serial_two(advisories={"npm": {"upsert": [Kit.record("malicious_two_runs")], "withdraw": []}})
         assert FeedStore.read_overlay("npm")[0] == []
 
 
-class TestTheKeysInTheFeed:
+class TestTheKeysInTheFeed(Isolated):
     def test_a_list_that_drops_an_entry_refuses_the_whole_update(self) -> None:
-        feed = at_serial_two(analysis=Kit.KEYS)
+        feed = Isolated.at_serial_two(analysis=Kit.KEYS)
         feed.publish(
             3,
             deltas={2: Kit.delta(2, analysis=Kit.KEYS), 3: Kit.delta(3, analysis={"revocations": V["lists"]["serial3_drops_a_host"]})},
@@ -211,7 +214,7 @@ class TestTheKeysInTheFeed:
             feed.client(clock=lambda: float(NOW)).update()
 
 
-class TestTheScan:
+class TestTheScan(Isolated):
     def test_a_confirmed_verdict_blocks_under_its_own_rule(self, tmp_path) -> None:
         record = Kit.record("malicious_two_runs")
         confirmed = Advisory(
@@ -223,18 +226,18 @@ class TestTheScan:
 
     def test_a_believed_suspicious_verdict_is_shown_below_the_gate(self, tmp_path) -> None:
         record = Kit.record("suspicious_npm", name="odd-thing")
-        at_serial_two(provisional={"npm": {"upsert": [record], "withdraw": []}}, analysis=Kit.KEYS)
+        Isolated.at_serial_two(provisional={"npm": {"upsert": [record], "withdraw": []}}, analysis=Kit.KEYS)
         rules = Kit.rules(Kit.project(tmp_path / "p", "odd-thing", "1.0.0"))
         assert ANALYSIS_SUSPICIOUS_RULE in rules and PROVISIONAL_RULE not in rules
 
     def test_a_single_malicious_run_holds_the_version_for_review(self, tmp_path) -> None:
         # The two-run record is accepted in the provisional section too: there it pauses the version.
         record = Kit.record("malicious_two_runs")
-        at_serial_two(provisional={"npm": {"upsert": [record], "withdraw": []}}, analysis=Kit.KEYS)
+        Isolated.at_serial_two(provisional={"npm": {"upsert": [record], "withdraw": []}}, analysis=Kit.KEYS)
         assert PROVISIONAL_RULE in Kit.rules(Kit.project(tmp_path / "p", "evil-thing", "1.0.0"))
 
     def test_an_unbelieved_provisional_record_changes_nothing(self, tmp_path) -> None:
         record = Kit.record("revoked_host")
-        at_serial_two(provisional={"npm": {"upsert": [record], "withdraw": []}}, analysis=Kit.KEYS)
+        Isolated.at_serial_two(provisional={"npm": {"upsert": [record], "withdraw": []}}, analysis=Kit.KEYS)
         rules = Kit.rules(Kit.project(tmp_path / "p", "evil-thing", "1.0.0"))
         assert PROVISIONAL_RULE not in rules and ANALYSIS_SUSPICIOUS_RULE not in rules
