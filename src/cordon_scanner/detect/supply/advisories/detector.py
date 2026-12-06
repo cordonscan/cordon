@@ -31,6 +31,7 @@ from cordon_scanner.detect.supply.advisories.findings import (
     BUNDLED_RULE,
     MALICIOUS_RULE,
     PROVISIONAL_RULE,
+    ANALYSIS_SUSPICIOUS_RULE,
     AdvisoryFinding,
 )
 from cordon_scanner.detect.supply.advisories.rule_declarations import DECLARED_RULES
@@ -882,6 +883,16 @@ class AdvisoryDetector(BaseDetector):
         if record is None:
             return None
         identifier = str(record.get("id", ""))
+        analysis = record.get("analysis")
+        if isinstance(analysis, dict) and analysis.get("verdict") == "suspicious":
+            # A believed sandbox verdict (the analysis gate annotates only those): shown, below the gate.
+            return AdvisoryFinding.analysis_finding(
+                dependency,
+                ctx,
+                rule_id=ANALYSIS_SUSPICIOUS_RULE,
+                identifier=identifier,
+                summary=str(record.get("summary", "")),
+            )
         return Finding(
             rule_id=PROVISIONAL_RULE,
             category=Category.SUSPICIOUS,
