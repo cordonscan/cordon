@@ -27,11 +27,11 @@ from cordon_scanner.detect.base import BaseDetector, DetectorRequirements, Graph
 from cordon_scanner.detect.catalogue import DeclaredRule
 from cordon_scanner.detect.supply.advisories.distinct import DistinctAdvisories
 from cordon_scanner.detect.supply.advisories.findings import (
+    ANALYSIS_SUSPICIOUS_RULE,
     BUNDLED_MALWARE_RULE,
     BUNDLED_RULE,
     MALICIOUS_RULE,
     PROVISIONAL_RULE,
-    ANALYSIS_SUSPICIOUS_RULE,
     AdvisoryFinding,
 )
 from cordon_scanner.detect.supply.advisories.rule_declarations import DECLARED_RULES

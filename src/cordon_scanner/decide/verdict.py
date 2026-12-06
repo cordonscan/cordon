@@ -393,7 +393,11 @@ class Verdict:
     #: verdicts are what the release DID when it ran, verified from the signed feed; how its code reads cannot lower
     #: them.
     STANDS: ClassVar[frozenset[str]] = frozenset(
-        {"SUSPECT.RELEASE.TAKEOVER_HOLD.001", "MALWARE.ANALYSIS.BEHAVIOUR.001", "SUSPECT.ANALYSIS.BEHAVIOUR.001"}
+        {
+            "SUSPECT.RELEASE.TAKEOVER_HOLD.001",
+            "MALWARE.ANALYSIS.BEHAVIOUR.001",
+            "SUSPECT.ANALYSIS.BEHAVIOUR.001",
+        }
     )
     #: Findings the verdict never lowers where the file they are in runs at install time: a credential sent out by
     #: an install hook is the attack itself, and nothing else in the package can excuse it. Elsewhere in a package the

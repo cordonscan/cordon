@@ -48,9 +48,9 @@ class Canonical:
     @classmethod
     def dumps(cls, value: object) -> bytes:
         cls._need(value, 0)
-        return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode(
-            "ascii"
-        )
+        return json.dumps(
+            value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+        ).encode("ascii")
 
     @classmethod
     def _need(cls, value: object, depth: int) -> None:
@@ -253,7 +253,11 @@ class EpochCertificate:
     @classmethod
     def from_document(cls, data: object) -> EpochCertificate:
         value = Canonical.loads(data)
-        if set(value) != cls.KEYS or value["type"] != cls.TYPE or not isinstance(value["algorithm"], str):
+        if (
+            set(value) != cls.KEYS
+            or value["type"] != cls.TYPE
+            or not isinstance(value["algorithm"], str)
+        ):
             raise AnalysisRefused("certificate fields")
         made = cls(
             Canonical.whole(value["epoch"], 1),
@@ -268,7 +272,9 @@ class EpochCertificate:
         return made
 
     def signed_by(self, root: RootKey) -> bool:
-        return P256.verify(root.algorithm, root.public_key, self.DOMAIN + self.canonical(), self.signature)
+        return P256.verify(
+            root.algorithm, root.public_key, self.DOMAIN + self.canonical(), self.signature
+        )
 
 
 @dataclass(frozen=True)
@@ -315,12 +321,17 @@ class DelegateCertificate:
             Canonical.whole(value["not_after"], 0),
             Canonical.hex_bytes(value["signature"]),
         )
-        if not 0 <= made.not_before < made.not_after or made.not_after - made.not_before > cls.MAX_LIFE:
+        if (
+            not 0 <= made.not_before < made.not_after
+            or made.not_after - made.not_before > cls.MAX_LIFE
+        ):
             raise AnalysisRefused("delegate window")
         return made
 
     def signed_by(self, root: RootKey) -> bool:
-        return P256.verify(root.algorithm, root.public_key, self.DOMAIN + self.canonical(), self.signature)
+        return P256.verify(
+            root.algorithm, root.public_key, self.DOMAIN + self.canonical(), self.signature
+        )
 
 
 @dataclass(frozen=True)
@@ -433,24 +444,35 @@ class Revocations:
             raise AnalysisRefused("list fields")
         listing = cls(**cls._parts(value))
         signature = Canonical.hex_bytes(value["signature"])
-        if not P256.verify(root.algorithm, root.public_key, cls.ROOT_DOMAIN + listing.content(), signature):
+        if not P256.verify(
+            root.algorithm, root.public_key, cls.ROOT_DOMAIN + listing.content(), signature
+        ):
             raise AnalysisRefused("list signature")
         return listing
 
     @classmethod
     def from_delegated_document(cls, data: object, root: RootKey) -> Revocations:
         value = Canonical.loads(data)
-        if set(value) != cls.BODY | {"certificate", "signature"} or value["type"] != cls.DELEGATED_TYPE:
+        if (
+            set(value) != cls.BODY | {"certificate", "signature"}
+            or value["type"] != cls.DELEGATED_TYPE
+        ):
             raise AnalysisRefused("delegated list fields")
         certificate = DelegateCertificate.from_value(value["certificate"])
         if not certificate.signed_by(root):
             raise AnalysisRefused("delegate certificate signature")
         listing = cls(**cls._parts(value), delegate=certificate.digest())
         signed = Canonical.dumps(
-            {**listing.body(), "certificate": certificate.digest().hex(), "type": cls.DELEGATED_TYPE}
+            {
+                **listing.body(),
+                "certificate": certificate.digest().hex(),
+                "type": cls.DELEGATED_TYPE,
+            }
         )
         signature = Canonical.hex_bytes(value["signature"])
-        if not P256.verify(certificate.algorithm, certificate.public_key, cls.DELEGATED_DOMAIN + signed, signature):
+        if not P256.verify(
+            certificate.algorithm, certificate.public_key, cls.DELEGATED_DOMAIN + signed, signature
+        ):
             raise AnalysisRefused("delegated list signature")
         if not certificate.not_before <= listing.issued_at < certificate.not_after:
             raise AnalysisRefused("delegate certificate not in force")
@@ -571,7 +593,9 @@ class AnalysisTrust:
 
     #: Verdict codes 1, 2 and 3, in order.
     VERDICTS: ClassVar[tuple[str, ...]] = ("malicious", "suspicious", "incomplete")
-    ENVELOPE: ClassVar[frozenset[str]] = frozenset({"algorithm", "epoch", "log_index", "record", "signature", "type"})
+    ENVELOPE: ClassVar[frozenset[str]] = frozenset(
+        {"algorithm", "epoch", "log_index", "record", "signature", "type"}
+    )
     ENVELOPE_TYPE: ClassVar[str] = "cordon-analysis/signed-verdict/v1"
     VERDICT_DOMAIN: ClassVar[bytes] = b"cordon-analysis/verdict/v1\x00"
 

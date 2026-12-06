@@ -77,7 +77,6 @@ class Folder:
         self.finished = False
         self.open_child: bytes | None = None
 
-
     def add(self, name: bytes, node: File | Link | Folder) -> File | Link | Folder:
         """Holds `node` under `name`, queued to be written in name order."""
         if name not in self.children:
@@ -168,7 +167,9 @@ class NarStream:
                         raise NarRefused("the tarball is not in git's order")
                     parent.last_key = key
                     if member.isdir():
-                        node: File | Link | Folder = parent.children.get(leaf) or parent.add(leaf, Folder())
+                        node: File | Link | Folder = parent.children.get(leaf) or parent.add(
+                            leaf, Folder()
+                        )
                         trail.append((leaf, node))  # type: ignore[arg-type]
                     elif member.issym():
                         parent.add(leaf, Link(member.linkname.encode("utf-8", "surrogateescape")))

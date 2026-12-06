@@ -54,7 +54,9 @@ DECLARED_RULES: tuple[DeclaredRule, ...] = (
             "Cordon's isolated analysis service ran this exact release and recorded behaviour worth review, "
             "short of a malicious verdict. The verdict was verified on this machine before use."
         ),
-        remediation=("Review the release before installing it; pin the previous version if in doubt."),
+        remediation=(
+            "Review the release before installing it; pin the previous version if in doubt."
+        ),
     ),
     DeclaredRule(
         id=MALICIOUS_RULE,

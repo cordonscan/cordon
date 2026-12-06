@@ -116,7 +116,9 @@ class ShippedAdvisories:
         # The analysis service's records never come from a database file: a file is indexed once, so a later revocation
         # could not reach them there. They travel in the feed's own analysis section and are checked on every read.
         return [
-            raw for raw in data if isinstance(raw, dict) and raw.get("name") and not AnalysisGate.is_analysis(raw)
+            raw
+            for raw in data
+            if isinstance(raw, dict) and raw.get("name") and not AnalysisGate.is_analysis(raw)
         ]
 
     @staticmethod

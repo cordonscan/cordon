@@ -42,19 +42,22 @@ class Kit:
                 held.accept_root(document)
         return held
 
-
     @staticmethod
     def trust(*lists: str, published_at: int = NOW) -> AnalysisTrust:
         made = AnalysisTrust(ROOT, Kit.state(*lists), published_at=published_at)
         made.add_certificate(V["certificates"]["epoch1"])
         return made
 
-
     @staticmethod
     def believe(made: AnalysisTrust, case: str, **override: Any):
         subject = {**V["subject"], **override}
         if case == "suspicious_pypi":
-            subject = {"ecosystem": "pypi", "name": "requestz", "version": "2.0", "sample_sha256": "11" * 32}
+            subject = {
+                "ecosystem": "pypi",
+                "name": "requestz",
+                "version": "2.0",
+                "sample_sha256": "11" * 32,
+            }
         if case == "suspicious_npm":
             subject = {**V["subject"], "name": "odd-thing"}
         return made.believe(
@@ -93,13 +96,19 @@ class TestBinding:
     def test_another_artifact_is_refused_and_an_unknown_hash_binds_by_subject(self) -> None:
         with pytest.raises(AnalysisRefused, match="another artifact"):
             Kit.believe(Kit.trust("serial1"), "malicious_two_runs", sample_sha256="22" * 32)
-        assert Kit.believe(Kit.trust("serial1"), "malicious_two_runs", sample_sha256=None).verdict == "malicious"
+        assert (
+            Kit.believe(Kit.trust("serial1"), "malicious_two_runs", sample_sha256=None).verdict
+            == "malicious"
+        )
 
     def test_the_subject_digest_is_the_schemas(self) -> None:
-        body = bytes([1]) + (10).to_bytes(2, "big") + b"evil-thing" + (5).to_bytes(2, "big") + b"1.0.0"
-        assert Subject.digest("npm", "evil-thing", "1.0.0") == hashlib.sha256(
-            b"cordon-verdict/subject/v1\x00" + body
-        ).digest()
+        body = (
+            bytes([1]) + (10).to_bytes(2, "big") + b"evil-thing" + (5).to_bytes(2, "big") + b"1.0.0"
+        )
+        assert (
+            Subject.digest("npm", "evil-thing", "1.0.0")
+            == hashlib.sha256(b"cordon-verdict/subject/v1\x00" + body).digest()
+        )
         assert Subject.digest("PyPI", "x", "1") == Subject.digest("pypi", "x", "1")
         assert Subject.digest("npm", "naïve", "1") is None
 
@@ -112,7 +121,12 @@ class TestCertificatesAndRoot:
 
     def test_no_analysis_root_in_the_feed_root_believes_nothing(self) -> None:
         assert RootKey.from_feed_root({"signed": {}}) is None
-        assert RootKey.from_feed_root({"signed": {"analysis_root": {"algorithm": "ed25519", "public_key": "00"}}}) is None
+        assert (
+            RootKey.from_feed_root(
+                {"signed": {"analysis_root": {"algorithm": "ed25519", "public_key": "00"}}}
+            )
+            is None
+        )
         pinned = {"signed": {"analysis_root": dict(V["root"])}}
         assert RootKey.from_feed_root(pinned) == ROOT
 
@@ -158,7 +172,16 @@ class TestRevocationLists:
 
 class TestCanonical:
     @pytest.mark.parametrize(
-        "raw", [b'{"a":1,"a":2}', b'{"a": 1}', b'{"a":1.0}', b'{"a":true}', b'{"a":null}', b"[1]", b'{"a":01}']
+        "raw",
+        [
+            b'{"a":1,"a":2}',
+            b'{"a": 1}',
+            b'{"a":1.0}',
+            b'{"a":true}',
+            b'{"a":null}',
+            b"[1]",
+            b'{"a":01}',
+        ],
     )
     def test_anything_but_the_one_form_is_refused(self, raw: bytes) -> None:
         with pytest.raises(AnalysisRefused):

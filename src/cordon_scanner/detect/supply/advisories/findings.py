@@ -389,7 +389,9 @@ class AdvisoryFinding:
         return bundled_in_extension, go_minimum, in_test_fixture, maintainers_only, severity
 
     @classmethod
-    def _analysis_finding(cls, dependency: Dependency, advisory: AdvisoryRecord, ctx: ScanContext) -> Finding:
+    def _analysis_finding(
+        cls, dependency: Dependency, advisory: AdvisoryRecord, ctx: ScanContext
+    ) -> Finding:
         """A release the isolated analysis service condemned on two agreeing runs."""
         return cls.analysis_finding(
             dependency,
@@ -401,7 +403,13 @@ class AdvisoryFinding:
 
     @classmethod
     def analysis_finding(
-        cls, dependency: Dependency, ctx: ScanContext, *, rule_id: str, identifier: str, summary: str
+        cls,
+        dependency: Dependency,
+        ctx: ScanContext,
+        *,
+        rule_id: str,
+        identifier: str,
+        summary: str,
     ) -> Finding:
         malicious = rule_id == ANALYSIS_MALICIOUS_RULE
         severity = Severity.HIGH if malicious else Severity.MEDIUM
@@ -436,7 +444,9 @@ class AdvisoryFinding:
             ),
             evidence=Evidence(
                 kind=EvidenceKind.GRAPH,
-                match_hash=Evidence.hash_bytes(f"{rule_id}:{identifier}:{dependency.purl}".encode()),
+                match_hash=Evidence.hash_bytes(
+                    f"{rule_id}:{identifier}:{dependency.purl}".encode()
+                ),
                 redaction=RedactionMode.NONE,
             ),
             explanation=Explanation(

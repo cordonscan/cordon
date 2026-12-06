@@ -22,14 +22,14 @@ from typing import Any, ClassVar, Final
 from cordon_scanner.foundation.files.atomic import AtomicFile
 from cordon_scanner.foundation.files.seal import LocalSeal
 from cordon_scanner.foundation.paths import PackagePaths
-from cordon_scanner.intel.base import FeedError
-from cordon_scanner.intel.malware.feed_roles import FeedRoles
 from cordon_scanner.intel.analysis.trust import (
     AnalysisRefused,
     AnalysisTrust,
     RevocationState,
     RootKey,
 )
+from cordon_scanner.intel.base import FeedError
+from cordon_scanner.intel.malware.feed_roles import FeedRoles
 
 ORIGIN: Final = "cordon-analysis"
 #: The feed's pinned root, shipped with the package (the same file `feed.ROOT_FILE` names).
@@ -75,6 +75,8 @@ class FeedFiles:
             return int(float(state.get("fresh_at", 0)))
         except (TypeError, ValueError):
             return 0
+
+
 ID_PREFIX: Final = "cordon-analysis:"
 
 
@@ -98,7 +100,9 @@ class AnalysisStore:
     def save(cls, kept: dict[str, Any]) -> None:
         directory = FeedFiles.directory()
         directory.mkdir(parents=True, exist_ok=True)
-        AtomicFile.write(directory / cls.FILE, FeedRoles.canonical(LocalSeal.sealed(cls.SEAL, kept)))
+        AtomicFile.write(
+            directory / cls.FILE, FeedRoles.canonical(LocalSeal.sealed(cls.SEAL, kept))
+        )
 
     @staticmethod
     def root_key(root: object) -> RootKey | None:
@@ -127,11 +131,18 @@ class AnalysisStore:
         """Fold one delta's (or the full bundle's) `analysis` section in. Raises `FeedError` on anything refused."""
         if section is None:
             return
-        if not isinstance(section, dict) or not set(section) <= {"certificates", "revocations", "delegated", "records"}:
+        if not isinstance(section, dict) or not set(section) <= {
+            "certificates",
+            "revocations",
+            "delegated",
+            "records",
+        }:
             raise FeedError("a delta's analysis section is malformed")
         root = cls.root_key(root_document)
         if root is None:
-            raise FeedError("the feed carries sandbox verdict keys but its root pins no analysis root")
+            raise FeedError(
+                "the feed carries sandbox verdict keys but its root pins no analysis root"
+            )
         try:
             held = cls.revocation_state(kept, root)
             if section.get("revocations"):
@@ -186,7 +197,12 @@ class AnalysisGate:
 
     @classmethod
     def keep(
-        cls, records: list[dict[str, Any]], ecosystem: str, *, confirmed: bool, now: float | None = None
+        cls,
+        records: list[dict[str, Any]],
+        ecosystem: str,
+        *,
+        confirmed: bool,
+        now: float | None = None,
     ) -> list[dict[str, Any]]:
         """`records` without the service's records that are not believed. `confirmed` is the malicious section: there
         only a malicious verdict from two agreeing runs counts; in the provisional section a malicious single run or a
@@ -204,7 +220,11 @@ class AnalysisGate:
             if trust is None:
                 cls.count("no analysis trust")
                 continue
-            if not isinstance(versions, list) or len(versions) != 1 or not isinstance(versions[0], str):
+            if (
+                not isinstance(versions, list)
+                or len(versions) != 1
+                or not isinstance(versions[0], str)
+            ):
                 cls.count("a verdict names exactly one version")
                 continue
             sample = record.get("sha256")
@@ -220,7 +240,10 @@ class AnalysisGate:
             except AnalysisRefused as exc:
                 cls.count(str(exc))
                 continue
-            if record.get("origin") != ORIGIN or record.get("id") != ID_PREFIX + believed.record_sha256:
+            if (
+                record.get("origin") != ORIGIN
+                or record.get("id") != ID_PREFIX + believed.record_sha256
+            ):
                 # The id names the signed record, so everything downstream may rely on it.
                 cls.count("the record id is not the signed record's")
                 continue
