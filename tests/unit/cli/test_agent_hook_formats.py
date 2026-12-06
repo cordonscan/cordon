@@ -12,17 +12,22 @@ import pytest
 from cordon_scanner.cli.commands.decision.agent_hook import AgentHookCommand, HookFormats
 
 
-def ask(agent: str, payload: object, tmp_path: Path) -> tuple[int, dict]:  # type: ignore[type-arg]
-    out, err = io.StringIO(), io.StringIO()
-    code = AgentHookCommand.run(
-        argparse.Namespace(format=agent),
-        stdin=io.StringIO(json.dumps(payload)),
-        stdout=out,
-        stderr=err,
-        store_dir=tmp_path / "no-store",
-        cloud=False,
-    )
-    return code, json.loads(out.getvalue())
+class HelperAsk:
+    @staticmethod
+    def ask(agent: str, payload: object, tmp_path: Path) -> tuple[int, dict]:  # type: ignore[type-arg]
+        out, err = io.StringIO(), io.StringIO()
+        code = AgentHookCommand.run(
+            argparse.Namespace(format=agent),
+            stdin=io.StringIO(json.dumps(payload)),
+            stdout=out,
+            stderr=err,
+            store_dir=tmp_path / "no-store",
+            cloud=False,
+        )
+        return code, json.loads(out.getvalue())
+
+
+ask = HelperAsk.ask
 
 
 class TestCursor:
@@ -58,8 +63,9 @@ class TestClaudeCodeIsUnchanged:
         }
 
 
-@pytest.mark.parametrize("agent", ["cursor", "gemini-cli"])
-def test_an_allow_stays_an_allow(agent: str) -> None:
-    allowed = {"hookSpecificOutput": {"permissionDecision": "allow"}}
-    translated = HookFormats.from_claude(agent, allowed)
-    assert translated.get("permission", translated.get("decision")) == "allow"
+class TestAnAllowStaysAnAllow:
+    @pytest.mark.parametrize("agent", ["cursor", "gemini-cli"])
+    def test_an_allow_stays_an_allow(self, agent: str) -> None:
+        allowed = {"hookSpecificOutput": {"permissionDecision": "allow"}}
+        translated = HookFormats.from_claude(agent, allowed)
+        assert translated.get("permission", translated.get("decision")) == "allow"

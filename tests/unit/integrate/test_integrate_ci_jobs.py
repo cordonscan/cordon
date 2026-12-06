@@ -15,13 +15,18 @@ STEP = InstallStep("web", "npm", ("ci",), "installs exactly the lockfile")
 YAML_SYSTEMS = [s for s, f in CiJobs.FILES.items() if f.comment == "#"]
 
 
-def render(system: str, **settings: object) -> str:
-    base: dict[str, object] = {"steps": (STEP,), "organization": "org-1"}
-    base.update(settings)
-    return Explained.render(
-        CiJobs.lines(system, JobSettings(**base)),  # type: ignore[arg-type]
-        CiJobs.FILES[system].comment,
-    )
+class HelperRender:
+    @staticmethod
+    def render(system: str, **settings: object) -> str:
+        base: dict[str, object] = {"steps": (STEP,), "organization": "org-1"}
+        base.update(settings)
+        return Explained.render(
+            CiJobs.lines(system, JobSettings(**base)),  # type: ignore[arg-type]
+            CiJobs.FILES[system].comment,
+        )
+
+
+render = HelperRender.render
 
 
 class TestEverySystem:

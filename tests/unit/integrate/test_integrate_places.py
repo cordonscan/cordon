@@ -34,10 +34,15 @@ if TYPE_CHECKING:
 URL = "https://firewall.example.internal"
 
 
-def run(capsys: pytest.CaptureFixture[str], root: Path, *argv: str) -> tuple[int, dict]:  # type: ignore[type-arg]
-    code = CommandLine.run(["integrate", "--path", str(root), "--format", "json", *argv])
-    out = capsys.readouterr().out
-    return code, (json.loads(out) if code == 0 else {})
+class HelperRun:
+    @staticmethod
+    def run(capsys: pytest.CaptureFixture[str], root: Path, *argv: str) -> tuple[int, dict]:  # type: ignore[type-arg]
+        code = CommandLine.run(["integrate", "--path", str(root), "--format", "json", *argv])
+        out = capsys.readouterr().out
+        return code, (json.loads(out) if code == 0 else {})
+
+
+run = HelperRun.run
 
 
 class TestHooks:
@@ -50,7 +55,7 @@ class TestHooks:
         assert "--staged" in hooks[0]["entry"]
 
     def test_an_existing_pre_commit_file_is_not_merged_into(self, tmp_path: Path) -> None:
-        (tmp_path / ".pre-commit-config.yaml").write_text("repos: []\n")
+        (tmp_path / ".pre-commit-config.yaml").write_text("repos: []\n", encoding="utf-8")
         placement = Hooks.place(tmp_path)
         assert [w.path for w in placement.writes] == [".cordon/hooks/pre-commit-repo.yaml"]
         assert placement.manual
@@ -66,7 +71,7 @@ class TestAgents:
 
     def test_existing_agent_settings_are_never_rewritten(self, tmp_path: Path) -> None:
         (tmp_path / ".claude").mkdir()
-        (tmp_path / ".claude" / "settings.json").write_text('{"model": "x"}\n')
+        (tmp_path / ".claude" / "settings.json").write_text('{"model": "x"}\n', encoding="utf-8")
         placement = Agents.place(tmp_path, "claude-code")
         assert not placement.writes
         assert "PreToolUse" in placement.manual[0]
@@ -162,9 +167,10 @@ class TestOrganisation:
 class TestBuildFiles:
     def test_install_lines_are_found_and_rewritten(self, tmp_path: Path) -> None:
         (tmp_path / "Dockerfile").write_text(
-            "FROM node:22\nRUN npm ci\nRUN pip install -r requirements.txt\nRUN cordon-scanner npm ci\n"
+            "FROM node:22\nRUN npm ci\nRUN pip install -r requirements.txt\nRUN cordon-scanner npm ci\n",
+            encoding="utf-8",
         )
-        (tmp_path / "Makefile").write_text("deps:\n\tgo mod download\n")
+        (tmp_path / "Makefile").write_text("deps:\n\tgo mod download\n", encoding="utf-8")
         manual = BuildFiles.place(tmp_path, ProjectFacts.read(tmp_path)).manual
         assert any("Dockerfile:2" in m and "cordon-scanner npm ci" in m for m in manual)
         assert any("Dockerfile:3" in m and "cordon-scanner pip install" in m for m in manual)
@@ -173,14 +179,16 @@ class TestBuildFiles:
 
     def test_installed_copies_are_not_read(self, tmp_path: Path) -> None:
         (tmp_path / "node_modules" / "x").mkdir(parents=True)
-        (tmp_path / "node_modules" / "x" / "Dockerfile").write_text("RUN npm ci\n")
+        (tmp_path / "node_modules" / "x" / "Dockerfile").write_text(
+            "RUN npm ci\n", encoding="utf-8"
+        )
         assert not BuildFiles.place(tmp_path, ProjectFacts.read(tmp_path)).manual
 
 
 class TestRepoConfig:
     def test_written_only_when_the_project_has_none(self, tmp_path: Path) -> None:
         assert RepoConfig.place(tmp_path).writes
-        (tmp_path / ".cordon.yml").write_text("version: 1\n")
+        (tmp_path / ".cordon.yml").write_text("version: 1\n", encoding="utf-8")
         assert not RepoConfig.place(tmp_path).writes
 
 
@@ -189,10 +197,12 @@ class TestTheCommand:
     def test_everything_at_once_then_removed_exactly(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        (tmp_path / "package.json").write_text('{"scripts": {"setup": "npm install"}}\n')
-        (tmp_path / "package-lock.json").write_text("{}\n")
+        (tmp_path / "package.json").write_text(
+            '{"scripts": {"setup": "npm install"}}\n', encoding="utf-8"
+        )
+        (tmp_path / "package-lock.json").write_text("{}\n", encoding="utf-8")
         (tmp_path / ".github" / "workflows").mkdir(parents=True)
-        (tmp_path / ".github" / "workflows" / "ci.yml").write_text("on: push\n")
+        (tmp_path / ".github" / "workflows" / "ci.yml").write_text("on: push\n", encoding="utf-8")
         (tmp_path / ".claude").mkdir()
         before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
         code, result = run(capsys, tmp_path, "--write")
@@ -202,7 +212,7 @@ class TestTheCommand:
         assert any("package.json" in m for m in result["by_hand"])
         code, _ = run(capsys, tmp_path, "firewall", "--firewall-url", URL, "--write")
         assert code == 0
-        assert "registry=" in (tmp_path / ".npmrc").read_text()
+        assert "registry=" in (tmp_path / ".npmrc").read_text(encoding="utf-8")
         assert CommandLine.run(["integrate", "remove", "--path", str(tmp_path), "--write"]) == 0
         after = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
         assert after == before

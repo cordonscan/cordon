@@ -16,33 +16,53 @@ if TYPE_CHECKING:
 GITLAB_BEFORE = "stages: [build, test]\nbuild:\n  stage: build\n  script: make"  # no final newline
 
 
-@pytest.fixture
-def monorepo(tmp_path: Path) -> Path:
-    (tmp_path / "web").mkdir()
-    (tmp_path / "web" / "package.json").write_text('{"name": "web"}\n')
-    (tmp_path / "web" / "package-lock.json").write_text('{"lockfileVersion": 3}\n')
-    (tmp_path / "api").mkdir()
-    (tmp_path / "api" / "pyproject.toml").write_text('[project]\nname = "api"\n')
-    (tmp_path / "api" / "uv.lock").write_text("version = 1\n")
-    (tmp_path / "svc").mkdir()
-    (tmp_path / "svc" / "pom.xml").write_text("<project/>\n")
-    (tmp_path / "app").mkdir()
-    (tmp_path / "app" / "build.gradle").write_text("plugins {}\n")
-    (tmp_path / "web" / "node_modules" / "left-pad").mkdir(parents=True)
-    (tmp_path / "web" / "node_modules" / "left-pad" / "package.json").write_text("{}\n")
-    (tmp_path / ".gitlab-ci.yml").write_text(GITLAB_BEFORE)
-    return tmp_path
+class HelperMonorepo:
+    @staticmethod
+    def monorepo(tmp_path: Path) -> Path:
+        (tmp_path / "web").mkdir()
+        (tmp_path / "web" / "package.json").write_text('{"name": "web"}\n', encoding="utf-8")
+        (tmp_path / "web" / "package-lock.json").write_text(
+            '{"lockfileVersion": 3}\n', encoding="utf-8"
+        )
+        (tmp_path / "api").mkdir()
+        (tmp_path / "api" / "pyproject.toml").write_text(
+            '[project]\nname = "api"\n', encoding="utf-8"
+        )
+        (tmp_path / "api" / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        (tmp_path / "svc").mkdir()
+        (tmp_path / "svc" / "pom.xml").write_text("<project/>\n", encoding="utf-8")
+        (tmp_path / "app").mkdir()
+        (tmp_path / "app" / "build.gradle").write_text("plugins {}\n", encoding="utf-8")
+        (tmp_path / "web" / "node_modules" / "left-pad").mkdir(parents=True)
+        (tmp_path / "web" / "node_modules" / "left-pad" / "package.json").write_text(
+            "{}\n", encoding="utf-8"
+        )
+        (tmp_path / ".gitlab-ci.yml").write_text(GITLAB_BEFORE, encoding="utf-8")
+        return tmp_path
 
 
-def run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, str]:
-    code = CommandLine.run(["integrate", *argv])
-    return code, capsys.readouterr().out
+monorepo = pytest.fixture(HelperMonorepo.monorepo)
 
 
-def plan(capsys: pytest.CaptureFixture[str], root: Path, *argv: str) -> dict[str, object]:
-    code, out = run(capsys, "--path", str(root), "--format", "json", *argv)
-    assert code == 0, out
-    return json.loads(out)
+class HelperRun:
+    @staticmethod
+    def run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, str]:
+        code = CommandLine.run(["integrate", *argv])
+        return code, capsys.readouterr().out
+
+
+run = HelperRun.run
+
+
+class HelperPlan:
+    @staticmethod
+    def plan(capsys: pytest.CaptureFixture[str], root: Path, *argv: str) -> dict[str, object]:
+        code, out = run(capsys, "--path", str(root), "--format", "json", *argv)
+        assert code == 0, out
+        return json.loads(out)
+
+
+plan = HelperPlan.plan
 
 
 @pytest.mark.usefixtures("current_release")
@@ -62,7 +82,7 @@ class TestThePlan:
         result = plan(capsys, monorepo)
         assert result["written"] is False
         assert not (monorepo / "INTEGRATION.md").exists()
-        assert (monorepo / ".gitlab-ci.yml").read_text() == GITLAB_BEFORE
+        assert (monorepo / ".gitlab-ci.yml").read_text(encoding="utf-8") == GITLAB_BEFORE
 
     def test_one_install_step_per_lockfile_and_a_reason_for_the_rest(
         self, monorepo: Path, capsys: pytest.CaptureFixture[str]
@@ -93,7 +113,7 @@ class TestThePlan:
     def test_no_ci_found_and_none_named_is_refused(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        (tmp_path / "package.json").write_text("{}\n")
+        (tmp_path / "package.json").write_text("{}\n", encoding="utf-8")
         assert CommandLine.run(["integrate", "--path", str(tmp_path)]) == 3
         assert "integrate ci" in capsys.readouterr().err
 
@@ -116,20 +136,30 @@ class TestWritingAndUndoing:
         assert run(capsys, *argv)[0] == 0
         workflow = monorepo / ".github" / "workflows" / "cordon.yml"
         assert workflow.is_file()
-        assert (monorepo / ".gitlab-ci.yml").read_text().startswith(GITLAB_BEFORE + "\n")
-        pin = ScannerPin.parse((monorepo / ".cordon" / "scanner-pin.txt").read_text())
+        assert (
+            (monorepo / ".gitlab-ci.yml")
+            .read_text(encoding="utf-8")
+            .startswith(GITLAB_BEFORE + "\n")
+        )
+        pin = ScannerPin.parse(
+            (monorepo / ".cordon" / "scanner-pin.txt").read_text(encoding="utf-8")
+        )
         assert pin == ScannerPin.packaged()
-        assert "## How strict it is" in (monorepo / "INTEGRATION.md").read_text()
+        assert "## How strict it is" in (monorepo / "INTEGRATION.md").read_text(encoding="utf-8")
 
         rerun = plan(capsys, monorepo, "ci", "github", "ci", "gitlab")
         assert {c["change"] for c in rerun["changes"]} == {"unchanged"}  # type: ignore[union-attr]
 
-        edited = workflow.read_text().replace("timeout-minutes: 30", "timeout-minutes: 300")
-        workflow.write_text(edited)
+        edited = workflow.read_text(encoding="utf-8").replace(
+            "timeout-minutes: 30", "timeout-minutes: 300"
+        )
+        workflow.write_text(edited, encoding="utf-8")
         code, out = run(capsys, *argv)
         assert code == 3 or "edited by hand" in out
-        assert workflow.read_text() == edited
-        workflow.write_text(edited.replace("timeout-minutes: 300", "timeout-minutes: 30"))
+        assert workflow.read_text(encoding="utf-8") == edited
+        workflow.write_text(
+            edited.replace("timeout-minutes: 300", "timeout-minutes: 30"), encoding="utf-8"
+        )
 
         assert run(capsys, "remove", "--path", str(monorepo), "--write")[0] == 0
         after = {p: p.read_bytes() for p in monorepo.rglob("*") if p.is_file()}
@@ -142,16 +172,18 @@ class TestWritingAndUndoing:
         result = plan(capsys, monorepo, "ci", "gitlab", "--mode", "block", "--write")
         changes = {c["path"]: c["change"] for c in result["changes"]}  # type: ignore[union-attr]
         assert changes[".gitlab-ci.yml"] == "update"
-        text = (monorepo / ".gitlab-ci.yml").read_text()
+        text = (monorepo / ".gitlab-ci.yml").read_text(encoding="utf-8")
         assert text.startswith(GITLAB_BEFORE + "\n") and "--fail-on high" in text
 
     def test_a_single_file_ci_that_exists_gets_a_snippet_and_a_manual_step(
         self, monorepo: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        (monorepo / "bitbucket-pipelines.yml").write_text("pipelines: {}\n")
+        (monorepo / "bitbucket-pipelines.yml").write_text("pipelines: {}\n", encoding="utf-8")
         result = plan(capsys, monorepo, "ci", "bitbucket", "--write")
         assert (monorepo / ".cordon" / "ci" / "bitbucket-step.yml").is_file()
-        assert (monorepo / "bitbucket-pipelines.yml").read_text() == "pipelines: {}\n"
+        assert (monorepo / "bitbucket-pipelines.yml").read_text(
+            encoding="utf-8"
+        ) == "pipelines: {}\n"
         assert result["by_hand"]
 
     def test_upload_from_a_ci_that_cannot_prove_its_organisation_needs_it_named(
@@ -173,7 +205,7 @@ class TestThePin:
         from cordon_scanner.foundation.errors import ConfigError
 
         path = tmp_path / "pin.txt"
-        path.write_text("cordon-scanner==9.9.9\n")
+        path.write_text("cordon-scanner==9.9.9\n", encoding="utf-8")
         with pytest.raises(ConfigError, match="hash"):
             ScannerPin.from_file(path)
 
@@ -183,7 +215,9 @@ class TestThePinnedReleaseDecidesWhatIsWritten:
         self, monorepo: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         old = monorepo / "old-pin.txt"
-        old.write_text("cordon-scanner==0.7.0 \\\n    --hash=sha256:" + "c" * 64 + "\n")
+        old.write_text(
+            "cordon-scanner==0.7.0 \\\n    --hash=sha256:" + "c" * 64 + "\n", encoding="utf-8"
+        )
         result = plan(capsys, monorepo, "--pin-file", str(old))
         assert result["install_steps"] == []
         reasons = " ".join(s["reason"] for s in result["no_install_step"])  # type: ignore[union-attr]

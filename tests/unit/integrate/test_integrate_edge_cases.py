@@ -24,10 +24,17 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.usefixtures("current_release")
 
 
-def run(capsys: pytest.CaptureFixture[str], root: Path, *argv: str) -> tuple[int, dict[str, Any]]:
-    code = CommandLine.run(["integrate", "--path", str(root), "--format", "json", *argv])
-    out = capsys.readouterr().out
-    return code, (json.loads(out) if code == 0 and out.strip().startswith("{") else {})
+class HelperRun:
+    @staticmethod
+    def run(
+        capsys: pytest.CaptureFixture[str], root: Path, *argv: str
+    ) -> tuple[int, dict[str, Any]]:
+        code = CommandLine.run(["integrate", "--path", str(root), "--format", "json", *argv])
+        out = capsys.readouterr().out
+        return code, (json.loads(out) if code == 0 and out.strip().startswith("{") else {})
+
+
+run = HelperRun.run
 
 
 class TestLinksAreNeverWrittenThrough:
@@ -36,10 +43,10 @@ class TestLinksAreNeverWrittenThrough:
     ) -> None:
         home = tmp_path / "home"
         home.mkdir()
-        (home / ".npmrc").write_text("//registry.npmjs.org/:_authToken=mine\n")
+        (home / ".npmrc").write_text("//registry.npmjs.org/:_authToken=mine\n", encoding="utf-8")
         repo = tmp_path / "repo"
         (repo / ".github" / "workflows").mkdir(parents=True)
-        (repo / "package.json").write_text("{}\n")
+        (repo / "package.json").write_text("{}\n", encoding="utf-8")
         (repo / ".npmrc").symlink_to(home / ".npmrc")
         code = CommandLine.run(
             [
@@ -54,7 +61,9 @@ class TestLinksAreNeverWrittenThrough:
         )
         assert code == 3
         assert "symbolic link" in capsys.readouterr().err
-        assert (home / ".npmrc").read_text() == "//registry.npmjs.org/:_authToken=mine\n"
+        assert (home / ".npmrc").read_text(
+            encoding="utf-8"
+        ) == "//registry.npmjs.org/:_authToken=mine\n"
 
     def test_a_linked_folder_on_the_way_is_refused(self, tmp_path: Path) -> None:
         outside = tmp_path / "outside"
@@ -77,10 +86,10 @@ class TestTheProjectsOwnFiles:
     ) -> None:
         workflows = tmp_path / ".github" / "workflows"
         workflows.mkdir(parents=True)
-        (workflows / "cordon.yml").write_text("name: ours\non: push\n")
+        (workflows / "cordon.yml").write_text("name: ours\non: push\n", encoding="utf-8")
         code, result = run(capsys, tmp_path, "ci", "github", "--write")
         assert code == 0
-        assert (workflows / "cordon.yml").read_text() == "name: ours\non: push\n"
+        assert (workflows / "cordon.yml").read_text(encoding="utf-8") == "name: ours\non: push\n"
         assert (workflows / "cordon-supply-chain.yml").is_file()
         assert any("project's own file" in m for m in result["by_hand"])
 
@@ -88,17 +97,17 @@ class TestTheProjectsOwnFiles:
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         (tmp_path / ".gitlab-ci.yml").write_text(
-            "stages: [build, deploy]\nbuild:\n  stage: build\n  script: make\n"
+            "stages: [build, deploy]\nbuild:\n  stage: build\n  script: make\n", encoding="utf-8"
         )
         assert run(capsys, tmp_path, "ci", "gitlab", "--write")[0] == 0
-        assert "  stage: .pre\n" in (tmp_path / ".gitlab-ci.yml").read_text()
+        assert "  stage: .pre\n" in (tmp_path / ".gitlab-ci.yml").read_text(encoding="utf-8")
 
     def test_a_gitlab_pipeline_with_a_test_stage_uses_it(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        (tmp_path / ".gitlab-ci.yml").write_text("stages:\n  - build\n  - test\n")
+        (tmp_path / ".gitlab-ci.yml").write_text("stages:\n  - build\n  - test\n", encoding="utf-8")
         assert run(capsys, tmp_path, "ci", "gitlab", "--write")[0] == 0
-        assert "  stage: test\n" in (tmp_path / ".gitlab-ci.yml").read_text()
+        assert "  stage: test\n" in (tmp_path / ".gitlab-ci.yml").read_text(encoding="utf-8")
 
     def test_windows_line_endings_are_kept_and_removal_is_exact(self) -> None:
         original = "stages: [build]\r\nbuild:\r\n  script: make\r\n"
@@ -119,13 +128,13 @@ class TestDefaultBranch:
     def test_master_when_the_repository_has_master_and_no_main(self, tmp_path: Path) -> None:
         heads = tmp_path / ".git" / "refs" / "heads"
         heads.mkdir(parents=True)
-        (heads / "master").write_text("0" * 40 + "\n")
+        (heads / "master").write_text("0" * 40 + "\n", encoding="utf-8")
         assert ProjectFacts.read(tmp_path).default_branch == "master"
 
     def test_the_remotes_recorded_default_wins(self, tmp_path: Path) -> None:
         remote = tmp_path / ".git" / "refs" / "remotes" / "origin"
         remote.mkdir(parents=True)
-        (remote / "HEAD").write_text("ref: refs/remotes/origin/trunk\n")
+        (remote / "HEAD").write_text("ref: refs/remotes/origin/trunk\n", encoding="utf-8")
         assert ProjectFacts.read(tmp_path).default_branch == "trunk"
 
 
@@ -142,7 +151,7 @@ class TestInstallCommands:
         assert isinstance(step, NoStep) and "shell command" in step.reason
 
     def test_yarn_2_uses_immutable(self, tmp_path: Path) -> None:
-        (tmp_path / ".yarnrc.yml").write_text("nodeLinker: pnp\n")
+        (tmp_path / ".yarnrc.yml").write_text("nodeLinker: pnp\n", encoding="utf-8")
         step = Installers.step("npm", Directory(".", ("package.json",), ("yarn.lock",)), tmp_path)
         assert isinstance(step, InstallStep) and step.args == ("install", "--immutable")
 
@@ -153,14 +162,14 @@ class TestInstallCommands:
     def test_requirements_without_hashes_install_without_requiring_them(
         self, tmp_path: Path
     ) -> None:
-        (tmp_path / "requirements.txt").write_text("requests==2.32.3\n")
+        (tmp_path / "requirements.txt").write_text("requests==2.32.3\n", encoding="utf-8")
         step = Installers.step("pypi", Directory(".", (), ("requirements.txt",)), tmp_path)
         assert isinstance(step, InstallStep) and "--require-hashes" not in step.args
         assert "--generate-hashes" in step.why
 
     def test_requirements_with_hashes_require_them(self, tmp_path: Path) -> None:
         (tmp_path / "requirements.txt").write_text(
-            "requests==2.32.3 --hash=sha256:" + "a" * 64 + "\n"
+            "requests==2.32.3 --hash=sha256:" + "a" * 64 + "\n", encoding="utf-8"
         )
         step = Installers.step("pypi", Directory(".", (), ("requirements.txt",)), tmp_path)
         assert isinstance(step, InstallStep) and "--require-hashes" in step.args
@@ -169,22 +178,29 @@ class TestInstallCommands:
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         (tmp_path / ".github" / "workflows").mkdir(parents=True)
-        (tmp_path / "package.json").write_text('{"workspaces": ["packages/*"]}\n')
-        (tmp_path / "package-lock.json").write_text("{}\n")
+        (tmp_path / "package.json").write_text('{"workspaces": ["packages/*"]}\n', encoding="utf-8")
+        (tmp_path / "package-lock.json").write_text("{}\n", encoding="utf-8")
         for member in ("a", "b"):
             (tmp_path / "packages" / member).mkdir(parents=True)
-            (tmp_path / "packages" / member / "package.json").write_text("{}\n")
+            (tmp_path / "packages" / member / "package.json").write_text("{}\n", encoding="utf-8")
         code, result = run(capsys, tmp_path, "ci", "github")
         assert code == 0
         assert [s["directory"] for s in result["install_steps"]] == ["."]
         assert not [s for s in result["no_install_step"] if s["directory"].startswith("packages/")]
 
 
-def http_error(code: int, headers: dict[str, str]) -> urllib.error.HTTPError:
-    message = Message()
-    for key, value in headers.items():
-        message[key] = value
-    return urllib.error.HTTPError("https://api.github.com/x", code, "x", message, io.BytesIO(b"{}"))
+class HelperHttpError:
+    @staticmethod
+    def http_error(code: int, headers: dict[str, str]) -> urllib.error.HTTPError:
+        message = Message()
+        for key, value in headers.items():
+            message[key] = value
+        return urllib.error.HTTPError(
+            "https://api.github.com/x", code, "x", message, io.BytesIO(b"{}")
+        )
+
+
+http_error = HelperHttpError.http_error
 
 
 class TestTheCodeHost:
@@ -254,5 +270,5 @@ class TestRolloutState:
         state = tmp_path / "state.json"
         rollout = Rollout(lambda root: None, state)  # type: ignore[arg-type, return-value]
         rollout._save_state({"acme/a": {"result": "opened", "detail": "x"}})
-        assert json.loads(state.read_text())["acme/a"]["result"] == "opened"
+        assert json.loads(state.read_text(encoding="utf-8"))["acme/a"]["result"] == "opened"
         assert not [p for p in tmp_path.iterdir() if p.name.startswith(".cordon-")]

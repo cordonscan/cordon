@@ -27,14 +27,19 @@ SEED = b"\x07" * 32
 KEYS = {"org-key": FeedKit.public_key(SEED).hex()}
 
 
-def signed(body: dict[str, Any], seed: bytes = SEED, keyid: str = "org-key") -> bytes:
-    payload = json.dumps(body).encode()
-    return json.dumps(
-        {
-            "payload": base64.b64encode(payload).decode(),
-            "signatures": [{"keyid": keyid, "sig": FeedKit.sign(seed, payload).hex()}],
-        }
-    ).encode()
+class HelperSigned:
+    @staticmethod
+    def signed(body: dict[str, Any], seed: bytes = SEED, keyid: str = "org-key") -> bytes:
+        payload = json.dumps(body).encode()
+        return json.dumps(
+            {
+                "payload": base64.b64encode(payload).decode(),
+                "signatures": [{"keyid": keyid, "sig": FeedKit.sign(seed, payload).hex()}],
+            }
+        ).encode()
+
+
+signed = HelperSigned.signed
 
 
 PROFILE = {"type": PROFILE_TYPE, "org": "acme", "mode": "warn", "fail_on": "high", "ci": ["github"]}
@@ -91,7 +96,7 @@ class TestProfiles:
             "--write",
         ]
         assert CommandLine.run(argv) == 0
-        text = (tmp_path / ".github" / "workflows" / "cordon.yml").read_text()
+        text = (tmp_path / ".github" / "workflows" / "cordon.yml").read_text(encoding="utf-8")
         assert "warn mode" in text.lower() and "continue-on-error" not in text
         weaker = [*argv, "--mode", "watch", "--fail-on", "critical"]
         assert CommandLine.run(weaker) == 3
@@ -156,7 +161,10 @@ class TestCheck:
         CommandLine.run(["integrate", "--path", str(tmp_path), "ci", "github", "hooks", "--write"])
         workflow = tmp_path / ".github" / "workflows" / "cordon.yml"
         workflow.write_text(
-            workflow.read_text().replace("timeout-minutes: 30", "timeout-minutes: 9")
+            workflow.read_text(encoding="utf-8").replace(
+                "timeout-minutes: 30", "timeout-minutes: 9"
+            ),
+            encoding="utf-8",
         )
         results = {r.name: r for r in Checks.run(tmp_path, Plan.managed_paths())}
         assert not results[".github/workflows/cordon.yml"].ok
@@ -250,7 +258,7 @@ class TestRollout:
         second = rollout.run_many(host, ["acme/a", "acme/done", "acme/broken"])
         assert calls == ["acme/broken"]
         assert second[0].detail.endswith("(earlier run)")
-        assert json.loads(state.read_text())["acme/a"]["result"] == "opened"
+        assert json.loads(state.read_text(encoding="utf-8"))["acme/a"]["result"] == "opened"
 
     def test_a_failure_is_a_cordon_error_not_a_crash(self) -> None:
         assert issubclass(ConfigError, CordonError)
