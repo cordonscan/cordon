@@ -16,7 +16,7 @@ starts with Cordon's marker).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from cordon_scanner.integrate.explained import Line
 from cordon_scanner.integrate.places import Placement, Write
@@ -32,6 +32,14 @@ REPORTS = ".cordon/bin/reports.sh"
 
 
 class Scripts:
+    #: A step Cordon cannot write for an ecosystem, said to the developer when the project has it (a table, so a new row is a new note).
+    MANUAL_STEPS: ClassVar[dict[str, str]] = {
+        "image": (
+            "images: after the pipeline builds an image, scan it before it is pushed: "
+            f"`bash {IMAGE} <image:tag>` (a finding at or above high fails the step)"
+        ),
+    }
+
     @classmethod
     def place(cls, root: Path, facts: ProjectFacts) -> Placement:
         placement = Placement(
@@ -41,11 +49,9 @@ class Scripts:
                 Write(REPORTS, "#", cls._reports(), "a release's SBOMs, AI-BOM and records"),
             ]
         )
-        if "image" in facts.ecosystems:
-            placement.manual.append(
-                "images: after the pipeline builds an image, scan it before it is pushed: "
-                f"`bash {IMAGE} <image:tag>` (a finding at or above high fails the step)"
-            )
+        placement.manual.extend(
+            note for ecosystem, note in cls.MANUAL_STEPS.items() if ecosystem in facts.ecosystems
+        )
         placement.manual.append(
             "guard: run `cordon-scanner guard update` and commit `.cordon-guard.sha256`; the CI job "
             "then fails if a guarded file (the CI job, the hooks, cordon.yaml, baselines) changes "

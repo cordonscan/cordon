@@ -108,7 +108,16 @@ class Installers:
         return (target,)
 
     #: Directory names Cordon puts into a shell command: anything else could change the command.
-    SAFE_DIRECTORY: ClassVar[re.Pattern[str]] = re.compile(r"[\w./+@-]+(?: [\w./+@-]+)*")
+    SAFE_DIRECTORY: ClassVar[re.Pattern[str]] = re.compile(r"[\w./+@ -]+")
+
+    @classmethod
+    def is_safe_directory(cls, where: str) -> bool:
+        """Words of safe characters joined by single spaces: no leading, trailing or doubled space."""
+        return (
+            bool(cls.SAFE_DIRECTORY.fullmatch(where))
+            and where == where.strip()
+            and "  " not in where
+        )
 
     @classmethod
     def step(
@@ -116,7 +125,7 @@ class Installers:
     ) -> InstallStep | NoStep:
         files = set(directory.lockfiles) | set(directory.manifests)
         where = directory.path
-        if not cls.SAFE_DIRECTORY.fullmatch(where):
+        if not cls.is_safe_directory(where):
             return NoStep(
                 where,
                 "its directory name holds characters Cordon will not put into a shell command; "

@@ -14,6 +14,7 @@ from importlib import resources
 from typing import TYPE_CHECKING, ClassVar
 
 from cordon_scanner.foundation.errors import ConfigError
+from cordon_scanner.foundation.network.downloads import Download
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -92,7 +93,7 @@ class ScannerPin:
         url = f"https://pypi.org/pypi/cordon-scanner/{version}/json"
         try:
             with urllib.request.urlopen(url, timeout=timeout) as response:
-                document = json.loads(response.read())
+                document = json.loads(Download.read(response, 8 * 1024 * 1024))
         except (urllib.error.URLError, OSError, ValueError) as exc:
             raise ConfigError(
                 f"cannot read the hashes of cordon-scanner {version} from pypi.org: {exc}"

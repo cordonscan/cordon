@@ -8,9 +8,9 @@ edited Cordon's block) before it does it.
 from __future__ import annotations
 
 import os
-import re
 import tempfile
 from dataclasses import dataclass, field, replace
+from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
@@ -189,11 +189,40 @@ class Plan:
         """`test`, unless the pipeline declares stages without it: then `.pre`, which every
         GitLab pipeline has, so the job never makes the pipeline invalid."""
         text = self._read(path) or ""
-        declared = re.search(r"(?m)^stages:\s*(\[[^\]]*\]|(?:\n\s+-\s*\S+)+)", text)
+        declared = self._declared_stages(text)
         if declared is None:
             return "test"
-        names = re.findall(r"[\w.-]+", declared.group(1))
+        names = [
+            "".join(run)
+            for word, run in groupby(declared, lambda c: c.isalnum() or c in "_.-")
+            if word
+        ]
         return "test" if "test" in names else ".pre"
+
+    @staticmethod
+    def _declared_stages(text: str) -> str | None:
+        """The text of the `stages:` declaration: a flow list `[a, b]` or the `- item` lines under it; None if there is none."""
+        lines = text.split("\n")
+        for number, line in enumerate(lines):
+            if not line.startswith("stages:"):
+                continue
+            after = line[len("stages:") :]
+            if after.strip().startswith("["):
+                flow = "\n".join([after, *lines[number + 1 :]]).lstrip()
+                return flow[: flow.index("]") + 1] if "]" in flow else None
+            items = []
+            for follower in lines[number + 1 :]:
+                stripped = follower.strip()
+                if (
+                    follower[:1] in (" ", "\t")
+                    and stripped.startswith("-")
+                    and stripped[1:].strip()
+                ):
+                    items.append(follower)
+                else:
+                    break
+            return "\n".join(items) if items else None
+        return None
 
     def _add(
         self,

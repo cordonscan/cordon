@@ -229,7 +229,64 @@ class Agents:
         return placement
 
 
-class Firewall:
+class FirewallSources:
+    """The package managers whose Cordon source is one small file or setting."""
+
+    @staticmethod
+    def _julia(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
+        env.append(
+            (
+                "JULIA_PKG_SERVER",
+                f"{base}/julia",
+                "Julia's package manager fetches through the firewall.",
+            )
+        )
+
+    @staticmethod
+    def _opam(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
+        p.manual.append(f"firewall, opam: `opam repository set-url default {base}/opam`")
+
+    @staticmethod
+    def _hackage(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
+        p.manual.append(
+            f"firewall, cabal: in cabal.project set repository hackage.haskell.org url: {base}/hackage/ "
+            "(secure: True, Hackage's root keys)"
+        )
+
+    @staticmethod
+    def _nix(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
+        p.manual.append(
+            f"firewall, nix: in nix.conf set substituters = {base}/nix (trusted keys unchanged)"
+        )
+
+    @staticmethod
+    def _cran(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
+        p.manual.append(
+            f'firewall, R: options(repos = c(CRAN = "https://cordon:<token>@{host}/cran")) in the '
+            "project's .Rprofile, with the token from Sys.getenv"
+        )
+
+    @staticmethod
+    def _conan(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
+        p.manual.append(
+            f"firewall, conan: `conan remote add cordon {base}/conan`, `conan remote disable conancenter`"
+        )
+
+    @staticmethod
+    def _image(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
+        p.manual.append(
+            f'firewall, images: on build hosts and nodes, daemon.json "registry-mirrors": ["{base}"], '
+            f"or containerd hosts.toml per registry at {base}/image/<registry>/v2 (set by the platform team)"
+        )
+
+    @staticmethod
+    def _vscode(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
+        p.manual.append(
+            f"firewall, editors: device management sets product.json extensionsGallery to {base}/vscode/vscode/"
+        )
+
+
+class Firewall(FirewallSources):
     """Package managers pointed at the Cordon firewall as their only source.
 
     The client token is never written into a file: files reference `CORDON_FIREWALL_TOKEN`, which CI
@@ -574,16 +631,6 @@ class Firewall:
         )
 
     @staticmethod
-    def _julia(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
-        env.append(
-            (
-                "JULIA_PKG_SERVER",
-                f"{base}/julia",
-                "Julia's package manager fetches through the firewall.",
-            )
-        )
-
-    @staticmethod
     def _homebrew(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
         env.append(
             (
@@ -604,52 +651,9 @@ class Firewall:
         )
 
     @staticmethod
-    def _opam(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
-        p.manual.append(f"firewall, opam: `opam repository set-url default {base}/opam`")
-
-    @staticmethod
-    def _hackage(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
-        p.manual.append(
-            f"firewall, cabal: in cabal.project set repository hackage.haskell.org url: {base}/hackage/ "
-            "(secure: True, Hackage's root keys)"
-        )
-
-    @staticmethod
-    def _nix(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
-        p.manual.append(
-            f"firewall, nix: in nix.conf set substituters = {base}/nix (trusted keys unchanged)"
-        )
-
-    @staticmethod
     def _cocoapods(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
         p.manual.append(
             f"firewall, cocoapods: make the Podfile's only source `source '{base}/cocoapods/'`"
-        )
-
-    @staticmethod
-    def _cran(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
-        p.manual.append(
-            f'firewall, R: options(repos = c(CRAN = "https://cordon:<token>@{host}/cran")) in the '
-            "project's .Rprofile, with the token from Sys.getenv"
-        )
-
-    @staticmethod
-    def _conan(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
-        p.manual.append(
-            f"firewall, conan: `conan remote add cordon {base}/conan`, `conan remote disable conancenter`"
-        )
-
-    @staticmethod
-    def _image(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
-        p.manual.append(
-            f'firewall, images: on build hosts and nodes, daemon.json "registry-mirrors": ["{base}"], '
-            f"or containerd hosts.toml per registry at {base}/image/<registry>/v2 (set by the platform team)"
-        )
-
-    @staticmethod
-    def _vscode(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
-        p.manual.append(
-            f"firewall, editors: device management sets product.json extensionsGallery to {base}/vscode/vscode/"
         )
 
 

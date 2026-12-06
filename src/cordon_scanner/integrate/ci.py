@@ -72,7 +72,9 @@ class CiFile:
     extra: tuple[str, ...] = field(default=())
 
 
-class CiJobs:
+class CiSteps:
+    """The pieces every CI system's job is made of: the install, the scan, the review and the explanations; CiJobs puts them into each system's file."""
+
     MODES: ClassVar[tuple[str, ...]] = ("watch", "warn", "block")
     RUNNERS: ClassVar[tuple[str, ...]] = ("linux", "windows", "macos")
     SEVERITIES: ClassVar[tuple[str, ...]] = ("critical", "high", "medium", "low")
@@ -162,23 +164,6 @@ class CiJobs:
         "buildkite": CiFile(".buildkite/cordon.yml", "#", "owned"),
         "jenkins": CiFile("Jenkinsfile.cordon", "//", "owned"),
     }
-
-    @classmethod
-    def systems(cls) -> tuple[str, ...]:
-        return tuple(cls.FILES)
-
-    @classmethod
-    def lines(cls, system: str, settings: JobSettings) -> list[Line]:
-        if settings.mode not in cls.MODES:
-            raise ValueError(f"mode is one of {', '.join(cls.MODES)}, not {settings.mode!r}")
-        if settings.runner not in cls.RUNNERS:
-            raise ValueError(f"runner is one of {', '.join(cls.RUNNERS)}, not {settings.runner!r}")
-        if settings.fail_on not in cls.SEVERITIES:
-            raise ValueError(
-                f"fail_on is one of {', '.join(cls.SEVERITIES)}, not {settings.fail_on!r}"
-            )
-        lines: list[Line] = getattr(cls, f"_{system}")(settings)
-        return lines
 
     # -- shared pieces --------------------------------------------------------------------------
 
@@ -296,6 +281,25 @@ class CiJobs:
     UPLOAD_ARTIFACT: ClassVar[str] = (
         "actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0"
     )
+
+
+class CiJobs(CiSteps):
+    @classmethod
+    def systems(cls) -> tuple[str, ...]:
+        return tuple(cls.FILES)
+
+    @classmethod
+    def lines(cls, system: str, settings: JobSettings) -> list[Line]:
+        if settings.mode not in cls.MODES:
+            raise ValueError(f"mode is one of {', '.join(cls.MODES)}, not {settings.mode!r}")
+        if settings.runner not in cls.RUNNERS:
+            raise ValueError(f"runner is one of {', '.join(cls.RUNNERS)}, not {settings.runner!r}")
+        if settings.fail_on not in cls.SEVERITIES:
+            raise ValueError(
+                f"fail_on is one of {', '.join(cls.SEVERITIES)}, not {settings.fail_on!r}"
+            )
+        lines: list[Line] = getattr(cls, f"_{system}")(settings)
+        return lines
 
     @classmethod
     def _github(cls, s: JobSettings) -> list[Line]:

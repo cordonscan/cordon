@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from cordon_scanner.foundation.errors import ConfigError
+from cordon_scanner.foundation.network.downloads import Download
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +125,7 @@ class CodeHost:
         raise AssertionError("unreachable")
 
     RETRIES: ClassVar[int] = 3
+    MAX_BODY: ClassVar[int] = 16 * 1024 * 1024
     MAX_WAIT: ClassVar[float] = 60.0
 
     def _once(self, url: str, method: str, data: bytes | None, headers: dict[str, str]) -> Any:
@@ -131,14 +133,14 @@ class CodeHost:
         req = urllib.request.Request(url, data=data, method=method, headers=headers)  # noqa: S310 - https only, checked above
         try:
             with urllib.request.urlopen(req, timeout=self.TIMEOUT) as response:  # noqa: S310 - https only, checked above
-                raw = response.read()
+                raw = Download.read(response, self.MAX_BODY)
         except urllib.error.HTTPError as exc:
             remaining = exc.headers.get("x-ratelimit-remaining") if exc.headers else None
             if exc.code == 429 or (
                 exc.code == 403 and (remaining == "0" or exc.headers.get("retry-after"))
             ):
                 raise _RateLimited(self._wait(exc)) from exc
-            detail = exc.read(2000).decode("utf-8", errors="replace")
+            detail = Download.read(exc, 2000).decode("utf-8", errors="replace")
             raise HostRefused(
                 exc.code, f"{self.remote.host} answered {exc.code} to {method} {path}: {detail}"
             ) from exc
