@@ -86,6 +86,9 @@ class TestWhichMatcherRuns:
     def test_an_extension_that_was_not_built_is_not_used(self, monkeypatch) -> None:
         monkeypatch.delenv("CORDON_NO_NATIVE", raising=False)
         monkeypatch.setitem(sys.modules, MODULE, None)
+        # a built extension that was imported earlier is also an attribute of its package, and `from package import
+        # name` finds that attribute before it looks at sys.modules: take it away so the test holds with or without a build
+        monkeypatch.delattr(sys.modules["cordon_scanner._native"], "_anchors", raising=False)
         module, why, case = Native.load()
         assert module is None and case == "absent" and "not built" in why
 

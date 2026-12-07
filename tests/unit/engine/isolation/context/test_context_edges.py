@@ -13,17 +13,29 @@ from typing import Any
 import pytest
 
 from cordon_scanner.engine.isolation import supervisor as supervisor_module
-from cordon_scanner.engine.isolation.context import (ContextFacts, ContextRun,
-                                                     ContextStage, ContextWork,
-                                                     Refused)
+from cordon_scanner.engine.isolation.context import (
+    ContextFacts,
+    ContextRun,
+    ContextStage,
+    ContextWork,
+    Refused,
+)
 from cordon_scanner.engine.parallel import ParallelScanner
 from cordon_scanner.engine.pipeline.accumulator import Accumulator
 from cordon_scanner.foundation.config.settings import Config
 from cordon_scanner.foundation.limits import DEFAULT_LIMITS
-from cordon_scanner.foundation.models import (Category, Confidence, Evidence,
-                                              EvidenceKind, Explanation,
-                                              Finding, Location, RedactionMode,
-                                              RiskScore, Severity)
+from cordon_scanner.foundation.models import (
+    Category,
+    Confidence,
+    Evidence,
+    EvidenceKind,
+    Explanation,
+    Finding,
+    Location,
+    RedactionMode,
+    RiskScore,
+    Severity,
+)
 
 
 @dataclass
