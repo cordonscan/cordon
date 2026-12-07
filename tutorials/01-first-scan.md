@@ -17,24 +17,26 @@ Python 3.11 to 3.15.
 ## 1. What goes where
 
 ```
-  +------------------------------------ YOUR MACHINE ------------------------------------+
-  |                                                                                      |
-  |   a package you are      +-----------------------------+                             |
-  |   about to add --------->| 7  vet it                   |-- exit 0 --> install it     |
-  |   (pkg:npm/...)          |    scan pkg:... --online    |-- exit 1 --> read first     |
-  |                          +-----------------------------+-- exit 4 --> not checked    |
-  |                                                                                      |
-  |   the project you  ----->+-----------------------------+                             |
-  |   work on                | 2  scan it                  |-- findings --> the terminal |
-  |                          |    scan .                   |                             |
-  |                          +-----------------------------+                             |
-  |                                                                                      |
-  |   every git commit ----->+-----------------------------+-- exit 0 --> commit lands   |
-  |                          | 8  guard hook               |                             |
-  |                          |    scan --staged            |-- a finding, an unreadable  |
-  |                          +-----------------------------+   file, or no scanner at    |
-  |                                                            all --> commit refused    |
-  +--------------------------------------------------------------------------------------+
+  ┌─ YOUR MACHINE ──────────────────────────────────────────────────────────────────┐
+  │ ┌─ A PACKAGE YOU ARE ABOUT TO ADD  ·  vet it (tutorial 7) ────────────────────┐ │
+  │ │ cordon-scanner scan pkg:npm/... --online                                    │ │
+  │ │                                                                             │ │
+  │ │ exit 0   install it                                                         │ │
+  │ │ exit 1   read the findings first                                            │ │
+  │ │ exit 4   not checked                                                        │ │
+  │ └─────────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ THE PROJECT YOU WORK ON  ·  scan it (tutorial 2) ──────────────────────────┐ │
+  │ │ cordon-scanner scan .                                                       │ │
+  │ │                                                                             │ │
+  │ │ the findings go to your terminal                                            │ │
+  │ └─────────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ EVERY GIT COMMIT  ·  guard hook (tutorial 8) ──────────────────────────────┐ │
+  │ │ cordon-scanner scan --staged                                                │ │
+  │ │                                                                             │ │
+  │ │ exit 0   the commit lands                                                   │ │
+  │ │ a finding, an unreadable file, or no scanner at all   the commit is refused │ │
+  │ └─────────────────────────────────────────────────────────────────────────────┘ │
+  └─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 Cordon reads; it never runs the code it scans.
@@ -49,28 +51,16 @@ Cordon reads; it never runs the code it scans.
 ## 2. How a scan runs
 
 ```
-   cordon-scanner scan .
-        |
-        v
-   +-----------+   walk the tree    +----------------+
-   | your repo |------------------->| identify       |  languages, manifests,
-   | (a dir, a |                    | the target     |  lockfiles, CI files
-   | file or   |                    +-------+--------+
-   | an        |                            |
-   | archive)  |                            v
-   +-----------+                    +----------------+
-                                    | detectors      |  every check that applies
-                                    +-------+--------+
-                                            |
-                                            v
-                                    +----------------+
-                                    | findings       |  sorted, de-duplicated
-                                    +-------+--------+
-                                            |
-                                            v
-                                    +----------------+
-                                    | report         |  to your terminal
-                                    +----------------+
+  ┌─ cordon-scanner scan . ──────────────────────────────────────┐
+  │ ┌─ YOUR REPO ─────────┐  ┌─ 1  IDENTIFY THE TARGET ────────┐ │
+  │ │ a directory, a file │  │ languages, manifests,           │ │
+  │ │ or an archive       │  │ lockfiles, CI files             │ │
+  │ └─────────────────────┘  └─────────────────────────────────┘ │
+  │ ┌─ 2  DETECTORS ───┐  ┌─ 3  FINDINGS ───┐  ┌─ 4  REPORT ───┐ │
+  │ │ every check      │  │ sorted,         │  │ to your       │ │
+  │ │ that applies     │  │ de-duplicated   │  │ terminal      │ │
+  │ └──────────────────┘  └─────────────────┘  └───────────────┘ │
+  └──────────────────────────────────────────────────────────────┘
 ```
 
 ## 3. Reading a finding
@@ -156,13 +146,15 @@ package's verdict.
 ```
 
 ```
-   git commit
-       |
-       v
-   pre-commit ---> cordon-scanner scan --staged ---- exit 0 ----> commit lands
-       |
-       +-- a finding, an unreadable file, or no scanner at all
-               ---> the commit is refused, and the reason is printed
+  ┌─ git commit ───────────────────────────────────────────────────────────────┐
+  │ ┌─ THE PRE-COMMIT HOOK ──────────────────────────────────────────────────┐ │
+  │ │ cordon-scanner scan --staged                                           │ │
+  │ └────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ EXIT 0 ─────────┐  ┌─ A FINDING, AN UNREADABLE FILE, OR NO SCANNER ───┐ │
+  │ │ the commit lands │  │ the commit is refused,                           │ │
+  │ │                  │  │ and the reason is printed                        │ │
+  │ └──────────────────┘  └──────────────────────────────────────────────────┘ │
+  └────────────────────────────────────────────────────────────────────────────┘
 ```
 
 The hooks scan only what is staged, so they take seconds. `--global` also checks what
@@ -206,18 +198,21 @@ repository or a pipeline and it works. Each level adds to the one before.
 ```
 
 ```
-   Do you run code from a package registry on this machine?
-      |
-      +-- yes --> 30: nothing new lands unread
-      |
-   Does a pipeline build or deploy what you write?
-      |
-      +-- yes --> 31, 32 or 33, whichever runs your pipeline; 34 if it ships images
-      |
-   Are there many repositories, or rules you must prove you follow?
-      |
-      +-- yes --> 35 for the policy; 11 if the machines are offline; 18 if coding
-                  agents install things for you; 36 to wire results into your own systems
+  ┌─ WHICH TUTORIAL NEXT ────────────────────────────────────────────────────┐
+  │ ┌─ Do you run code from a package registry on this machine? ───────────┐ │
+  │ │ yes   30: nothing new lands unread                                   │ │
+  │ └──────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ Does a pipeline build or deploy what you write? ────────────────────┐ │
+  │ │ yes   31, 32 or 33, whichever runs your pipeline;                    │ │
+  │ │       34 if it ships images                                          │ │
+  │ └──────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ Are there many repositories, or rules you must prove you follow? ───┐ │
+  │ │ yes   35 for the policy;                                             │ │
+  │ │       11 if the machines are offline;                                │ │
+  │ │       18 if coding agents install things for you;                    │ │
+  │ │       36 to wire results into your own systems                       │ │
+  │ └──────────────────────────────────────────────────────────────────────┘ │
+  └──────────────────────────────────────────────────────────────────────────┘
 ```
 
 Next: **[02 · How detection works](02-how-detection-works.md)**, to understand *why* a finding fired.

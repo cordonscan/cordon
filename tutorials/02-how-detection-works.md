@@ -5,13 +5,18 @@
 Cordon is a pipeline of pure stages. Nothing here runs your code.
 
 ```
-   SOURCE            UNITS                DETECTORS              FINDINGS       REPORT
-  ┌────────┐      ┌──────────┐        ┌────────────────┐      ┌─────────┐   ┌───────┐
-  │ working│      │ one file │        │ content checks │      │ sorted, │   │ text  │
-  │  tree, │ ───▶ │  = a unit│ ─────▶ │ graph checks   │ ───▶ │ deduped,│──▶│ json  │
-  │  git,  │      │ the graph│        │ repo checks    │      │ scored  │   │ sarif │
-  │ archive│      │  = a unit│        └────────────────┘      └─────────┘   │  ...  │
-  └────────┘      └──────────┘                                              └───────┘
+  ┌─ A CORDON SCAN ─────────────────────────────────────────────────┐
+  │ ┌─ SOURCE ──────────┐  ┌─ UNITS ──────────────────────────────┐ │
+  │ │ the working tree, │  │ each file is a unit;                 │ │
+  │ │ git, an archive   │  │ the dependency graph is one          │ │
+  │ └───────────────────┘  └──────────────────────────────────────┘ │
+  │ ┌─ DETECTORS ─────────────────────────────────────────────────┐ │
+  │ │ content checks · graph checks · repository checks           │ │
+  │ └─────────────────────────────────────────────────────────────┘ │
+  │ ┌─ FINDINGS ───────────────────┐  ┌─ REPORT ──────────────────┐ │
+  │ │ sorted, deduplicated, scored │  │ text · json · sarif · ... │ │
+  │ └──────────────────────────────┘  └───────────────────────────┘ │
+  └─────────────────────────────────────────────────────────────────┘
 ```
 
 ## The core idea: capabilities compose into rules
@@ -19,18 +24,18 @@ Cordon is a pipeline of pure stages. Nothing here runs your code.
 A single dangerous line is usually not a finding. A *combination* is.
 
 ```
-   CAPABILITY PRIMITIVES                       COMPOSITE RULE
-   (one thing the code can do)                 (a dangerous combination, in one file)
-
-   ┌──────────────┐
-   │ CAP.*.DECODE │ base64/hex decode ─────┐
-   └──────────────┘                        │      ┌─────────────────────────────┐
-   ┌──────────────┐                        ├────▶ │ decode  ──▶  execute        │
-   │ CAP.*.EXECUTE│ eval / exec / vm ──────┘      │ within N lines of each other│
-   └──────────────┘                               │  = second-stage loader      │
-   ┌──────────────┐                               └─────────────────────────────┘
-   │ CAP.*.SPAWN  │ child_process / subprocess          SUSPECT.DECODE_EXEC.001
-   └──────────────┘
+  ┌─ ONE FILE ───────────────────────────────────────────────────────────┐
+  │ ┌─ CAPABILITY PRIMITIVES  ·  one thing the code can do ────────────┐ │
+  │ │ ┌─ CAP.*.DECODE ───┐  ┌─ CAP.*.EXECUTE ───┐  ┌─ CAP.*.SPAWN ───┐ │ │
+  │ │ │ base64 / hex     │  │ eval / exec /     │  │ child_process / │ │ │
+  │ │ │ decode           │  │ vm                │  │ subprocess      │ │ │
+  │ │ └──────────────────┘  └───────────────────┘  └─────────────────┘ │ │
+  │ └──────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ COMPOSITE RULE  ·  SUSPECT.DECODE_EXEC.001 ─────────────────────┐ │
+  │ │ DECODE and EXECUTE within N lines of each other                  │ │
+  │ │ = a second-stage loader                                          │ │
+  │ └──────────────────────────────────────────────────────────────────┘ │
+  └──────────────────────────────────────────────────────────────────────┘
 ```
 
 Capabilities are cross-language: the same composite fires whether the decode+exec
@@ -51,13 +56,16 @@ is in Python, JavaScript, or a shell script.
 ## Why `ast` matters — obfuscation doesn't help
 
 ```
-   The regex tier sees text.          The ast tier resolves the call.
-
-   os.system("id")                    ─┐
-   f = os.system; f("id")             ─┤──▶  all resolve to →  os.system
-   getattr(os,"sys"+"tem")("id")      ─┘
-
-   import { exec as e } from 'child_process'; e("id")   →  child_process.exec
+  ┌─ THE AST TIER RESOLVES THE CALL  ·  the regex tier sees only text ───┐
+  │ ┌─ ALL THREE RESOLVE TO  os.system ────────────────────────────────┐ │
+  │ │ os.system("id")                                                  │ │
+  │ │ f = os.system; f("id")                                           │ │
+  │ │ getattr(os, "sys" + "tem")("id")                                 │ │
+  │ └──────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ RESOLVES TO  child_process.exec ────────────────────────────────┐ │
+  │ │ import { exec as e } from 'child_process'; e("id")               │ │
+  │ └──────────────────────────────────────────────────────────────────┘ │
+  └──────────────────────────────────────────────────────────────────────┘
 ```
 
 Python resolves via the standard library, JavaScript/TypeScript via Cordon's own
