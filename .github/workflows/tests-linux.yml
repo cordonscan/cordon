@@ -207,7 +207,7 @@ jobs:
       - name: Test the benchmark and the training lane
         run: pytest -q -n auto -m "not perf and not fuzz and not network" tests/unit/bench
 
-  self-scan:
+  repository-self-scan:
     # The repository scanned whole by the scanner it ships: every tracked file, the bundled intelligence data among them
     # (about 150 MB of advisory JSON once unpacked). That is about sixteen CPU-minutes, past the ten-minute per-test
     # hang limit the suite runs with while other tests share the runner, so it runs here alone, with a limit that fits.
