@@ -179,11 +179,19 @@ class TestTheRequest:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr("time.time", lambda: 1000.0)
-        assert CodeHost._wait(Net.error(429, retry_after="7")) == 7.0
-        assert CodeHost._wait(Net.error(429, x_ratelimit_reset="1030")) == 30.0
-        assert CodeHost._wait(Net.error(429, x_ratelimit_reset="900")) == 1.0
-        assert CodeHost._wait(Net.error(429, retry_after="soon")) == 10.0
-        assert CodeHost._wait(Net.error(429)) == 10.0
+        cases = [
+            ({"retry_after": "7"}, 7.0),
+            ({"x_ratelimit_reset": "1030"}, 30.0),
+            ({"x_ratelimit_reset": "900"}, 1.0),
+            ({"retry_after": "soon"}, 10.0),
+            ({}, 10.0),
+        ]
+        for headers, expected in cases:
+            error = Net.error(429, **headers)
+            try:
+                assert CodeHost._wait(error) == expected
+            finally:
+                error.close()  # an unclosed error body is a ResourceWarning, which the suite turns into a failure on newer Pythons
 
 
 class TestTheCalls:
