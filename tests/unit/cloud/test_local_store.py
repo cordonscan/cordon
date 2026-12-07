@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from cordon_scanner.cloud.local_store import LocalStore, Pending
+from cordon_scanner.cloud.local_store import LocalStore, Pending, StoreFiles
 from cordon_scanner.contracts.digests import ArtifactDigests
 
 
@@ -177,6 +177,32 @@ class TestTheOutbox:
         assert [item.body for item in store.pending()] == [b"d0", b"d1", b"d2"]
         store.drain(Receiver())
         assert store.enqueue("decision", b"again") and store.refused() == 2
+
+    def test_queuing_one_more_upload_does_not_read_again_the_names_already_waiting(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store = LocalStore(tmp_path)
+        for n in range(200):
+            store.enqueue("decision", f"d{n}".encode())
+        parsed: list[str] = []
+        real = StoreFiles.parse
+        monkeypatch.setattr(StoreFiles, "parse", staticmethod(lambda name: parsed.append(name) or real(name)))
+        assert store.enqueue("decision", b"one more")
+        assert len(parsed) == 1  # only the last name written, which no listing had seen yet
+        assert store.enqueue("decision", b"and another")
+        assert len(parsed) == 2  # again one: the 200 names already read are not parsed again
+        assert [item.body for item in store.pending()][-2:] == [b"one more", b"and another"]
+
+    def test_uploads_another_store_queued_in_the_same_folder_are_seen(self, tmp_path: Path) -> None:
+        first, second = LocalStore(tmp_path), LocalStore(tmp_path)
+        assert first.enqueue("decision", b"a")
+        assert second.enqueue("decision", b"b")
+        assert first.enqueue("decision", b"b")  # already queued by the other store: kept once
+        assert first.enqueue("decision", b"c")
+        assert [(item.sequence, item.body) for item in first.pending()] == [(1, b"a"), (2, b"b"), (3, b"c")]
+        assert first.drain(Receiver()).left == 0
+        assert second.enqueue("decision", b"d")
+        assert [(item.sequence, item.body) for item in second.pending()] == [(1, b"d")]
 
     def test_a_damaged_upload_is_not_sent_as_something_it_is_not(self, tmp_path: Path) -> None:
         store = LocalStore(tmp_path)
