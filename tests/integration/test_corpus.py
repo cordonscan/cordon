@@ -332,6 +332,7 @@ class TestScanGuarantees(CorpusFixtures):
 
 
 @pytest.mark.corpus
+@pytest.mark.selfscan
 class TestSelfScan(CorpusFixtures):
     """Cordon scans Cordon.
 

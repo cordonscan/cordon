@@ -390,7 +390,7 @@ addopts = [
     # CI job that selects it explicitly, and a command-line `-m` overrides this
     # one because pytest takes the last such option.
     "-m",
-    "not perf and not fuzz and not network and not training and not sandbox_real",
+    "not perf and not fuzz and not network and not training and not sandbox_real and not selfscan",
     "--strict-markers",
     "--strict-config",
     "--tb=short",
@@ -410,6 +410,7 @@ markers = [
     "native_matcher: runs only on the native anchor matcher; the pure-matcher jobs deselect it",
     "training: needs the training libraries (lightgbm); deselected by default, run by the bench job that installs them",
     "sandbox_real: real detonation-step runs needing Docker and the network; deselected by default, run by the sandbox-real workflow",
+    "selfscan: scans the whole repository with the shipped scanner (about 16 CPU-minutes); its own CI job, deselected by default",
     "conformance(ecosystem, *clauses): proves support-contract clauses (tests/conformance/test_contract.py)",
 ]
 
