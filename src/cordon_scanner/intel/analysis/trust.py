@@ -421,7 +421,8 @@ class Revocations:
         epochs = tuple(Canonical.whole(e, 1) for e in value["epochs"])
         images = tuple(Canonical.hex_bytes(i, 32) for i in value["images"])
         delegates = tuple(Canonical.hex_bytes(d, 32) for d in value["delegates"])
-        for items in (epochs, images, delegates):
+        ordered: tuple[tuple[Any, ...], ...] = (epochs, images, delegates)
+        for items in ordered:
             if list(items) != sorted(set(items)):
                 raise AnalysisRefused("list not in its one order")
         hosts, rescinded = cls._hosts(value["hosts"]), cls._hosts(value["rescinded"])

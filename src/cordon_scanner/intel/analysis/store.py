@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any, ClassVar, Final
+from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 from cordon_scanner.foundation.files.atomic import AtomicFile
 from cordon_scanner.foundation.files.seal import LocalSeal
@@ -31,6 +31,9 @@ from cordon_scanner.intel.analysis.trust import (
 from cordon_scanner.intel.base import FeedError
 from cordon_scanner.intel.malware.feed_roles import FeedRoles
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
 ORIGIN: Final = "cordon-analysis"
 #: The feed's pinned root, shipped with the package (the same file `feed.ROOT_FILE` names).
 ROOT_FILE: Final = PackagePaths.data("intel") / "feed-root.json"
@@ -40,7 +43,7 @@ class FeedFiles:
     """The feed's own sealed files, read here without importing the feed (which imports this module)."""
 
     @staticmethod
-    def directory():
+    def directory() -> Path:
         from cordon_scanner.intel.advisories.advisories import AdvisoryFiles
 
         return AdvisoryFiles.user_sync_dir() / "feed"
