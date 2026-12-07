@@ -28,8 +28,12 @@ scanned in the first place*. Plus the licence layer.
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-A pre-commit hook wants `--staged`; a pull-request gate wants `--git-diff`.
-Both scan less, and both say so in the report rather than quietly.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ A pre-commit hook wants --staged; a pull-request gate wants --git-diff. Both scan less, │
+  │ and both say so in the report rather than quietly.                                      │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Domain 1 -- source and VCS identity
 
@@ -109,9 +113,13 @@ Both scan less, and both say so in the report rather than quietly.
 
 ### What a binary can do: its import table
 
-Strings say what a binary was built with; its imports say what it can do. For every ELF, PE and
-Mach-O file, Cordon reads the import table -- with `struct`, never by loading the file -- and
-reports the combinations that describe an attack rather than a program:
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ Strings say what a binary was built with; its imports say what it can do. For every ELF, │
+  │ PE and Mach-O file, Cordon reads the import table -- with struct, never by loading the   │
+  │ file -- and reports the combinations that describe an attack rather than a program:      │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 | rule | imports |
 |---|---|
@@ -121,9 +129,13 @@ reports the combinations that describe an attack rather than a program:
 | `SUSPECT.BINARY.IMPLANT.001` | download-then-run, or networking and process creation with anti-debugging |
 | `SUSPECT.BINARY.HIDDEN_IMPORTS.001` | almost nothing but `dlopen` / `GetProcAddress` |
 
-Networking plus process creation plus registry writes is every installer, so it is not one of
-them. Measured on 342 Debian binaries and the 30 PE files of the Windows Python build: no
-verdicts.
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ Networking plus process creation plus registry writes is every installer, so it is not │
+  │ one of them. Measured on 342 Debian binaries and the 30 PE files of the Windows Python │
+  │ build: no verdicts.                                                                    │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 `--rule-file RULES` also matches every file against a rule file the operator names, with
 cordon-rule, Cordon's own rule engine: nothing to install, and the `math`, `hash`, `time`,
@@ -133,9 +145,12 @@ repository's own config cannot name the rules. See **[29 · Rule files](29-rule-
 
 ## Licences
 
-Not a threat domain -- an obligation one. The lockfile records what the
-registry said at lock time, so this is answered offline where the format
-carries it.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ Not a threat domain -- an obligation one. The lockfile records what the registry said at │
+  │ lock time, so this is answered offline where the format carries it.                      │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```bash
 cordon-scanner scan . -f json:out.json

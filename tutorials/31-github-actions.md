@@ -8,20 +8,20 @@ for the job, and fails the job on your gate. Each step below adds to the one bef
 whichever level you need into `.github/workflows/cordon.yml`.
 
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│  pull request / push                                                     │
-│      │                                                                   │
-│      ▼                                                                   │
-│  install cordon-scanner ── checked against the action's pinned hash      │
-│      │                                                                   │
-│      ▼                                                                   │
-│  scan ──► job summary ──► SARIF ──► Security tab, findings on the lines  │
-│      │                                                                   │
-│      ├── dependency review (pull requests): what the lockfile change adds│
-│      │                                                                   │
-│      ▼                                                                   │
-│  exit 0 pass · 1 findings at fail-on · 2/3 error · 4 incomplete          │
-└──────────────────────────────────────────────────────────────────────────┘
+  ┌─ A PULL REQUEST OR PUSH ───────────────────────────────────────────────────┐
+  │ ┌─ 1  INSTALL cordon-scanner ────────────────────────────────────────────┐ │
+  │ │ checked against the action's pinned hash                               │ │
+  │ └────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ 2  SCAN ──────────────────────────────────────────────────────────────┐ │
+  │ │ the job summary, then SARIF to the Security tab, findings on the lines │ │
+  │ └────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ 3  DEPENDENCY REVIEW  ·  pull requests ───────────────────────────────┐ │
+  │ │ what the lockfile change adds                                          │ │
+  │ └────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ 4  THE EXIT CODE ─────────────────────────────────────────────────────┐ │
+  │ │ 0 pass · 1 findings at fail-on · 2/3 error · 4 incomplete              │ │
+  │ └────────────────────────────────────────────────────────────────────────┘ │
+  └────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Level 1: scan every push and pull request
@@ -42,10 +42,14 @@ jobs:
       - uses: cordonscan/cordon/action@v0.7.0
 ```
 
-The defaults are the safe ones: `fail-on: high`, `fail-on-incomplete: true` (a scan that
-could not read everything has not passed), `sarif: true`, and secret evidence hashed. The
-action refuses to run under `pull_request_target`, which hands a writable token and the
-repository's secrets to a job that may check out untrusted code.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ The defaults are the safe ones: fail-on: high, fail-on-incomplete: true (a scan that    │
+  │ could not read everything has not passed), sarif: true, and secret evidence hashed. The │
+  │ action refuses to run under pull_request_target, which hands a writable token and the   │
+  │ repository's secrets to a job that may check out untrusted code.                        │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Level 2: review every dependency change on the pull request
 
@@ -68,18 +72,23 @@ jobs:
 ```
 
 ```
-   pull request bumps the lockfile
-        │
-        ├─► scan        the whole tree; the gate
-        └─► review      the graph at the base commit vs this branch
-                         known malicious or high/critical ─► job fails
-                         with --online: new install hooks, capabilities,
-                         binaries and a new publisher, release by release
+  ┌─ A PULL REQUEST THAT BUMPS THE LOCKFILE ──────────────────────────────────┐
+  │ ┌─ SCAN ──────────┐  ┌─ REVIEW ─────────────────────────────────────────┐ │
+  │ │ the whole tree; │  │ the graph at the base commit against this branch │ │
+  │ │ the gate        │  │ known malicious, or high/critical: the job fails │ │
+  │ │                 │  │ with --online: new install hooks, capabilities,  │ │
+  │ │                 │  │ binaries and a new publisher, release by release │ │
+  │ └─────────────────┘  └──────────────────────────────────────────────────┘ │
+  └───────────────────────────────────────────────────────────────────────────┘
 ```
 
-The base commit is fetched by its id and passed through the environment, never written into
-a script, because a branch name is chosen by whoever opens the pull request. Tutorial 21
-explains the review in full.
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ The base commit is fetched by its id and passed through the environment, never written │
+  │ into a script, because a branch name is chosen by whoever opens the pull request.      │
+  │ Tutorial 21 explains the review in full.                                               │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Level 3: thresholds per trigger, and a nightly sweep
 
@@ -163,9 +172,13 @@ steps:
       cloud-url: https://core-api.cordonscan.com   # a fixed value, never from github.event
 ```
 
-The job exchanges its OIDC token for a fifteen-minute Cordon token. An organisation admin
-adds a trust rule for the repository first. A scan of the default branch can close findings
-that are fixed.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ The job exchanges its OIDC token for a fifteen-minute Cordon token. An organisation      │
+  │ admin adds a trust rule for the repository first. A scan of the default branch can close │
+  │ findings that are fixed.                                                                 │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Every input
 
@@ -186,13 +199,21 @@ that are fixed.
 | `verify-install` | `false` | check the scanner against its signed release |
 | `upload` / `cloud-url` | `false` | send results to Cordon Cloud |
 
-Outputs: `findings` (how many met the gate), `sarif-file`, and `complete`.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────┐
+  │ Outputs: findings (how many met the gate), sarif-file, and complete. │
+  └──────────────────────────────────────────────────────────────────────┘
+```
 
 ## Pin it
 
-A tag can be moved; a commit cannot. Pin the action by its full commit id with the version
-as a comment; the `ci/github/cordon-pin-bump.yml` workflow (tutorial 14) keeps it current
-with a pull request per new release:
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ A tag can be moved; a commit cannot. Pin the action by its full commit id with the      │
+  │ version as a comment; the ci/github/cordon-pin-bump.yml workflow (tutorial 14) keeps it │
+  │ current with a pull request per new release:                                            │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```yaml
       - uses: cordonscan/cordon/action@<40-character commit id>   # v0.7.0

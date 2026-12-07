@@ -8,20 +8,18 @@ one scan, and writes every report GitLab reads: the job log, code quality on the
 request, JUnit in the test tab, SARIF and the JSON result as artifacts.
 
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│  merge request / default branch                                          │
-│      │                                                                   │
-│      ▼                                                                   │
-│  pip install --require-hashes  ── the pin committed at the tag you chose │
-│      │                                                                   │
-│      ▼                                                                   │
-│  cordon-scanner scan . ── one scan, five outputs                         │
-│      ├─ text ............ the job log                                    │
-│      ├─ codeclimate ..... gl-code-quality-report.json: findings in the MR │
-│      ├─ junit ........... cordon-junit.xml: the pipeline's Tests tab      │
-│      ├─ sarif ........... cordon.sarif (artifact)                        │
-│      └─ json ............ cordon-result.json (artifact, for your tools)  │
-└──────────────────────────────────────────────────────────────────────────┘
+  ┌─ A MERGE REQUEST OR THE DEFAULT BRANCH ──────────────────────────────┐
+  │ ┌─ 1  pip install --require-hashes ────────────────────────────────┐ │
+  │ │ the pin committed at the tag you chose                           │ │
+  │ └──────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ 2  cordon-scanner scan .  ·  one scan, five outputs ────────────┐ │
+  │ │ text ........... the job log                                     │ │
+  │ │ codeclimate .... gl-code-quality-report.json: findings in the MR │ │
+  │ │ junit .......... cordon-junit.xml: the pipeline's Tests tab      │ │
+  │ │ sarif .......... cordon.sarif (artifact)                         │ │
+  │ │ json ........... cordon-result.json (artifact, for your tools)   │ │
+  │ └──────────────────────────────────────────────────────────────────┘ │
+  └──────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Level 1: include it
@@ -34,13 +32,21 @@ include:
 stages: [test]
 ```
 
-That adds `cordon:scan`, which runs on merge requests and on the default branch, fails at
-`high`, and keeps its reports for 30 days. Include it at a tag, never a branch: the template
-and the scanner it pins then move together.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ That adds cordon:scan, which runs on merge requests and on the default branch, fails at │
+  │ high, and keeps its reports for 30 days. Include it at a tag, never a branch: the       │
+  │ template and the scanner it pins then move together.                                    │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Level 2: your thresholds
 
-Every setting is a variable, so override the job rather than copying it:
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────┐
+  │ Every setting is a variable, so override the job rather than copying it: │
+  └──────────────────────────────────────────────────────────────────────────┘
+```
 
 ```yaml
 cordon:scan:
@@ -51,9 +57,14 @@ cordon:scan:
 
 ## Level 3: review what a merge request adds to the dependencies
 
-A job of your own, beside the template's, compares the dependency graph at the merge
-request's base with its head. The base commit comes from GitLab's own variable, is checked
-to be a commit id, and is used through the environment, never pasted into the script:
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────────────────┐
+  │ A job of your own, beside the template's, compares the dependency graph at the merge  │
+  │ request's base with its head. The base commit comes from GitLab's own variable, is    │
+  │ checked to be a commit id, and is used through the environment, never pasted into the │
+  │ script:                                                                               │
+  └───────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```yaml
 cordon:dependency-review:
@@ -78,10 +89,15 @@ cordon:dependency-review:
       changes: ["**/*lock*", "**/package.json", "**/requirements*.txt", "**/pyproject.toml", "**/go.mod", "**/Cargo.toml"]
 ```
 
-`review` fails the job for a known-malicious release, or a high or critical vulnerability,
-that the merge request adds. Add `--online` to also fetch each changed release from its
-registry, verify it, and compare what it contains with the release it replaces (new install
-hooks, new capabilities, new binaries, a new publisher). Tutorial 21 explains the output.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ review fails the job for a known-malicious release, or a high or critical vulnerability, │
+  │ that the merge request adds. Add --online to also fetch each changed release from its    │
+  │ registry, verify it, and compare what it contains with the release it replaces (new      │
+  │ install hooks, new capabilities, new binaries, a new publisher). Tutorial 21 explains    │
+  │ the output.                                                                              │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Level 4: a nightly sweep that blocks nobody
 
@@ -95,8 +111,12 @@ cordon:nightly:
     - if: $CI_PIPELINE_SOURCE == "schedule"
 ```
 
-Create the schedule under **Build → Pipeline schedules**. A new advisory against code nobody
-touched shows up the next morning, without failing anyone's merge request.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ Create the schedule under Build > Pipeline schedules. A new advisory against code nobody │
+  │ touched shows up the next morning, without failing anyone's merge request.               │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Level 5: send results to Cordon Cloud
 
@@ -106,15 +126,23 @@ cordon:scan:
     CORDON_UPLOAD: "true"
 ```
 
-The job's own OIDC token (audience `cordon`, declared in the template) is exchanged for a
-fifteen-minute Cordon token, so no secret is stored in GitLab. An organisation admin adds a
-trust rule for the project first.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ The job's own OIDC token (audience cordon, declared in the template) is exchanged for a │
+  │ fifteen-minute Cordon token, so no secret is stored in GitLab. An organisation admin    │
+  │ adds a trust rule for the project first.                                                │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Runners with no internet access
 
-Extend `.cordon-airgapped` instead. The runner's image must already carry the scanner,
-installed from the release wheel and its hash pin mirrored inside your network, and a signed
-intel bundle (tutorial 11 builds one):
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────────────────┐
+  │ Extend .cordon-airgapped instead. The runner's image must already carry the scanner,  │
+  │ installed from the release wheel and its hash pin mirrored inside your network, and a │
+  │ signed intel bundle (tutorial 11 builds one):                                         │
+  └───────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```yaml
 cordon:scan-offline:
@@ -125,7 +153,11 @@ cordon:scan-offline:
     - cordon-scanner scan . --fail-on high --fail-on-incomplete --format codeclimate:gl-code-quality-report.json --format text
 ```
 
-`CORDON_OFFLINE: "1"` stops every network request, the advisory refresh included; intel
-older than a week then makes the scan incomplete, so refresh the image's bundle weekly.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ CORDON_OFFLINE: "1" stops every network request, the advisory refresh included; intel   │
+  │ older than a week then makes the scan incomplete, so refresh the image's bundle weekly. │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 Next: **[33 · Other CI systems](33-other-ci.md)**.

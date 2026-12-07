@@ -9,61 +9,81 @@ Cordon's block is reported, never overwritten; `integrate remove` puts every fil
 was.
 
 ```
-┌───────────────────────────────────────────────────────────────────────────────┐
-│  cordon-scanner integrate                                                     │
-│      │  reads: ecosystems per directory, CI system, agents, Dockerfiles,      │
-│      │         Makefiles, dev containers, the default branch                  │
-│      ▼                                                                        │
-│  the plan ── nothing written ── --explain: every line and its reason          │
-│      │                                                                        │
-│      ▼  --write          --open-pr          --repos org:acme                  │
-│  files in place     a pull request     a pull request in every repository     │
-│      │                                                                        │
-│      ▼                                                                        │
-│  integrate check: each piece working, or the fix                              │
-└───────────────────────────────────────────────────────────────────────────────┘
+  ┌─ cordon-scanner integrate ───────────────────────────────────────────┐
+  │ ┌─ 1  IT READS ────────────────────────────────────────────────────┐ │
+  │ │ ecosystems per directory, CI system, agents, Dockerfiles,        │ │
+  │ │ Makefiles, dev containers, the default branch                    │ │
+  │ └──────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ 2  THE PLAN ────────────────────────────────────────────────────┐ │
+  │ │ nothing written; --explain gives every line and its reason       │ │
+  │ └──────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ 3  APPLY IT ────────────────────────────────────────────────────┐ │
+  │ │ ┌─ --write ──────┐  ┌─ --open-pr ────┐  ┌─ --repos org:acme ───┐ │ │
+  │ │ │ files in place │  │ a pull request │  │ a pull request in    │ │ │
+  │ │ │                │  │                │  │ every repository     │ │ │
+  │ │ └────────────────┘  └────────────────┘  └──────────────────────┘ │ │
+  │ └──────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ 4  integrate check ─────────────────────────────────────────────┐ │
+  │ │ each piece working, or the fix                                   │ │
+  │ └──────────────────────────────────────────────────────────────────┘ │
+  └──────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Level 1: see what it would do
 
 ```
-cordon-scanner integrate
+  ┌─ LEVEL 1: SEE WHAT IT WOULD DO ───┐
+  │ cordon-scanner integrate          │
+  └───────────────────────────────────┘
 ```
 
 ```
-  found: npm (1 directory), pypi (1 directory), image (1 directory)
-  CI: github
-  scanner pinned: 0.8.0
-
-  create          .cordon/scanner-pin.txt  (the scanner release every job installs, pinned by file hash)
-  create          .github/workflows/cordon.yml  (the github scan job)
-  create          cordon.yaml  (the scan's settings, shared by CI, hooks and developers)
-  create          .pre-commit-config.yaml  (the git hooks)
-  create          .cordon/bin/scan.sh  (the scan, defined once for hooks and developers)
-  create          .cordon/bin/scan-image.sh  (a built container image, scanned layer by layer)
-  create          .cordon/bin/reports.sh  (a release's SBOMs, AI-BOM and records)
-  create          INTEGRATION.md  (what was set up, how to tighten it, how to read results and how to undo it)
-  install step    web: cordon-scanner npm ci
-  install step    api: cordon-scanner uv sync --frozen
-  by hand         api/Dockerfile:2: change `RUN pip install -r requirements.txt` to `RUN cordon-scanner pip install -r requirements.txt` ...
-
-  Nothing written. --explain shows every line's purpose; --write writes the files.
+  ┌─ LEVEL 1: SEE WHAT IT WOULD DO ────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │ found: npm (1 directory), pypi (1 directory), image (1 directory)                                                                          │
+  │ CI: github                                                                                                                                 │
+  │ scanner pinned: 0.8.0                                                                                                                      │
+  │                                                                                                                                            │
+  │ create          .cordon/scanner-pin.txt  (the scanner release every job installs, pinned by file hash)                                     │
+  │ create          .github/workflows/cordon.yml  (the github scan job)                                                                        │
+  │ create          cordon.yaml  (the scan's settings, shared by CI, hooks and developers)                                                     │
+  │ create          .pre-commit-config.yaml  (the git hooks)                                                                                   │
+  │ create          .cordon/bin/scan.sh  (the scan, defined once for hooks and developers)                                                     │
+  │ create          .cordon/bin/scan-image.sh  (a built container image, scanned layer by layer)                                               │
+  │ create          .cordon/bin/reports.sh  (a release's SBOMs, AI-BOM and records)                                                            │
+  │ create          INTEGRATION.md  (what was set up, how to tighten it, how to read results and how to undo it)                               │
+  │ install step    web: cordon-scanner npm ci                                                                                                 │
+  │ install step    api: cordon-scanner uv sync --frozen                                                                                       │
+  │ by hand         api/Dockerfile:2: change `RUN pip install -r requirements.txt` to `RUN cordon-scanner pip install -r requirements.txt` ... │
+  │                                                                                                                                            │
+  │ Nothing written. --explain shows every line's purpose; --write writes the files.                                                           │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Nothing is written and nothing is sent anywhere. `--explain` prints each generated line with the
-sentence that explains it; `--format json` prints the plan for a script.
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────────────────┐
+  │ Nothing is written and nothing is sent anywhere. --explain prints each generated line │
+  │ with the sentence that explains it; --format json prints the plan for a script.       │
+  └───────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Level 2: write it, read it, commit it
 
 ```
-cordon-scanner integrate --write
-cordon-scanner integrate check
-git add -A && git commit -m "Set up Cordon"
+  ┌─ LEVEL 2: WRITE IT, READ IT, COMMIT IT ─────┐
+  │ cordon-scanner integrate --write            │
+  │ cordon-scanner integrate check              │
+  │ git add -A && git commit -m "Set up Cordon" │
+  └─────────────────────────────────────────────┘
 ```
 
-`INTEGRATION.md` is the record for your team: what runs, how strict it is, how to read the results,
-the steps a person has to do (an exact line to change in a Dockerfile, a required check to switch
-on), a CODEOWNERS line so changes to the setup need the security team's review, and how to undo it.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ INTEGRATION.md is the record for your team: what runs, how strict it is, how to read the │
+  │ results, the steps a person has to do (an exact line to change in a Dockerfile, a        │
+  │ required check to switch on), a CODEOWNERS line so changes to the setup need the         │
+  │ security team's review, and how to undo it.                                              │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## What it writes, and why each part is there
 
@@ -78,16 +98,23 @@ on), a CODEOWNERS line so changes to the setup need the security team's review, 
 | `cordon.yaml` | One settings file read by CI, the hooks and developers, so they cannot drift. Written only when the project has none. |
 | `INTEGRATION.md` | The explanation, the steps by hand, and how to undo it. |
 
-The CI job is hardened the way Cordon's own repositories are: every action pinned to a commit, no
-permission by default and only what the job needs, `pull_request` and never `pull_request_target`,
-the checkout keeps no token, a hung scan times out, a newer push cancels an older run, and the
-upload to Cordon Cloud uses the job's own identity token, never a stored secret.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ The CI job is hardened the way Cordon's own repositories are: every action pinned to a  │
+  │ commit, no permission by default and only what the job needs, pull_request and never    │
+  │ pull_request_target, the checkout keeps no token, a hung scan times out, a newer push   │
+  │ cancels an older run, and the upload to Cordon Cloud uses the job's own identity token, │
+  │ never a stored secret.                                                                  │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Level 3: how strict
 
 ```
-cordon-scanner integrate --mode warn --write
-cordon-scanner integrate --mode block --fail-on medium --write
+  ┌─ LEVEL 3: HOW STRICT ──────────────────────────────────────────┐
+  │ cordon-scanner integrate --mode warn --write                   │
+  │ cordon-scanner integrate --mode block --fail-on medium --write │
+  └────────────────────────────────────────────────────────────────┘
 ```
 
 | Mode | What fails the job |
@@ -96,23 +123,33 @@ cordon-scanner integrate --mode block --fail-on medium --write
 | `warn` | Anything at the threshold (`--fail-on`, high by default); not a required check yet. |
 | `block` | The same, and `INTEGRATION.md` names the setting that makes it a required check on your code host. |
 
-No mode lets known malware through. Installs still run when the scan fails, so every install is
-checked and in the log; the job fails at the end.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────┐
+  │ No mode lets known malware through. Installs still run when the scan fails, so every │
+  │ install is checked and in the log; the job fails at the end.                         │
+  └──────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Level 4: every place Cordon can sit
 
-Name what to set up, or nothing for everything the project shows it uses.
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────┐
+  │ Name what to set up, or nothing for everything the project shows it uses. │
+  └───────────────────────────────────────────────────────────────────────────┘
+```
 
 ```
-cordon-scanner integrate ci github             # or gitlab, azure, bitbucket, circleci, buildkite, jenkins
-cordon-scanner integrate javascript python     # a language, or an ecosystem id (npm, pypi, maven, ...)
-cordon-scanner integrate hooks                 # the git hooks
-cordon-scanner integrate agent claude-code     # or cursor, gemini-cli
-cordon-scanner integrate firewall --firewall-url https://firewall.example.internal
-cordon-scanner integrate deploy ci             # or kubernetes, argo, flux
-cordon-scanner integrate organisation          # the scan required on every repository
-cordon-scanner integrate docker                # install lines in Dockerfiles, dev containers, Makefiles
-cordon-scanner integrate cloud                 # results to Cordon Cloud
+  ┌─ LEVEL 4: EVERY PLACE CORDON CAN SIT ──────────────────────────────────────────────────────────────────────┐
+  │ cordon-scanner integrate ci github             # or gitlab, azure, bitbucket, circleci, buildkite, jenkins │
+  │ cordon-scanner integrate javascript python     # a language, or an ecosystem id (npm, pypi, maven, ...)    │
+  │ cordon-scanner integrate hooks                 # the git hooks                                             │
+  │ cordon-scanner integrate agent claude-code     # or cursor, gemini-cli                                     │
+  │ cordon-scanner integrate firewall --firewall-url https://firewall.example.internal                         │
+  │ cordon-scanner integrate deploy ci             # or kubernetes, argo, flux                                 │
+  │ cordon-scanner integrate organisation          # the scan required on every repository                     │
+  │ cordon-scanner integrate docker                # install lines in Dockerfiles, dev containers, Makefiles   │
+  │ cordon-scanner integrate cloud                 # results to Cordon Cloud                                   │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 - **Installs.** Each directory's lockfile decides the command: `npm ci`, `pnpm install --frozen-lockfile`,
@@ -137,47 +174,72 @@ cordon-scanner integrate cloud                 # results to Cordon Cloud
 ## Level 5: as a pull request, in one repository or hundreds
 
 ```
-GITHUB_TOKEN=... cordon-scanner integrate --open-pr
-GITHUB_TOKEN=... cordon-scanner integrate --repos org:acme
-GITLAB_TOKEN=... cordon-scanner integrate --repos group:platform
-cordon-scanner integrate --repos @repositories.txt      # one owner/name per line
+  ┌─ LEVEL 5: AS A PULL REQUEST, IN ONE REPOSITORY OR HUNDREDS ───────────────────────┐
+  │ GITHUB_TOKEN=... cordon-scanner integrate --open-pr                               │
+  │ GITHUB_TOKEN=... cordon-scanner integrate --repos org:acme                        │
+  │ GITLAB_TOKEN=... cordon-scanner integrate --repos group:platform                  │
+  │ cordon-scanner integrate --repos @repositories.txt      # one owner/name per line │
+  └───────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Each repository is cloned shallowly, read (never run: git runs hardened, with no hooks or filters),
-planned, committed on `cordon/integrate` and opened as a pull request with `INTEGRATION.md` as its
-description. A repository already integrated is skipped; forks, archived and empty repositories are
-left out; a second run updates the open pull request. Progress is kept in `.cordon-rollout.json`, so an
-interrupted rollout resumes. The code host's rate limits are waited out. The token reaches git as a
-header in the environment, never on a command line, and only the code host the remote names sees it.
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ Each repository is cloned shallowly, read (never run: git runs hardened, with no hooks │
+  │ or filters), planned, committed on cordon/integrate and opened as a pull request with  │
+  │ INTEGRATION.md as its description. A repository already integrated is skipped; forks,  │
+  │ archived and empty repositories are left out; a second run updates the open pull       │
+  │ request. Progress is kept in .cordon-rollout.json, so an interrupted rollout resumes.  │
+  │ The code host's rate limits are waited out. The token reaches git as a header in the   │
+  │ environment, never on a command line, and only the code host the remote names sees it. │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Level 6: the organisation's own profile
 
-A security team publishes one approved setup (mode, threshold, CI, places, firewall, PyPI mirror,
-runner) in Cordon Cloud, signed with the organisation's policy key.
-
 ```
-export CORDON_POLICY_KEYS="org-key:5c1f...e9"
-cordon-scanner integrate --profile org --write          # fetched from Cordon Cloud
-cordon-scanner integrate --profile profile.json --write # or a file
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────┐
+  │ A security team publishes one approved setup (mode, threshold, CI, places, firewall, │
+  │ PyPI mirror, runner) in Cordon Cloud, signed with the organisation's policy key.     │
+  └──────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-A profile that is not signed by a pinned key is refused, never used. A run may be stricter than the
-profile, never weaker: `--mode watch` against a profile that says `warn` is refused. With a profile
-and an upload, the scan also applies the organisation's signed policy (`--cloud-policy`).
+```
+  ┌─ LEVEL 6: THE ORGANISATION'S OWN PROFILE ───────────────────────────────────────────┐
+  │ export CORDON_POLICY_KEYS="org-key:5c1f...e9"                                       │
+  │ cordon-scanner integrate --profile org --write          # fetched from Cordon Cloud │
+  │ cordon-scanner integrate --profile profile.json --write # or a file                 │
+  └─────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ A profile that is not signed by a pinned key is refused, never used. A run may be      │
+  │ stricter than the profile, never weaker: --mode watch against a profile that says warn │
+  │ is refused. With a profile and an upload, the scan also applies the organisation's     │
+  │ signed policy (--cloud-policy).                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Level 7: air-gapped, proxied, other runners
 
 ```
-cordon-scanner integrate --pip-index https://pypi.mirror.internal/simple/ \
-                         --intel-bundle /media/cordon/0.8.0 --write
-cordon-scanner integrate --runner windows --write
-cordon-scanner integrate --no-network --pin-file requirements.txt --write
+  ┌─ LEVEL 7: AIR-GAPPED, PROXIED, OTHER RUNNERS ───────────────────────────────┐
+  │ cordon-scanner integrate --pip-index https://pypi.mirror.internal/simple/ \ │
+  │                          --intel-bundle /media/cordon/0.8.0 --write         │
+  │ cordon-scanner integrate --runner windows --write                           │
+  │ cordon-scanner integrate --no-network --pin-file requirements.txt --write   │
+  └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-The scanner installs from your mirror, the advisories come from the carried, signed bundle, and the
-scan runs offline. Windows and macOS runners run every step in bash. `--no-network` keeps `integrate`
-itself from reading anything (by default it reads the hashes of its own release from pypi.org when
-the copy it carries is older; nothing about the project is sent).
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ The scanner installs from your mirror, the advisories come from the carried, signed      │
+  │ bundle, and the scan runs offline. Windows and macOS runners run every step in bash.     │
+  │ --no-network keeps integrate itself from reading anything (by default it reads the       │
+  │ hashes of its own release from pypi.org when the copy it carries is older; nothing about │
+  │ the project is sent).                                                                    │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## The edge cases it handles
 
@@ -197,8 +259,10 @@ the copy it carries is older; nothing about the project is sent).
 ## Undo
 
 ```
-cordon-scanner integrate remove           # what it would take out
-cordon-scanner integrate remove --write   # every block out, every file as it was; Cordon's files deleted
+  ┌─ UNDO ────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │ cordon-scanner integrate remove           # what it would take out                                        │
+  │ cordon-scanner integrate remove --write   # every block out, every file as it was; Cordon's files deleted │
+  └───────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Troubleshooting

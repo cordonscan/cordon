@@ -7,15 +7,14 @@ checks what it admits, a dashboard. Two ways in, and both are stable: the Python
 JSON result every scan can write.
 
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│  YOUR SERVICE                                                            │
-│      │                                                                   │
-│      ├── in-process ──► Scanner.for_target(path).scan(path) ──► ScanResult│
-│      │                  PolicyGate.evaluate(result, policy) ──► Verdict  │
-│      │                                                                   │
-│      └── as a process ─► cordon-scanner scan … -f json:result.json       │
-│                          the exit code is the verdict; the JSON is why   │
-└──────────────────────────────────────────────────────────────────────────┘
+  ┌─ YOUR SERVICE ───────────────────────────────────────────────────────────────────────────┐
+  │ ┌─ IN-PROCESS ────────────────────────┐  ┌─ AS A PROCESS ──────────────────────────────┐ │
+  │ │ Scanner.for_target(path).scan(path) │  │ cordon-scanner scan ... -f json:result.json │ │
+  │ │   gives a ScanResult                │  │                                             │ │
+  │ │ PolicyGate.evaluate(result, policy) │  │ the exit code is the verdict;               │ │
+  │ │   gives a Verdict                   │  │ the JSON is why                             │ │
+  │ └─────────────────────────────────────┘  └─────────────────────────────────────────────┘ │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## A gate in twenty lines
@@ -47,41 +46,59 @@ print(json.dumps({
 sys.exit(int(verdict.exit_code))
 ```
 
-Pointed at a project whose `requirements.txt` pins `urllib3==1.26.4`, it prints
-`"passed": false`, `"exit_code": 1` and `"reason": "8 finding(s) met the failure policy
-(highest: high)"`, with each blocking rule listed, and exits 1, the same verdict the command
-line gives.
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ Pointed at a project whose requirements.txt pins urllib3==1.26.4, it prints "passed":  │
+  │ false, "exit_code": 1 and "reason": "8 finding(s) met the failure policy (highest:     │
+  │ high)", with each blocking rule listed, and exits 1, the same verdict the command line │
+  │ gives.                                                                                 │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
-**Use `Scanner.for_target`.** It loads the repository's configuration the way the command line
-does: the organisation policy as a ceiling, and the settings a scan target may not grant itself
-withheld. `Scanner(Config.from_file(...))` skips both, so keep it for a `Config` you build
-deliberately in code.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ Use Scanner.for_target. It loads the repository's configuration the way the command line │
+  │ does: the organisation policy as a ceiling, and the settings a scan target may not grant │
+  │ itself withheld. Scanner(Config.from_file(...)) skips both, so keep it for a Config you  │
+  │ build deliberately in code.                                                              │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## What you get back
 
 ```
-   ScanResult
-     .findings          tuple of Finding, sorted by (path, rule_id, fingerprint)
-     .dependencies      the resolved dependency graph
-     .stats             files read, bytes, time
-     .complete          False when anything was not read, or the intel is stale
-     .content_complete  whether every file's content was read
-
-   Finding  (frozen: a result cannot be edited and passed off as a scan's)
-     .rule_id  .severity  .confidence  .category  .location  .message  .remediation
-
-   Verdict = PolicyGate.evaluate(result, policy)
-     .passed  .exit_code  .reason  .triggering   (the findings that met the policy)
+  ┌─ WHAT YOU GET BACK ──────────────────────────────────────────────────────────────┐
+  │ ScanResult                                                                       │
+  │   .findings          tuple of Finding, sorted by (path, rule_id, fingerprint)    │
+  │   .dependencies      the resolved dependency graph                               │
+  │   .stats             files read, bytes, time                                     │
+  │   .complete          False when anything was not read, or the intel is stale     │
+  │   .content_complete  whether every file's content was read                       │
+  │                                                                                  │
+  │ Finding  (frozen: a result cannot be edited and passed off as a scan's)          │
+  │   .rule_id  .severity  .confidence  .category  .location  .message  .remediation │
+  │                                                                                  │
+  │ Verdict = PolicyGate.evaluate(result, policy)                                    │
+  │   .passed  .exit_code  .reason  .triggering   (the findings that met the policy) │
+  └──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-`cordon_scanner.__all__` is the contract: anything not in it is internal and may change in a
-minor release.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ cordon_scanner.__all__ is the contract: anything not in it is internal and may change in │
+  │ a minor release.                                                                         │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Many scans in one process
 
-A `Scanner` compiles its rules once and is reusable, so a long-running service builds one per
-configuration and calls `scan()` for each target. Two scanners with different configurations
-can live in one process; nothing is global.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ A Scanner compiles its rules once and is reusable, so a long-running service builds one │
+  │ per configuration and calls scan() for each target. Two scanners with different         │
+  │ configurations can live in one process; nothing is global.                              │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```python
 from cordon_scanner import Config, Scanner
@@ -94,29 +111,39 @@ for path in incoming_packages():          # your code: a mirror's upload queue, 
 
 ## From any language: the JSON result
 
-When the caller is not Python, run the command line and read the JSON it writes. The exit
-code alone is enough to gate on (0 clean, 1 findings, 2 scanner error, 3 configuration
-error, 4 incomplete), and the file says why:
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────┐
+  │ When the caller is not Python, run the command line and read the JSON it writes. The │
+  │ exit code alone is enough to gate on (0 clean, 1 findings, 2 scanner error, 3        │
+  │ configuration error, 4 incomplete), and the file says why:                           │
+  └──────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```bash
 cordon-scanner scan ./candidate --fail-on high --fail-on-incomplete -f json:result.json -f text
 ```
 
 ```
-   result.json
-     complete, content_complete,     whether everything was read, and what was not
-       advisory_complete, content_gaps
-     verdict                         the decision and the score behind it
-     findings[]                      rule_id, severity, confidence, category, location,
-                                     message, remediation, evidence, risk, fingerprint
-     dependencies                    the resolved graph
-     intel                           its source, age and whether it is stale
-     schema_version, engine_version, rulepack_version, config_hash
+  ┌─ FROM ANY LANGUAGE: THE JSON RESULT ─────────────────────────────────────────────────┐
+  │ result.json                                                                          │
+  │   complete, content_complete,     whether everything was read, and what was not      │
+  │     advisory_complete, content_gaps                                                  │
+  │   verdict                         the decision and the score behind it               │
+  │   findings[]                      rule_id, severity, confidence, category, location, │
+  │                                   message, remediation, evidence, risk, fingerprint  │
+  │   dependencies                    the resolved graph                                 │
+  │   intel                           its source, age and whether it is stale            │
+  │   schema_version, engine_version, rulepack_version, config_hash                      │
+  └──────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-The JSON follows the schema in `schemas/`, versioned with the release, so a consumer can
-validate what it reads. For a dashboard, `-f sarif:` feeds any SARIF viewer and
-`--upload` sends results to Cordon Cloud (tutorials 31 and 35).
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ The JSON follows the schema in schemas/, versioned with the release, so a consumer can │
+  │ validate what it reads. For a dashboard, -f sarif: feeds any SARIF viewer and --upload │
+  │ sends results to Cordon Cloud (tutorials 31 and 35).                                   │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 That is the last implementation tutorial. Tutorials 24 to 27 are the reference: every
 ecosystem, command, agent location and rule.

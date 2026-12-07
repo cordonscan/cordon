@@ -22,9 +22,11 @@ reviewer actually has to judge.
 ## Run it
 
 ```
-   cordon-scanner review --base origin/main
-   cordon-scanner review --base origin/main --online       # also compare releases
-   cordon-scanner review --base origin/main --format markdown > review.md
+  ┌─ RUN IT ────────────────────────────────────────────────────────────────────────┐
+  │ cordon-scanner review --base origin/main                                        │
+  │ cordon-scanner review --base origin/main --online       # also compare releases │
+  │ cordon-scanner review --base origin/main --format markdown > review.md          │
+  └─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## What it reports
@@ -46,21 +48,31 @@ reviewer actually has to judge.
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-Nothing is fetched that cannot be verified: Packagist publishes no archive digest, so a
-Composer package is listed and said not to be compared.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ Nothing is fetched that cannot be verified: Packagist publishes no archive digest, so a │
+  │ Composer package is listed and said not to be compared.                                 │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Exit codes
 
 ```
-   0   nothing in the update needs stopping
-   1   the update brings in a known-malicious release, a known vulnerability at
-       high or critical, or a release that gained an install hook or a decisive
-       capability
+  ┌─ EXIT CODES ─────────────────────────────────────────────────────────────────┐
+  │ 0   nothing in the update needs stopping                                     │
+  │ 1   the update brings in a known-malicious release, a known vulnerability at │
+  │     high or critical, or a release that gained an install hook or a decisive │
+  │     capability                                                               │
+  └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## On every pull request
 
-The GitHub Action runs it after the scan, with the base branch's commit as `--base`:
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────┐
+  │ The GitHub Action runs it after the scan, with the base branch's commit as --base: │
+  └────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```yaml
 - uses: cordonscan/cordon/action@<sha>   # v0.7.0
@@ -70,7 +82,11 @@ The GitHub Action runs it after the scan, with the base branch's commit as `--ba
     dependency-review-comment: true  # and as a PR comment (pull-requests: write)
 ```
 
-The base commit reaches the step through the environment, never interpolated into the
-script: a branch name is chosen by whoever opened the pull request.
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────────────────┐
+  │ The base commit reaches the step through the environment, never interpolated into the │
+  │ script: a branch name is chosen by whoever opened the pull request.                   │
+  └───────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 Next: **[22 · Code arriving from someone else](22-incoming-code.md)**.

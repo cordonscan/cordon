@@ -816,7 +816,11 @@ class DocumentedCommandKit:
         found: list[list[str]] = []
         for block in re.findall(r"```[a-z]*\n(.*?)```", text, re.S):
             for line in block.replace("\\\n", " ").split("\n"):
-                s = line.strip().removeprefix("$ ")
+                # a command drawn inside a box keeps its borders: strip every "│" frame around it
+                s = line.strip()
+                while s.startswith("│") and s.endswith("│") and len(s) > 1:
+                    s = s[1:-1].strip()
+                s = s.removeprefix("$ ")
                 if not s.startswith("cordon-scanner ") or DocumentedCommandKit.DIAGRAM & set(s):
                     continue
                 s = re.split(r"\s(?:\||&&|;|>|2>|\|\|)\s", s)[0].split(" #")[0]

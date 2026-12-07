@@ -21,7 +21,11 @@ Cordon is a pipeline of pure stages. Nothing here runs your code.
 
 ## The core idea: capabilities compose into rules
 
-A single dangerous line is usually not a finding. A *combination* is.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────┐
+  │ A single dangerous line is usually not a finding. A combination is. │
+  └─────────────────────────────────────────────────────────────────────┘
+```
 
 ```
   ┌─ ONE FILE ───────────────────────────────────────────────────────────┐
@@ -38,19 +42,25 @@ A single dangerous line is usually not a finding. A *combination* is.
   └──────────────────────────────────────────────────────────────────────┘
 ```
 
-Capabilities are cross-language: the same composite fires whether the decode+exec
-is in Python, JavaScript, or a shell script.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ Capabilities are cross-language: the same composite fires whether the decode+exec is in │
+  │ Python, JavaScript, or a shell script.                                                  │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## How a rule "sees" — the match kinds
 
 ```
-   literal      exact byte substring                     fastest, known indicators
-   regex        validated safe subset                    no backrefs, no runaway nesting
-   entropy      Shannon entropy + shape guard            embedded keys / blobs
-   structural   query a parsed manifest/config           lockfiles, CI YAML
-   ast          resolve real calls through the syntax    sees through aliases & folding
-   graph        predicate over the dependency graph      advisories, provenance
-   composite    boolean over other rules, with a scope   the combinations above
+  ┌─ HOW A RULE "SEES" — THE MATCH KINDS ─────────────────────────────────────────────────┐
+  │ literal      exact byte substring                     fastest, known indicators       │
+  │ regex        validated safe subset                    no backrefs, no runaway nesting │
+  │ entropy      Shannon entropy + shape guard            embedded keys / blobs           │
+  │ structural   query a parsed manifest/config           lockfiles, CI YAML              │
+  │ ast          resolve real calls through the syntax    sees through aliases & folding  │
+  │ graph        predicate over the dependency graph      advisories, provenance          │
+  │ composite    boolean over other rules, with a scope   the combinations above          │
+  └───────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Why `ast` matters — obfuscation doesn't help
@@ -68,15 +78,20 @@ is in Python, JavaScript, or a shell script.
   └──────────────────────────────────────────────────────────────────────┘
 ```
 
-Python resolves via the standard library, JavaScript/TypeScript via Cordon's own
-parser — both always on, nothing to install.
-See **09**.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ Python resolves via the standard library, JavaScript/TypeScript via Cordon's own parser │
+  │ — both always on, nothing to install. See 09.                                           │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Every detector must prove it works
 
 ```
-   A detector that never fires looks exactly like one that ran and found nothing.
-   So each ships with a corpus sample that makes it fire — or it does not ship.
+  ┌─ EVERY DETECTOR MUST PROVE IT WORKS ───────────────────────────────────────────┐
+  │ A detector that never fires looks exactly like one that ran and found nothing. │
+  │ So each ships with a corpus sample that makes it fire — or it does not ship.   │
+  └────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 Next: **[03 · Malware & known vulnerabilities](03-malware-and-vulnerabilities.md)**, the detectors that use outside intel.

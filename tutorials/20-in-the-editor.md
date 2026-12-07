@@ -36,20 +36,34 @@ installed; neither sends anything anywhere.
 | `cordon.mcp.enabled` | `true` | offer Cordon's MCP server to the editor's agents |
 | `cordon.mcp.allowOnline` | `false` | machine setting only: let those tools use the network |
 
-On VS Code 1.101 and later the extension also registers **Cordon's MCP server** with the editor,
-so Copilot's agent mode and any other agent that reads VS Code's MCP servers can check packages,
-install commands, skills and MCP servers before acting (tutorial 18) -- with no configuration
-file. On an editor without that API, **Cordon: Show MCP configuration** prints what to add.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ On VS Code 1.101 and later the extension also registers Cordon's MCP server with the     │
+  │ editor, so Copilot's agent mode and any other agent that reads VS Code's MCP servers can │
+  │ check packages, install commands, skills and MCP servers before acting (tutorial 18) --  │
+  │ with no configuration file. On an editor without that API, Cordon: Show MCP              │
+  │ configuration prints what to add.                                                        │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
-Findings without a line -- repository-wide ones, or members of an archive -- go to the
-**Cordon** output channel, and the status bar shows the count.
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ Findings without a line -- repository-wide ones, or members of an archive -- go to the │
+  │ Cordon output channel, and the status bar shows the count.                             │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## JetBrains IDEs
 
-Findings are marked on their lines and listed in the **Cordon** tool window (double-click opens
-the line). **Tools > Scan Project with Cordon** rescans; **Settings > Tools > Cordon** holds the
-scanner's path, the minimum severity and rescan-on-save, kept with the IDE, never with a project.
-**Tools > Copy Cordon MCP Configuration** puts the configuration for AI Assistant on the
-clipboard, to paste under Settings > Tools > AI Assistant > Model Context Protocol (MCP).
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ Findings are marked on their lines and listed in the Cordon tool window (double-click  │
+  │ opens the line). Tools > Scan Project with Cordon rescans; Settings > Tools > Cordon   │
+  │ holds the scanner's path, the minimum severity and rescan-on-save, kept with the IDE,  │
+  │ never with a project. Tools > Copy Cordon MCP Configuration puts the configuration for │
+  │ AI Assistant on the clipboard, to paste under Settings > Tools > AI Assistant > Model  │
+  │ Context Protocol (MCP).                                                                │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 Next: **[21 · Reviewing a dependency update](21-dependency-review.md)**.

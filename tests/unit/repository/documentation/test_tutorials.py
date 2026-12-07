@@ -26,7 +26,7 @@ TUTORIALS = REPO / "tutorials"
 INDEX = TUTORIALS / "README.md"
 
 NUMBERED = re.compile(r"^(\d{2})-[a-z0-9-]+\.md$")
-MAP_ENTRY = re.compile(r"^\s*[├└]─ (\d{2})\s{2}(.+?)\s\.{2,}\s", re.M)
+MAP_ENTRY = re.compile(r"^[\s│]*(?:[├└]─ )?(\d{2})\s{2}(.+?)\s\.{2,}\s", re.M)
 NEXT_LINK = re.compile(r"^Next: \*\*\[(\d{2}) · [^\]]+\]\((\d{2}-[a-z0-9-]+\.md)\)\*\*", re.M)
 
 

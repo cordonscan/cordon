@@ -52,8 +52,12 @@ cordon-sandbox rubygems rake          --sandbox
 
 npm, PyPI and RubyGems, each in its own pinned base image.
 
-`--sandbox` carries no information the command does not already imply. It is
-there so that running untrusted code is never something you did by accident.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ --sandbox carries no information the command does not already imply. It is there so that │
+  │ running untrusted code is never something you did by accident.                           │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## The three phases
 
@@ -86,9 +90,13 @@ there so that running untrusted code is never something you did by accident.
 
 ## A second install, with the clock moved
 
-Some payloads wait: they check the date and do nothing until a day well after anyone
-looked. So after the first install the sandbox installs again with the clock moved
-ahead, and reports only what that second run did differently.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────┐
+  │ Some payloads wait: they check the date and do nothing until a day well after anyone │
+  │ looked. So after the first install the sandbox installs again with the clock moved   │
+  │ ahead, and reports only what that second run did differently.                        │
+  └──────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```
    run 1   today            what the install does now
@@ -99,9 +107,14 @@ ahead, and reports only what that second run did differently.
    --clock-shift DAYS   change the distance;  --clock-shift 0  skips the pass
 ```
 
-The clock is moved with libfaketime inside the same isolated container, so the second
-run has no more access than the first. A trigger that waits on anything other than the
-date -- a hostname, a count of installs, a message from a server -- is still out of reach.
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ The clock is moved with libfaketime inside the same isolated container, so the second  │
+  │ run has no more access than the first. A trigger that waits on anything other than the │
+  │ date -- a hostname, a count of installs, a message from a server -- is still out of    │
+  │ reach.                                                                                 │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## What the container is, and is not
 
@@ -133,8 +146,12 @@ date -- a hostname, a count of installs, a message from a server -- is still out
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-Every one of those is printed with the result, so the report says what the
-isolation actually was rather than what it usually is.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────┐
+  │ Every one of those is printed with the result, so the report says what the isolation │
+  │ actually was rather than what it usually is.                                         │
+  └──────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## It refuses rather than degrades
 
@@ -156,34 +173,42 @@ isolation actually was rather than what it usually is.
 ## Exit codes
 
 ```
-  0   nothing observed
-  1   something was observed
-  2   the component could not run (no runtime, image build failed)
-  3   bad invocation (e.g. --sandbox missing)
+  ┌─ EXIT CODES ─────────────────────────────────────────────────────┐
+  │ 0   nothing observed                                             │
+  │ 1   something was observed                                       │
+  │ 2   the component could not run (no runtime, image build failed) │
+  │ 3   bad invocation (e.g. --sandbox missing)                      │
+  └──────────────────────────────────────────────────────────────────┘
 ```
 
-They match the scanner's, so one pipeline can gate on either.
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────┐
+  │ They match the scanner's, so one pipeline can gate on either. │
+  └───────────────────────────────────────────────────────────────┘
+```
 
 ## When to reach for it
 
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│   scan says CLEAN and you still do not trust it                          │
-│      └─▶ a dependency with an install hook you cannot read,              │
-│          a minified bundle, a fetched-then-executed target               │
-│                                                                          │
-│   scan says SUSPECT.OBFUSCATION or DYNAMIC_DISPATCH                      │
-│      └─▶ the static tier said 'I cannot resolve this', which is          │
-│          a signal, not an answer. The sandbox gives the answer.          │
-│                                                                          │
-│   you are about to add a dependency to a product                         │
-│      └─▶ read it (15), then run it (16). In that order: reading          │
-│          is free and cannot hurt you.                                    │
-│                                                                          │
-│   DO NOT use it as a gate on every build. It is slow, it needs a         │
-│   container runtime, and a clean observation only says the               │
-│   package did nothing THIS time, on THIS machine.                        │
-└──────────────────────────────────────────────────────────────────────────┘
+  ┌─ WHEN TO USE THE SANDBOX ──────────────────────────────────────────────┐
+  │ ┌─ THE SCAN SAYS CLEAN AND YOU STILL DO NOT TRUST IT ────────────────┐ │
+  │ │ a dependency with an install hook you cannot read,                 │ │
+  │ │ a minified bundle, a fetched-then-executed target                  │ │
+  │ └────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ THE SCAN SAYS SUSPECT.OBFUSCATION OR DYNAMIC_DISPATCH ────────────┐ │
+  │ │ the static tier said 'I cannot resolve this': a signal,            │ │
+  │ │ not an answer. The sandbox gives the answer.                       │ │
+  │ └────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ YOU ARE ABOUT TO ADD A DEPENDENCY TO A PRODUCT ───────────────────┐ │
+  │ │ read it (15), then run it (16), in that order:                     │ │
+  │ │ reading is free and cannot hurt you                                │ │
+  │ └────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ DO NOT ───────────────────────────────────────────────────────────┐ │
+  │ │ use it as a gate on every build. It is slow, it needs a container  │ │
+  │ │ runtime, and a clean observation only says the package did nothing │ │
+  │ │ THIS time, on THIS machine.                                        │ │
+  │ └────────────────────────────────────────────────────────────────────┘ │
+  └────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---

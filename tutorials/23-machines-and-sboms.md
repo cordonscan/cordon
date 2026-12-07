@@ -9,8 +9,10 @@ materials rather than source. Both are checked against the same intel as your co
 ## A machine
 
 ```
-   cordon-scanner scan --host /                       # the system
-   cordon-scanner scan --host / --home "$HOME"        # and this user's own installs
+  ┌─ A MACHINE ───────────────────────────────────────────────────────────────────────┐
+  │ cordon-scanner scan --host /                       # the system                   │
+  │ cordon-scanner scan --host / --home "$HOME"        # and this user's own installs │
+  └───────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ```
@@ -32,17 +34,23 @@ materials rather than source. Both are checked against the same intel as your co
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-Read from the metadata each installer leaves, with the same readers as a container
-image, so a package is identified the same way on a machine and in an image. Nothing
-is run: no `dpkg -l`, no `pip list`. The read is bounded by files, bytes and depth.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ Read from the metadata each installer leaves, with the same readers as a container      │
+  │ image, so a package is identified the same way on a machine and in an image. Nothing is │
+  │ run: no dpkg -l, no pip list. The read is bounded by files, bytes and depth.            │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## A container image
 
 The same readers, layer by layer, from a saved image:
 
 ```
-   docker save app:1.4 -o app.tar
-   cordon-scanner scan app.tar
+  ┌─ A CONTAINER IMAGE ────────────┐
+  │ docker save app:1.4 -o app.tar │
+  │ cordon-scanner scan app.tar    │
+  └────────────────────────────────┘
 ```
 
 OS packages from the final layer's database after whiteouts, runtimes, language
@@ -52,24 +60,38 @@ run. Measured against Syft on real images: [docs/08-ACCURACY.md](../docs/08-ACCU
 ## A vendor's SBOM
 
 ```
-   cordon-scanner scan vendor.cdx.json      # CycloneDX JSON, 1.2 to 1.6
-   cordon-scanner scan vendor.spdx.json     # SPDX JSON, 2.2 and 2.3
+  ┌─ A VENDOR'S SBOM ─────────────────────────────────────────────────────┐
+  │ cordon-scanner scan vendor.cdx.json      # CycloneDX JSON, 1.2 to 1.6 │
+  │ cordon-scanner scan vendor.spdx.json     # SPDX JSON, 2.2 and 2.3     │
+  └───────────────────────────────────────────────────────────────────────┘
 ```
 
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│  every component  ──►  known-malicious releases                          │
-│                   ──►  known vulnerabilities (exploited ones: CRITICAL)  │
-│  the vulnerabilities the vendor listed are kept beside the ones Cordon   │
-│  finds, so the two can be compared                                       │
-└──────────────────────────────────────────────────────────────────────────┘
+  ┌─ EVERY COMPONENT IN THE SBOM ────────────────────────────────────────────┐
+  │ ┌─ CHECKED FOR ────────────┐  ┌─ CHECKED FOR ──────────────────────────┐ │
+  │ │ known-malicious releases │  │ known vulnerabilities                  │ │
+  │ │                          │  │ (exploited ones: CRITICAL)             │ │
+  │ └──────────────────────────┘  └────────────────────────────────────────┘ │
+  │ ┌─ KEPT SIDE BY SIDE ──────────────────────────────────────────────────┐ │
+  │ │ the vulnerabilities the vendor listed, beside the ones Cordon finds, │ │
+  │ │ so the two can be compared                                           │ │
+  │ └──────────────────────────────────────────────────────────────────────┘ │
+  └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-A document is validated before it is believed: an unsupported version, a component
-with no name, a Package URL that does not parse or an edge to a component it does not
-hold is reported and the scan marked incomplete, never guessed.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ A document is validated before it is believed: an unsupported version, a component with  │
+  │ no name, a Package URL that does not parse or an edge to a component it does not hold is │
+  │ reported and the scan marked incomplete, never guessed.                                  │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
-Useful in procurement: a supplier's SBOM checked before their software is installed,
-and again whenever the intel changes.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ Useful in procurement: a supplier's SBOM checked before their software is installed, and │
+  │ again whenever the intel changes.                                                        │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 Next: **[24 · Every ecosystem](24-every-ecosystem.md)**.

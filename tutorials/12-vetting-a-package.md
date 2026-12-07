@@ -7,17 +7,21 @@ this?* Cordon answers it without installing, without unpacking by hand, and
 without running a line of what it reads.
 
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│   npm pack lodash              ──▶  lodash-4.17.21.tgz                   │
-│   pip download requests        ──▶  requests-2.32.3.tar.gz               │
-│                                     requests-2.32.3-py3-none-any.whl     │
-│                                                                          │
-│   cordon-scanner scan lodash-4.17.21.tgz                                 │
-│                                                                          │
-│   An archive is walked in memory. Nothing is written to disk,            │
-│   nothing is executed, and the install hooks inside it are read          │
-│   as text -- which is the only safe way to read an install hook.         │
-└──────────────────────────────────────────────────────────────────────────┘
+  ┌─ VET A PACKAGE AS AN ARCHIVE ────────────────────────────────────────────────┐
+  │ ┌─ GET THE ARCHIVE ────────────────────────────────────────────────────────┐ │
+  │ │ npm pack lodash             lodash-4.17.21.tgz                           │ │
+  │ │ pip download requests       requests-2.32.3.tar.gz                       │ │
+  │ │                             requests-2.32.3-py3-none-any.whl             │ │
+  │ └──────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ SCAN IT ────────────────────────────────────────────────────────────────┐ │
+  │ │ cordon-scanner scan lodash-4.17.21.tgz                                   │ │
+  │ └──────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ WHAT HAPPENS ───────────────────────────────────────────────────────────┐ │
+  │ │ The archive is walked in memory. Nothing is written to disk, nothing is  │ │
+  │ │ executed, and the install hooks inside it are read as text, which is the │ │
+  │ │ only safe way to read an install hook.                                   │ │
+  │ └──────────────────────────────────────────────────────────────────────────┘ │
+  └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## What an archive scan does
@@ -107,40 +111,47 @@ cordon-scanner scan pkg.tgz --online
 ```
 
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│   A stolen publish token uploads a malicious build that still            │
-│   names the honest repository. Reading the linked source proves          │
-│   nothing -- the artefact and the repository are not connected by        │
-│   anything except a claim.                                               │
-│                                                                          │
-│   Provenance connects them:                                              │
-│                                                                          │
-│     registry ──▶ sigstore bundle ──▶ Fulcio certificate                  │
-│                                       └─ which workflow, which repo      │
-│                                     ──▶ Rekor inclusion proof            │
-│                                     ──▶ in-toto subject digest           │
-│                                          └─ must equal YOUR pin          │
-│                                                                          │
-│     VULNERABLE.PROVENANCE.INVALID.001   signed, but not for this         │
-│                                         artefact or not by that repo     │
-│     POLICY.PROVENANCE.UNVERIFIED.001    nothing to check it against      │
-│                                                                          │
-│   See tutorial 05 for the full walkthrough.                              │
-└──────────────────────────────────────────────────────────────────────────┘
+  ┌─ WHY PROVENANCE, NOT THE LINKED SOURCE ─────────────────────────────────────────────────────────────────────┐
+  │ ┌─ THE PROBLEM ───────────────────────────────────────────────────────────────────────────────────────────┐ │
+  │ │ A stolen publish token uploads a malicious build that still names the honest                            │ │
+  │ │ repository. The artefact and the repository are connected by nothing but a claim.                       │ │
+  │ └─────────────────────────────────────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ WHAT PROVENANCE CHECKS ────────────────────────────────────────────────────────────────────────────────┐ │
+  │ │ ┌─ THE REGISTRY'S ───┐  ┌─ FULCIO CERTIFICATE ───┐  ┌─ REKOR ─────────┐  ┌─ IN-TOTO SUBJECT DIGEST ───┐ │ │
+  │ │ │ sigstore bundle    │  │ which workflow,        │  │ inclusion proof │  │ must equal YOUR pin        │ │ │
+  │ │ │                    │  │ which repository       │  │                 │  │                            │ │ │
+  │ │ └────────────────────┘  └────────────────────────┘  └─────────────────┘  └────────────────────────────┘ │ │
+  │ └─────────────────────────────────────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ VULNERABLE.PROVENANCE.INVALID.001 ───┐  ┌─ POLICY.PROVENANCE.UNVERIFIED.001 ───────────────────────────┐ │
+  │ │ signed, but not for this artefact     │  │ nothing to check it against                                  │ │
+  │ │ or not by that repository             │  │                                                              │ │
+  │ └───────────────────────────────────────┘  └──────────────────────────────────────────────────────────────┘ │
+  │ ┌─ MORE ──────────────────────────────────────────────────────────────────────────────────────────────────┐ │
+  │ │ tutorial 05 has the full walkthrough                                                                    │ │
+  │ └─────────────────────────────────────────────────────────────────────────────────────────────────────────┘ │
+  └─────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### An image, before you run it
 
-The same question of a container image, pulled from its registry without Docker: every layer
-checked against its digest, every platform of a multi-platform image inventoried.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ The same question of a container image, pulled from its registry without Docker: every  │
+  │ layer checked against its digest, every platform of a multi-platform image inventoried. │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```bash
 cordon-scanner scan pkg:docker/nginx@1.27 --online
 cordon-scanner scan pkg:docker/ghcr.io/acme/app@sha256:<digest> --online
 ```
 
-A public image needs no account. One that asks for credentials is refused with the way round it:
-pull it with your own, `docker save` it, and scan the archive.
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ A public image needs no account. One that asks for credentials is refused with the way │
+  │ round it: pull it with your own, docker save it, and scan the archive.                 │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Reading the verdict
 

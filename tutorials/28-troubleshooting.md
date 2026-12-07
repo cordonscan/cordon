@@ -10,34 +10,31 @@ screen.
 
 ## Start from the exit code
 
-Every run ends in one of five exit codes, and they never change meaning (`foundation/errors.py`).
-The code says which part of this tutorial you need.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────┐
+  │ Every run ends in one of five exit codes, and they never change meaning     │
+  │ (foundation/errors.py). The code says which part of this tutorial you need. │
+  └─────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```
-   ┌──────────────┐
-   │ cordon-scan  │
-   └──────┬───────┘
-          │ exit code
-          ▼
-   ┌──────────────┐     ┌────────────────────────────────────────────────┐
-   │ 0  clean     │────►│ nothing met the gate. Expected a finding?      │
-   └──────────────┘     │ see "A scan passed that should not have"       │
-   ┌──────────────┐     └────────────────────────────────────────────────┘
-   │ 1  findings  │────►┌────────────────────────────────────────────────┐
-   └──────────────┘     │ read them with -v; see "Findings you disagree  │
-   ┌──────────────┐     │ with"                                          │
-   │ 2  scanner   │     └────────────────────────────────────────────────┘
-   │    error     │────►┌────────────────────────────────────────────────┐
-   └──────────────┘     │ Cordon failed: see "Errors before any result"  │
-   ┌──────────────┐     └────────────────────────────────────────────────┘
-   │ 3  config    │────►┌────────────────────────────────────────────────┐
-   │    error     │     │ a flag, file or policy is wrong: the hint      │
-   └──────────────┘     │ under the error names it                       │
-   ┌──────────────┐     └────────────────────────────────────────────────┘
-   │ 4  incomplete│────►┌────────────────────────────────────────────────┐
-   └──────────────┘     │ part of the target was not read: see "The scan │
-                        │ is incomplete"                                 │
-                        └────────────────────────────────────────────────┘
+  ┌─ cordon-scanner's EXIT CODE, AND WHERE TO READ NEXT ───────────────────────────────────┐
+  │ ┌─ 0  clean ─────────────────────────────────────────────────────────────────────────┐ │
+  │ │ nothing met the gate. Expected a finding? See "A scan passed that should not have" │ │
+  │ └────────────────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ 1  findings ──────────────────────────────────────────────────────────────────────┐ │
+  │ │ read them with -v; see "Findings you disagree with"                                │ │
+  │ └────────────────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ 2  scanner error ─────────────────────────────────────────────────────────────────┐ │
+  │ │ Cordon failed: see "Errors before any result"                                      │ │
+  │ └────────────────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ 3  config error ──────────────────────────────────────────────────────────────────┐ │
+  │ │ a flag, file or policy is wrong: the hint under the error names it                 │ │
+  │ └────────────────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ 4  incomplete ────────────────────────────────────────────────────────────────────┐ │
+  │ │ part of the target was not read: see "The scan is incomplete"                      │ │
+  │ └────────────────────────────────────────────────────────────────────────────────────┘ │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 | Code | Meaning | First thing to run |
@@ -48,17 +45,25 @@ The code says which part of this tutorial you need.
 | 3 | A configuration problem | read the `hint:` line; `cordon-scanner config validate` |
 | 4 | The scan did not read everything, and `--fail-on-incomplete` was set | read the "scan coverage" notes |
 
-An incomplete scan is not a pass. A gate that read half a repository and said "clean" is
-the failure this tool exists to prevent, so the CI templates set `--fail-on-incomplete`
-and fail on 4 as well as on 1. Without the flag, as on a laptop, an incomplete scan exits
-by its findings, and the coverage notes still say what was not read. Turning it off in CI
-is the Action's `fail-on-incomplete: "false"`, written where reviewers can see it, for a
-repository known to exceed a limit.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ An incomplete scan is not a pass. A gate that read half a repository and said "clean" is │
+  │ the failure this tool exists to prevent, so the CI templates set --fail-on-incomplete    │
+  │ and fail on 4 as well as on 1. Without the flag, as on a laptop, an incomplete scan      │
+  │ exits by its findings, and the coverage notes still say what was not read. Turning it    │
+  │ off in CI is the Action's fail-on-incomplete: "false", written where reviewers can see   │
+  │ it, for a repository known to exceed a limit.                                            │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## The scan is incomplete
 
-Under the findings, a scan prints `scan coverage` notes: each one is something it could not
-do, and each carries its own fix. The ones met most often:
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────────────────┐
+  │ Under the findings, a scan prints scan coverage notes: each one is something it could │
+  │ not do, and each carries its own fix. The ones met most often:                        │
+  └───────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 | Note | What happened | Fix |
 |---|---|---|
@@ -109,35 +114,57 @@ Three causes cover nearly every case.
    └──────────────────────┘   └──────────────────────┘   └──────────────────────┘
 ```
 
-**Below the gate.** `--fail-on high` passes a medium finding; `--severity` hides what is
-below it from the report as well. Rerun with `--severity info` and the same `--fail-on` to
-see the whole picture.
-
-**Not in the intel yet.** The last lines of every scan say where the advisories came from
-and how old they are:
-
 ```
-intel: osv, 0h old
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ Below the gate. --fail-on high passes a medium finding; --severity hides what is below   │
+  │ it from the report as well. Rerun with --severity info and the same --fail-on to see the │
+  │ whole picture.                                                                           │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-`osv` means the scan asked OSV for what changed since the bundled database was built, and
-matched against that. `package` or `bundle` with a large age means it could not: an
-advisory published after the database was built will not match. Cordon refreshes on its
-own unless it is told not to (`--offline`, `CORDON_OFFLINE=1`, or
-`CORDON_NO_ADVISORY_REFRESH=1`) or cannot reach
-`osv-vulnerabilities.storage.googleapis.com`. A runner behind an egress allowlist needs
-that host added; the requests name no package, so they reveal nothing about the code.
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────────────────┐
+  │ Not in the intel yet. The last lines of every scan say where the advisories came from │
+  │ and how old they are:                                                                 │
+  └───────────────────────────────────────────────────────────────────────────────────────┘
+```
 
-**Not read at all.** A directory in the built-in prune list (`node_modules`, `.venv`,
-build output) is skipped and named in a `POLICY.COVERAGE.PRUNED` note; `--include` brings
-it back. `--tracked` scans only what git tracks, so a generated or gitignored file is out
-of scope. An `--exclude` that matched more than expected is reported as
-`POLICY.COVERAGE.BROAD_EXCLUSION`.
+```
+  ┌─ A SCAN PASSED THAT SHOULD NOT HAVE ───┐
+  │ intel: osv, 0h old                     │
+  └────────────────────────────────────────┘
+```
+
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ osv means the scan asked OSV for what changed since the bundled database was built, and  │
+  │ matched against that. package or bundle with a large age means it could not: an advisory │
+  │ published after the database was built will not match. Cordon refreshes on its own       │
+  │ unless it is told not to (--offline, CORDON_OFFLINE=1, or CORDON_NO_ADVISORY_REFRESH=1)  │
+  │ or cannot reach osv-vulnerabilities.storage.googleapis.com. A runner behind an egress    │
+  │ allowlist needs that host added; the requests name no package, so they reveal nothing    │
+  │ about the code.                                                                          │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ Not read at all. A directory in the built-in prune list (node_modules, .venv, build      │
+  │ output) is skipped and named in a POLICY.COVERAGE.PRUNED note; --include brings it back. │
+  │ --tracked scans only what git tracks, so a generated or gitignored file is out of scope. │
+  │ An --exclude that matched more than expected is reported as                              │
+  │ POLICY.COVERAGE.BROAD_EXCLUSION.                                                         │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Findings you disagree with
 
-`-v` prints, for each finding, the evidence, how its score was derived and the fix. If the
-finding is wrong for your code, say so where it can be reviewed:
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ -v prints, for each finding, the evidence, how its score was derived and the fix. If the │
+  │ finding is wrong for your code, say so where it can be reviewed:                         │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```
    ┌──────────────────────┐   ┌──────────────────────┐   ┌──────────────────────┐
@@ -149,20 +176,32 @@ finding is wrong for your code, say so where it can be reviewed:
    └──────────────────────┘   └──────────────────────┘   └──────────────────────┘
 ```
 
-A suppression carries a reason and an expiry; `suppress prune` removes the expired ones.
-A baseline records what exists now so only new findings fail; `baseline compare` shows
-what changed since. A rule disabled in `cordon.yaml` is refused if the organisation policy
-forbids it (tutorial 14). Test fixtures are the common case: findings under a path that
-holds test material are reported below their usual severity already, and a fixture
-directory full of deliberate payloads belongs in `--exclude`.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ A suppression carries a reason and an expiry; suppress prune removes the expired ones. A │
+  │ baseline records what exists now so only new findings fail; baseline compare shows what  │
+  │ changed since. A rule disabled in cordon.yaml is refused if the organisation policy      │
+  │ forbids it (tutorial 14). Test fixtures are the common case: findings under a path that  │
+  │ holds test material are reported below their usual severity already, and a fixture       │
+  │ directory full of deliberate payloads belongs in --exclude.                              │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
-A finding Cordon should not have made at all is a bug worth reporting, with the file
-reduced to the smallest input that still produces it.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────┐
+  │ A finding Cordon should not have made at all is a bug worth reporting, with the file │
+  │ reduced to the smallest input that still produces it.                                │
+  └──────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Errors before any result
 
-Exit codes 2 and 3 print a message and, usually, a `hint:` line saying what to do. The
-ones met most often:
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────┐
+  │ Exit codes 2 and 3 print a message and, usually, a hint: line saying what to do. The │
+  │ ones met most often:                                                                 │
+  └──────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 | Message | Cause | Fix |
 |---|---|---|
@@ -174,9 +213,13 @@ ones met most often:
 | `target does not exist: ...` | The path is wrong for the working directory | In CI, check the job's working directory |
 | `CORDON_OFFLINE is set, so the feed will not be fetched` | `intel update` with the network turned off | Unset it for the update, or install a bundle |
 
-`cordon-scanner config explain` prints the configuration in effect once the command line,
-`cordon.yaml` and the organisation policy are combined, with its hash: two runs with the
-same hash were configured the same.
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ The command cordon-scanner config explain prints the configuration in effect once the  │
+  │ command line, cordon.yaml and the organisation policy are combined, with its hash: two │
+  │ runs with the same hash were configured the same.                                      │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Works locally, fails in CI
 
@@ -194,10 +237,14 @@ The runner is not your laptop. The differences that matter:
 
 ## Per CI system
 
-Every template installs the scanner from PyPI with `--require-hashes`, against the hash pin
-committed at the release tag (`action/requirements.txt` at `v<version>`). An install that
-fails on a hash is the template refusing an artefact it cannot verify, which is what it is
-for.
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────────────────┐
+  │ Every template installs the scanner from PyPI with --require-hashes, against the hash │
+  │ pin committed at the release tag (action/requirements.txt at v<version>). An install  │
+  │ that fails on a hash is the template refusing an artefact it cannot verify, which is  │
+  │ what it is for.                                                                       │
+  └───────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ### GitHub Actions
 
@@ -223,40 +270,58 @@ steps:
 
 ### GitLab CI
 
-`ci/gitlab/cordon.gitlab-ci.yml` reads `CORDON_VERSION`, `CORDON_SEVERITY`,
-`CORDON_FAIL_ON`, `CORDON_OFFLINE` and `CORDON_UPLOAD`. `CORDON_VERSION is not a version`
-means it is not `X.Y.Z`. The pin is fetched from `raw.githubusercontent.com`; a runner that
-cannot reach it fails before installing, and needs that host allowed or the pin vendored.
-Cloud upload uses the job's `id_tokens` (`CORDON_ID_TOKEN`).
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ ci/gitlab/cordon.gitlab-ci.yml reads CORDON_VERSION, CORDON_SEVERITY, CORDON_FAIL_ON,    │
+  │ CORDON_OFFLINE and CORDON_UPLOAD. CORDON_VERSION is not a version means it is not X.Y.Z. │
+  │ The pin is fetched from raw.githubusercontent.com; a runner that cannot reach it fails   │
+  │ before installing, and needs that host allowed or the pin vendored. Cloud upload uses    │
+  │ the job's id_tokens (CORDON_ID_TOKEN).                                                   │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ### Bitbucket Pipelines
 
-The pipe takes `SEVERITY`, `FAIL_ON` and `UPLOAD` as `variables:`, and reads
-`BITBUCKET_CLONE_DIR`. Upload needs `oidc: true` on the step, which provides
-`BITBUCKET_STEP_OIDC_TOKEN`. History needs `clone: depth: full`.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────┐
+  │ The pipe takes SEVERITY, FAIL_ON and UPLOAD as variables:, and reads     │
+  │ BITBUCKET_CLONE_DIR. Upload needs oidc: true on the step, which provides │
+  │ BITBUCKET_STEP_OIDC_TOKEN. History needs clone: depth: full.             │
+  └──────────────────────────────────────────────────────────────────────────┘
+```
 
 ### Azure Pipelines, CircleCI, Buildkite, Jenkins
 
-Each reads `CORDON_VERSION`, `CORDON_SEVERITY`, `CORDON_FAIL_ON` and `CORDON_UPLOAD`.
-Upload uses the platform's identity token (`CORDON_ID_TOKEN`); Azure, CircleCI and
-Buildkite also need `CORDON_ORGANIZATION`, and Azure a service connection in
-`CORDON_SERVICE_CONNECTION`. The templates are `ci/azure/cordon-task.yml`,
-`ci/circleci/orb.yml`, `ci/buildkite/pipeline.yml` and `ci/jenkins/vars/cordonScan.groovy`;
-the gate they implement is tutorial 10's.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ Each reads CORDON_VERSION, CORDON_SEVERITY, CORDON_FAIL_ON and CORDON_UPLOAD. Upload     │
+  │ uses the platform's identity token (CORDON_ID_TOKEN); Azure, CircleCI and Buildkite also │
+  │ need CORDON_ORGANIZATION, and Azure a service connection in CORDON_SERVICE_CONNECTION.   │
+  │ The templates are ci/azure/cordon-task.yml, ci/circleci/orb.yml,                         │
+  │ ci/buildkite/pipeline.yml and ci/jenkins/vars/cordonScan.groovy; the gate they implement │
+  │ is tutorial 10's.                                                                        │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ### Anything else
 
-`ci/generic/scan.sh` runs the published image (`CORDON_IMAGE`) with Docker, honouring
-`CORDON_FAIL_ON` and `CORDON_OFFLINE`. If Docker is not available on the runner, install
-the scanner with the hash pin instead, as the templates do.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ ci/generic/scan.sh runs the published image (CORDON_IMAGE) with Docker, honouring        │
+  │ CORDON_FAIL_ON and CORDON_OFFLINE. If Docker is not available on the runner, install the │
+  │ scanner with the hash pin instead, as the templates do.                                  │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Git hooks
 
 ```
-   ┌──────────────┐    ┌──────────────┐    ┌──────────────────────────────┐
-   │ git commit / │───►│ hook runs    │───►│ blocked: findings, or        │
-   │ git push     │    │ cordon scan  │    │ a guard that was changed     │
-   └──────────────┘    └──────────────┘    └──────────────────────────────┘
+  ┌─ WHY A COMMIT OR PUSH WAS BLOCKED ───────────────────────────────────┐
+  │ ┌─ 1 ──────────┐  ┌─ 2  THE HOOK RUNS ───┐  ┌─ 3  BLOCKED ─────────┐ │
+  │ │ git commit / │  │ cordon scan          │  │ findings, or a guard │ │
+  │ │ git push     │  │                      │  │ that was changed     │ │
+  │ └──────────────┘  └──────────────────────┘  └──────────────────────┘ │
+  └──────────────────────────────────────────────────────────────────────┘
 ```
 
 | Symptom | Cause | Fix |
@@ -265,8 +330,12 @@ the scanner with the hash pin instead, as the templates do.
 | The hook does not run at all | Not installed, or `core.hooksPath` points elsewhere | `cordon-scanner guard install`; `git config core.hooksPath` |
 | The hook is slow | It scans more than the change | Hooks scan staged files (`--staged`); a full scan belongs in CI |
 
-`git commit --no-verify` skips a hook. It is sometimes right, and always visible in
-review: the CI gate runs the same scan regardless.
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────────────┐
+  │ git commit --no-verify skips a hook. It is sometimes right, and always visible in │
+  │ review: the CI gate runs the same scan regardless.                                │
+  └───────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Container images
 
@@ -289,15 +358,23 @@ review: the CI gate runs the same scan regardless.
 
 ## Asking for help
 
-A report that can be acted on has the version, the command, and the JSON result:
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────┐
+  │ A report that can be acted on has the version, the command, and the JSON result: │
+  └──────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```bash
 cordon-scanner --version
 cordon-scanner scan . -v --format json:result.json --audit-log audit.jsonl
 ```
 
-`result.json` holds every finding, coverage note and the intel status; the audit log
-records what the scan did. Both name paths in the repository and nothing else. For a crash
-(exit 2), the smallest file that reproduces it is worth more than any description.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ result.json holds every finding, coverage note and the intel status; the audit log       │
+  │ records what the scan did. Both name paths in the repository and nothing else. For a     │
+  │ crash (exit 2), the smallest file that reproduces it is worth more than any description. │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 Next: **[29 · Rule files](29-rule-files.md)**.

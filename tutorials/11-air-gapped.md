@@ -13,23 +13,28 @@ a package. On an air-gapped runner they cannot succeed, so set `CORDON_OFFLINE=1
 `--offline`) there: no request is attempted at all.
 
 ```
-   CONNECTED SIDE                          |  AIR GAP  |        ISOLATED SIDE
-   ---------------                         |           |        --------------
-   the release's wheel                     |           |  pip --require-hashes refuses any
-   + action/requirements.txt  ----- carry -|---------->|  wheel whose digest is not in the pin
-   (its hash pin, at the tag)              |           |
-                                           |           |  advisories sync --bundle DIR
-   the signed advisory bundle              |           |  Ed25519 signature checked against the
-   cordon-advisories.tar.gz   ----- carry -|---------->|  key pinned in the scanner, before
-   cordon-advisories.tar.gz.sig            |           |  anything is unpacked
-                                           |           |
-                                           |           |  scan --offline: no request at all,
-                                           |           |  and stale intel is said
+  ┌─ CARRYING CORDON ACROSS AN AIR GAP ─────────────────────────────────────────────────────┐
+  │ ┌─ CONNECTED SIDE: WHAT YOU CARRY ───┐  ┌─ ISOLATED SIDE: HOW IT IS CHECKED ──────────┐ │
+  │ │ the release's wheel                │  │ pip --require-hashes refuses any wheel      │ │
+  │ │ + action/requirements.txt          │  │ whose digest is not in the pin              │ │
+  │ │   (its hash pin, at the tag)       │  │                                             │ │
+  │ │                                    │  │ advisories sync --bundle DIR checks the     │ │
+  │ │ the signed advisory bundle         │  │ Ed25519 signature against the key pinned    │ │
+  │ │ cordon-advisories.tar.gz           │  │ in the scanner, before anything is unpacked │ │
+  │ │ cordon-advisories.tar.gz.sig       │  │                                             │ │
+  │ │                                    │  │ scan --offline: no request at all,          │ │
+  │ │                                    │  │ and stale intel is said                     │ │
+  │ └────────────────────────────────────┘  └─────────────────────────────────────────────┘ │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Step 1: install the scanner, hash-verified
 
-On the connected side, fetch the wheel and its pin from the release:
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────┐
+  │ On the connected side, fetch the wheel and its pin from the release: │
+  └──────────────────────────────────────────────────────────────────────┘
+```
 
 ```bash
 mkdir cordon-carry && cd cordon-carry
@@ -37,8 +42,12 @@ curl -fsSLO https://raw.githubusercontent.com/cordonscan/cordon/v0.7.0/action/re
 python -m pip download --no-deps --only-binary=:all: --require-hashes -r requirements.txt -d .
 ```
 
-Carry the folder across. On the isolated side, install from it with the index switched off; pip
-refuses any file whose SHA-256 is not the one the release committed:
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ Carry the folder across. On the isolated side, install from it with the index switched │
+  │ off; pip refuses any file whose SHA-256 is not the one the release committed:          │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```bash
 python -m venv /opt/cordon && . /opt/cordon/bin/activate
@@ -55,28 +64,46 @@ provenance as well ([docs/17](../docs/17-VERIFYING-A-RELEASE.md)).
 ## Step 2: keep the intel current
 
 ```
-   intel older than a week  ---->  the scan is incomplete (exit 4), not quietly out of date
-        |
-        +-- internal HTTPS mirror of the signed feed ... only when the build pins a feed root
-        +-- no network at all ......................... carry the signed bundle
+  ┌─ INTEL OLDER THAN A WEEK ─────────────────────────────────────────────┐
+  │ ┌─ THE SCAN IS INCOMPLETE (exit 4) ─────────────────────────────────┐ │
+  │ │ never quietly out of date                                         │ │
+  │ └───────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ WITH AN INTERNAL HTTPS MIRROR ───┐  ┌─ WITH NO NETWORK AT ALL ───┐ │
+  │ │ of the signed feed: only when     │  │ carry the signed bundle    │ │
+  │ │ the build pins a feed root        │  │                            │ │
+  │ └───────────────────────────────────┘  └────────────────────────────┘ │
+  └───────────────────────────────────────────────────────────────────────┘
 ```
 
 ### If the machine has no network at all
 
-Carry the release's signed advisory bundle, the two files `cordon-advisories.tar.gz` and
-`cordon-advisories.tar.gz.sig` from the release's assets, and install them from the folder:
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ Carry the release's signed advisory bundle, the two files cordon-advisories.tar.gz and │
+  │ cordon-advisories.tar.gz.sig from the release's assets, and install them from the      │
+  │ folder:                                                                                │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```bash
 cordon-scanner advisories sync --bundle /media/usb/cordon-0.7.0/
 ```
 
-The signature is checked against the key pinned in the scanner before anything is unpacked; a
-bundle that does not verify writes nothing. What makes it trustworthy is the signature, not the
-way it travelled, so the folder is as good as a download.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ The signature is checked against the key pinned in the scanner before anything is        │
+  │ unpacked; a bundle that does not verify writes nothing. What makes it trustworthy is the │
+  │ signature, not the way it travelled, so the folder is as good as a download.             │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
-**Do not copy one machine's synced cache to another.** The cache is sealed by the install that
-wrote it; copied files are reported as `OPERATIONAL.ADVISORY.TAMPERED` and ignored, and the scan
-falls back to the intel the wheel shipped with.
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ Do not copy one machine's synced cache to another. The cache is sealed by the install  │
+  │ that wrote it; copied files are reported as OPERATIONAL.ADVISORY.TAMPERED and ignored, │
+  │ and the scan falls back to the intel the wheel shipped with.                           │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ### If the site has an internal mirror (once the signed feed is on)
 
@@ -93,8 +120,12 @@ cordon-scanner intel status        # source, serial and age
 
 ### If your site refreshes less often than weekly
 
-The week is a default, not a ceiling for the operator. A site that refreshes monthly says so in
-its own configuration, passed with `--config`, where reviewers can see it:
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────┐
+  │ The week is a default, not a ceiling for the operator. A site that refreshes monthly │
+  │ says so in its own configuration, passed with --config, where reviewers can see it:  │
+  └──────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```yaml
 # /etc/cordon/operator.yaml: the operator's file, not the repository's
@@ -107,23 +138,38 @@ scan:
 cordon-scanner scan . --offline --config /etc/cordon/operator.yaml
 ```
 
-A repository's own `cordon.yaml` can only make the limit shorter: a longer one there is
-withheld and reported, because a scan target must not decide its own intel is never stale.
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────────────────┐
+  │ A repository's own cordon.yaml can only make the limit shorter: a longer one there is │
+  │ withheld and reported, because a scan target must not decide its own intel is never   │
+  │ stale.                                                                                │
+  └───────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## A bundle of your own: `bundle`
 
-To carry more than the advisories (the wheel, rule packs, anything), build a bundle, carry it,
-and verify it before it is unpacked:
-
 ```
-   bundle create  <source-dir> -o cordon-bundle.tar     build a bundle from a directory
-   bundle verify  cordon-bundle.tar                     check it against its manifest
-   bundle install cordon-bundle.tar --into DIR          verify, THEN extract into DIR
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────┐
+  │ To carry more than the advisories (the wheel, rule packs, anything), build a bundle, │
+  │ carry it, and verify it before it is unpacked:                                       │
+  └──────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-`bundle verify` fails closed: a bundle with a modified file, or one missing, is refused, and
-`install` never unpacks a bundle that fails the check. Extraction refuses path traversal and
-symlink escape.
+```
+  ┌─ A BUNDLE OF YOUR OWN: BUNDLE ───────────────────────────────────────────────────────┐
+  │ bundle create  <source-dir> -o cordon-bundle.tar     build a bundle from a directory │
+  │ bundle verify  cordon-bundle.tar                     check it against its manifest   │
+  │ bundle install cordon-bundle.tar --into DIR          verify, THEN extract into DIR   │
+  └──────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ bundle verify fails closed: a bundle with a modified file, or one missing, is refused, │
+  │ and install never unpacks a bundle that fails the check. Extraction refuses path       │
+  │ traversal and symlink escape.                                                          │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Step 3: scan with no network
 
@@ -132,21 +178,36 @@ export CORDON_OFFLINE=1                 # or --offline on each command
 cordon-scanner scan . --fail-on high --fail-on-incomplete
 ```
 
-With `CORDON_OFFLINE` set nothing is attempted, not even the advisory refresh a normal scan
-makes. An image's operating-system packages need their distribution's advisories, which are
-synced on the scanning machine itself (`advisories sync --os debian`, which needs network);
-where that cannot happen they are inventoried and reported as not matched
-(`OPERATIONAL.IMAGE.NOT_MATCHED`), never as clean.
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ With CORDON_OFFLINE set nothing is attempted, not even the advisory refresh a normal   │
+  │ scan makes. An image's operating-system packages need their distribution's advisories, │
+  │ which are synced on the scanning machine itself (advisories sync --os debian, which    │
+  │ needs network); where that cannot happen they are inventoried and reported as not      │
+  │ matched (OPERATIONAL.IMAGE.NOT_MATCHED), never as clean.                               │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```
-   same input  +  same rules  +  same advisory data   ---->   byte-identical result
-   no network  =  no "it changed between runs"                auditable, cacheable
+  ┌─ THE SAME RESULT EVERY TIME ───────────────────────────────────────┐
+  │ ┌─ SAME INPUT ───┐  ┌─ SAME RULES ───┐  ┌─ SAME ADVISORY DATA ───┐ │
+  │ │                │  │                │  │                        │ │
+  │ └────────────────┘  └────────────────┘  └────────────────────────┘ │
+  │ ┌─ A BYTE-IDENTICAL RESULT ──────────────────────────────────────┐ │
+  │ │ no network means no 'it changed between runs':                 │ │
+  │ │ auditable and cacheable                                        │ │
+  │ └────────────────────────────────────────────────────────────────┘ │
+  └────────────────────────────────────────────────────────────────────┘
 ```
 
 ## In CI on an isolated runner
 
-Bake steps 1 and 2 into the runner's image, rebuilt whenever a release or a fresh bundle
-arrives, and use the templates' offline jobs: `.cordon-airgapped` in GitLab (tutorial 32), or
-`ci/generic/scan.sh`, which runs the scanner image with `--network none` (tutorial 33).
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ Bake steps 1 and 2 into the runner's image, rebuilt whenever a release or a fresh bundle │
+  │ arrives, and use the templates' offline jobs: .cordon-airgapped in GitLab (tutorial 32), │
+  │ or ci/generic/scan.sh, which runs the scanner image with --network none (tutorial 33).   │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 Next: **[12 · Vetting a package before you install it](12-vetting-a-package.md)**.

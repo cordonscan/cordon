@@ -6,21 +6,25 @@ An attestation is a **signed receipt** a build system produces at publish time:
 *"this exact file was built by github.com/acme/lib, at this commit, by its CI."*
 
 ```
-   cordon-scanner scan . --online
+  ┌─ 05 · PROVENANCE & ATTESTATION — PROVE THE SOURCE ───┐
+  │ cordon-scanner scan . --online                       │
+  └──────────────────────────────────────────────────────┘
 ```
 
 ## The attack it stops
 
 ```
-   THE STOLEN-TOKEN ATTACK
-   ┌────────────────────────────────────────────────────────────────────────┐
-   │  attacker steals a publish token, uploads a malicious version.         │
-   │  it STILL names the honest repo (github.com/acme/lib) in its metadata. │
-   └────────────────────────────────────────────────────────────────────────┘
-
-   presence check only:   "does it carry a receipt?"     ── an attacker can attach one
-   FULL verification:     "is the receipt real, AND does the signer's identity
-                           match the repo it claims?"     ── the attacker CANNOT forge this
+  ┌─ THE STOLEN-TOKEN ATTACK ───────────────────────────────────────────────────────┐
+  │ ┌─ WHAT THE ATTACKER DOES ────────────────────────────────────────────────────┐ │
+  │ │ steals a publish token and uploads a malicious version that STILL names     │ │
+  │ │ the honest repository (github.com/acme/lib) in its metadata                 │ │
+  │ └─────────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ A PRESENCE CHECK ONLY ────┐  ┌─ FULL VERIFICATION ─────────────────────────┐ │
+  │ │ "does it carry a receipt?" │  │ "is the receipt real, AND does the signer's │ │
+  │ │                            │  │ identity match the repository it claims?"   │ │
+  │ │ an attacker can attach one │  │ the attacker CANNOT forge this              │ │
+  │ └────────────────────────────┘  └─────────────────────────────────────────────┘ │
+  └─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Offline vs --online
@@ -38,37 +42,41 @@ An attestation is a **signed receipt** a build system produces at publish time:
 ## The verification path
 
 ```
-   dependency (advertises attestation)
-        │
-        ▼
-   fetch the sigstore bundle the registry points at   ── host-allowlisted
-        │
-        ▼
-   verify( bundle, digest = LOCKFILE's pinned hash, identity = declared repo )
-        │                              └── a registry swap shows up here as a failure
-        │
-   ┌────┴─────────────┬────────────────────────┐
-   VERIFIED           INVALID                   UNVERIFIABLE
-   (no finding)       VULNERABLE.PROVENANCE     POLICY.PROVENANCE
-                      .INVALID (critical)        .UNVERIFIED  (low)
-                      sig/identity rejected      no digest, or no
-                                                 usable bundle
+  ┌─ A DEPENDENCY THAT ADVERTISES AN ATTESTATION ────────────────────────────────────────────┐
+  │ ┌─ 1  FETCH ───────────────────────────────────────────────────────────────────────────┐ │
+  │ │ the sigstore bundle the registry points at (host-allowlisted)                        │ │
+  │ └──────────────────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ 2  VERIFY ──────────────────────────────────────────────────────────────────────────┐ │
+  │ │ bundle, digest = the LOCKFILE's pinned hash, identity = the declared repository      │ │
+  │ │ (a registry swap shows up here, as a failure)                                        │ │
+  │ └──────────────────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ VERIFIED ───┐  ┌─ INVALID ──────────────────────┐  ┌─ UNVERIFIABLE ─────────────────┐ │
+  │ │ no finding   │  │ VULNERABLE.PROVENANCE.INVALID  │  │ POLICY.PROVENANCE.UNVERIFIED   │ │
+  │ │              │  │ critical                       │  │ low                            │ │
+  │ │              │  │ signature or identity rejected │  │ no digest, or no usable bundle │ │
+  │ └──────────────┘  └────────────────────────────────┘  └────────────────────────────────┘ │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## "Checked and failed" ≠ "could not check"
 
 ```
-   INVALID       →  act on it. The signature or the identity is wrong.
-   UNVERIFIABLE  →  pin the digest, or accept provenance is
-                    asserted rather than proven. Never a false pass, never a crash.
+  ┌─ WHAT TO DO WITH EACH RESULT ───────────────────────────────────────────────────────────┐
+  │ ┌─ INVALID ────────────────┐  ┌─ UNVERIFIABLE ────────────────────────────────────────┐ │
+  │ │ act on it: the signature │  │ pin the digest, or accept that provenance is asserted │ │
+  │ │ or the identity is wrong │  │ rather than proven; never a false pass, never a crash │ │
+  │ └──────────────────────────┘  └───────────────────────────────────────────────────────┘ │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Cordon's own verifier
 
 ```
-   The Fulcio + Rekor + DSSE checks are Cordon's own code, against a trust root
-   it pins -- no third-party crypto, nothing to install. The bundle is fetched
-   from the registry, which is why the check is --online only.
+  ┌─ CORDON'S OWN VERIFIER ──────────────────────────────────────────────────────┐
+  │ The Fulcio + Rekor + DSSE checks are Cordon's own code, against a trust root │
+  │ it pins -- no third-party crypto, nothing to install. The bundle is fetched  │
+  │ from the registry, which is why the check is --online only.                  │
+  └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
 Next: **[06 · Secrets, credentials and exfiltration](06-secrets-and-exfiltration.md)**.
