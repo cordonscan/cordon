@@ -5,6 +5,7 @@ case-folded, wide, and xored."""
 
 from __future__ import annotations
 
+import importlib
 import sys
 import types
 from array import array
@@ -88,9 +89,23 @@ class TestWhichMatcherRuns:
         monkeypatch.setitem(sys.modules, MODULE, None)
         # a built extension that was imported earlier is also an attribute of its package, and `from package import
         # name` finds that attribute before it looks at sys.modules: take it away so the test holds with or without a build
-        monkeypatch.delattr(sys.modules["cordon_scanner._native"], "_anchors", raising=False)
+        monkeypatch.delattr(
+            importlib.import_module("cordon_scanner._native"), "_anchors", raising=False
+        )
         module, why, case = Native.load()
         assert module is None and case == "absent" and "not built" in why
+
+    def test_a_built_extension_that_was_imported_before_is_not_used_either_when_the_import_is_refused(
+        self, monkeypatch
+    ) -> None:
+        """What a runner with the extension built looks like: the package already holds it as an attribute."""
+        monkeypatch.delenv("CORDON_NO_NATIVE", raising=False)
+        package = importlib.import_module("cordon_scanner._native")
+        monkeypatch.setattr(package, "_anchors", StandIn.module(), raising=False)
+        monkeypatch.setitem(sys.modules, MODULE, None)
+        monkeypatch.delattr(package, "_anchors")
+        module, _why, case = Native.load()
+        assert module is None and case == "absent"
 
     def test_an_extension_from_another_build_is_not_used(self, monkeypatch) -> None:
         monkeypatch.delenv("CORDON_NO_NATIVE", raising=False)
