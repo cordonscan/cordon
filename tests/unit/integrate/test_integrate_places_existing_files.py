@@ -16,8 +16,10 @@ if TYPE_CHECKING:
 URL = "https://firewall.example.internal"
 
 
-def place(root: Path, ecosystem: str):
-    return Firewall.place(root, [ecosystem], URL)
+class Kit:
+    @staticmethod
+    def place(root: Path, ecosystem: str):
+        return Firewall.place(root, [ecosystem], URL)
 
 
 class TestFirewallBesideExistingConfig:
@@ -25,7 +27,7 @@ class TestFirewallBesideExistingConfig:
         self, tmp_path: Path
     ) -> None:
         (tmp_path / ".yarnrc.yml").write_text("nodeLinker: node-modules\n", encoding="utf-8")
-        manual = place(tmp_path, "npm").manual
+        manual = Kit.place(tmp_path, "npm").manual
         assert any("yarn 2+" in m and "npmRegistryServer" in m for m in manual)
 
     @pytest.mark.parametrize("where", ["poetry.lock", "app/poetry.lock"])
@@ -34,7 +36,7 @@ class TestFirewallBesideExistingConfig:
     ) -> None:
         (tmp_path / where).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / where).write_text("", encoding="utf-8")
-        assert any("poetry source add" in m for m in place(tmp_path, "pypi").manual)
+        assert any("poetry source add" in m for m in Kit.place(tmp_path, "pypi").manual)
 
     def test_a_cargo_config_that_already_replaces_crates_io_is_not_overwritten(
         self, tmp_path: Path
@@ -43,19 +45,19 @@ class TestFirewallBesideExistingConfig:
         (tmp_path / ".cargo" / "config.toml").write_text(
             "[source.crates-io]\nreplace-with = 'x'\n", encoding="utf-8"
         )
-        placement = place(tmp_path, "cargo")
+        placement = Kit.place(tmp_path, "cargo")
         assert any("already replaces crates.io" in m for m in placement.manual)
         assert ".cargo/config.toml" not in [w.path for w in placement.writes]
 
     def test_an_existing_nuget_config_is_named_in_the_change_to_make(self, tmp_path: Path) -> None:
         (tmp_path / "nuget.config").write_text("<configuration/>", encoding="utf-8")
-        placement = place(tmp_path, "nuget")
+        placement = Kit.place(tmp_path, "nuget")
         assert any("in nuget.config, add <clear />" in m for m in placement.manual)
         assert "NuGet.Config" not in [w.path for w in placement.writes]
 
     def test_an_ansible_cfg_with_a_galaxy_section_is_not_overwritten(self, tmp_path: Path) -> None:
         (tmp_path / "ansible.cfg").write_text("[galaxy]\nserver_list = a\n", encoding="utf-8")
-        placement = place(tmp_path, "ansible")
+        placement = Kit.place(tmp_path, "ansible")
         assert any("in ansible.cfg set the galaxy server" in m for m in placement.manual)
         assert "ansible.cfg" not in [w.path for w in placement.writes]
 

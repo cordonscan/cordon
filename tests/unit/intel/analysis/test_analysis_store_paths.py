@@ -29,45 +29,48 @@ NOW: int = V["now"]
 ROOT = RootKey(V["root"]["algorithm"], bytes.fromhex(V["root"]["public_key"]))
 
 
-@pytest.fixture(autouse=True)
-def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The feed's folder is a fresh one; refusals are counted from zero."""
-    feed = tmp_path / "feed"
-    feed.mkdir()
-    monkeypatch.setattr(FeedFiles, "directory", staticmethod(lambda: feed))
-    AnalysisStore.refused.clear()
-    return feed
+class Kit:
+    @staticmethod
+    def seal(folder: Path, name: str, kind: str, value: dict[str, Any]) -> None:
+        (folder / name).write_bytes(FeedRoles.canonical(LocalSeal.sealed(kind, value)))
+
+    @staticmethod
+    def record(case: str = "malicious_two_runs", **changes: Any) -> dict[str, Any]:
+        document = V["verdicts"][case]["document"]
+        raw = bytes.fromhex(json.loads(document)["record"])
+        return {
+            "id": "cordon-analysis:" + hashlib.sha256(raw).hexdigest(),
+            "origin": "cordon-analysis",
+            "ecosystem": "npm",
+            "name": "evil-thing",
+            "versions": ["1.0.0"],
+            "malicious": True,
+            "sha256": "11" * 32,
+            "signed_verdict": document,
+            **changes,
+        }
+
+    @staticmethod
+    def believing(monkeypatch: pytest.MonkeyPatch) -> None:
+        held = RevocationState(ROOT)
+        held.accept_root(V["lists"]["serial2"])
+        trust = AnalysisTrust(ROOT, held, published_at=NOW)
+        trust.add_certificate(V["certificates"]["epoch1"])
+        monkeypatch.setattr(AnalysisGate, "_trust", staticmethod(lambda: trust))
 
 
-def seal(folder: Path, name: str, kind: str, value: dict[str, Any]) -> None:
-    (folder / name).write_bytes(FeedRoles.canonical(LocalSeal.sealed(kind, value)))
+class Fixtures:
+    @pytest.fixture(autouse=True)
+    def folder(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        """The feed's folder is a fresh one; refusals are counted from zero."""
+        feed = tmp_path / "feed"
+        feed.mkdir()
+        monkeypatch.setattr(FeedFiles, "directory", staticmethod(lambda: feed))
+        AnalysisStore.refused.clear()
+        return feed
 
 
-def record(case: str = "malicious_two_runs", **changes: Any) -> dict[str, Any]:
-    document = V["verdicts"][case]["document"]
-    raw = bytes.fromhex(json.loads(document)["record"])
-    return {
-        "id": "cordon-analysis:" + hashlib.sha256(raw).hexdigest(),
-        "origin": "cordon-analysis",
-        "ecosystem": "npm",
-        "name": "evil-thing",
-        "versions": ["1.0.0"],
-        "malicious": True,
-        "sha256": "11" * 32,
-        "signed_verdict": document,
-        **changes,
-    }
-
-
-def believing(monkeypatch: pytest.MonkeyPatch) -> None:
-    held = RevocationState(ROOT)
-    held.accept_root(V["lists"]["serial2"])
-    trust = AnalysisTrust(ROOT, held, published_at=NOW)
-    trust.add_certificate(V["certificates"]["epoch1"])
-    monkeypatch.setattr(AnalysisGate, "_trust", staticmethod(lambda: trust))
-
-
-class TestTheFeedsSealedFiles:
+class TestTheFeedsSealedFiles(Fixtures):
     def test_a_missing_or_damaged_or_unsealed_file_reads_as_nothing(self, folder: Path) -> None:
         assert FeedFiles.sealed("state.json", "feed-state") is None
         (folder / "state.json").write_text("{not json", encoding="utf-8")
@@ -76,22 +79,22 @@ class TestTheFeedsSealedFiles:
         assert FeedFiles.sealed("state.json", "feed-state") is None
 
     def test_a_sealed_file_of_another_kind_is_not_read_as_this_one(self, folder: Path) -> None:
-        seal(folder, "state.json", "feed-root", {"fresh_at": 5})
+        Kit.seal(folder, "state.json", "feed-root", {"fresh_at": 5})
         assert FeedFiles.sealed("state.json", "feed-state") is None
 
     def test_the_freshness_time_is_read_and_a_value_that_is_not_a_number_is_zero(
         self, folder: Path
     ) -> None:
         assert FeedFiles.fresh_at() == 0
-        seal(folder, "state.json", "feed-state", {"fresh_at": 1234.9})
+        Kit.seal(folder, "state.json", "feed-state", {"fresh_at": 1234.9})
         assert FeedFiles.fresh_at() == 1234
-        seal(folder, "state.json", "feed-state", {"fresh_at": "yesterday"})
+        Kit.seal(folder, "state.json", "feed-state", {"fresh_at": "yesterday"})
         assert FeedFiles.fresh_at() == 0
-        seal(folder, "state.json", "feed-state", {"fresh_at": [1]})
+        Kit.seal(folder, "state.json", "feed-state", {"fresh_at": [1]})
         assert FeedFiles.fresh_at() == 0
 
 
-class TestTheRootTheStoreTrusts:
+class TestTheRootTheStoreTrusts(Fixtures):
     def test_the_pinned_root_is_used_when_no_verified_one_is_kept(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -117,7 +120,7 @@ class TestTheRootTheStoreTrusts:
         assert AnalysisStore.root_key(None) is None
 
 
-class TestKeptLists:
+class TestKeptLists(Fixtures):
     def test_lists_kept_below_the_floor_are_refused_by_name(self) -> None:
         kept = {
             "certificates": [],
@@ -138,7 +141,7 @@ class TestKeptLists:
         assert AnalysisStore.revocation_state(kept, ROOT).floor[0] == 2
 
 
-class TestMergingASection:
+class TestMergingASection(Fixtures):
     @staticmethod
     def with_root(monkeypatch: pytest.MonkeyPatch, root: RootKey | None = ROOT) -> None:
         monkeypatch.setattr(AnalysisStore, "root_key", staticmethod(lambda document: root))
@@ -205,7 +208,7 @@ class TestMergingASection:
         assert AnalysisStore.load() != AnalysisStore.empty()
 
 
-class TestTheGatesTrust:
+class TestTheGatesTrust(Fixtures):
     def test_no_root_means_no_trust(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(AnalysisStore, "root_key", staticmethod(lambda document: None))
         assert AnalysisGate._trust() is None
@@ -237,21 +240,24 @@ class TestTheGatesTrust:
         assert isinstance(AnalysisGate._trust(), AnalysisTrust)
 
 
-class TestKeepingRecords:
+class TestKeepingRecords(Fixtures):
     def test_records_that_are_not_the_services_pass_through_untouched_beside_the_services(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        believing(monkeypatch)
+        Kit.believing(monkeypatch)
         plain = {"id": "OSV-1", "name": "x", "versions": ["1"]}
-        kept = AnalysisGate.keep([plain, record()], "npm", confirmed=True, now=NOW)
+        kept = AnalysisGate.keep([plain, Kit.record()], "npm", confirmed=True, now=NOW)
         assert kept[0] == plain
         assert kept[1]["analysis"]["verdict"] == "malicious"
 
     def test_a_record_claiming_the_services_id_without_its_origin_is_dropped_and_counted(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        believing(monkeypatch)
-        assert AnalysisGate.keep([record(origin="elsewhere")], "npm", confirmed=True, now=NOW) == []
+        Kit.believing(monkeypatch)
+        assert (
+            AnalysisGate.keep([Kit.record(origin="elsewhere")], "npm", confirmed=True, now=NOW)
+            == []
+        )
         assert AnalysisStore.refused == {"the record id is not the signed record's": 1}
 
     def test_with_no_trust_every_service_record_is_dropped_and_counted_and_others_stay(
@@ -259,31 +265,34 @@ class TestKeepingRecords:
     ) -> None:
         monkeypatch.setattr(AnalysisGate, "_trust", staticmethod(lambda: None))
         plain = {"id": "OSV-1"}
-        assert AnalysisGate.keep([record(), plain], "npm", confirmed=False, now=NOW) == [plain]
+        assert AnalysisGate.keep([Kit.record(), plain], "npm", confirmed=False, now=NOW) == [plain]
         assert AnalysisStore.refused == {"no analysis trust": 1}
 
     @pytest.mark.parametrize("versions", [[], ["1.0.0", "1.0.1"], "1.0.0", [1], None])
     def test_a_verdict_must_name_exactly_one_version(
         self, monkeypatch: pytest.MonkeyPatch, versions: Any
     ) -> None:
-        believing(monkeypatch)
-        assert AnalysisGate.keep([record(versions=versions)], "npm", confirmed=False, now=NOW) == []
+        Kit.believing(monkeypatch)
+        assert (
+            AnalysisGate.keep([Kit.record(versions=versions)], "npm", confirmed=False, now=NOW)
+            == []
+        )
         assert AnalysisStore.refused == {"a verdict names exactly one version": 1}
 
     def test_an_incomplete_verdict_is_never_kept_and_is_not_a_refusal(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        believing(monkeypatch)
-        assert AnalysisGate.keep([record("incomplete")], "npm", confirmed=False, now=NOW) == []
+        Kit.believing(monkeypatch)
+        assert AnalysisGate.keep([Kit.record("incomplete")], "npm", confirmed=False, now=NOW) == []
         assert AnalysisStore.refused == {}
 
     def test_a_confirmed_section_keeps_only_two_agreeing_malicious_runs(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        believing(monkeypatch)
+        Kit.believing(monkeypatch)
         assert (
             AnalysisGate.keep(
-                [record("suspicious_npm", name="odd-thing")], "npm", confirmed=True, now=NOW
+                [Kit.record("suspicious_npm", name="odd-thing")], "npm", confirmed=True, now=NOW
             )
             == []
         )
@@ -292,12 +301,12 @@ class TestKeepingRecords:
     def test_a_sample_hash_that_is_not_text_is_treated_as_absent_not_a_crash(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        believing(monkeypatch)
-        kept = AnalysisGate.keep([record(sha256=5)], "npm", confirmed=True, now=NOW)
+        Kit.believing(monkeypatch)
+        kept = AnalysisGate.keep([Kit.record(sha256=5)], "npm", confirmed=True, now=NOW)
         assert [r["analysis"]["verdict"] for r in kept] == ["malicious"]
         assert AnalysisStore.refused == {}
 
     def test_the_clock_is_read_when_none_is_given(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        believing(monkeypatch)
+        Kit.believing(monkeypatch)
         monkeypatch.setattr(store.time, "time", lambda: float(NOW))
-        assert len(AnalysisGate.keep([record()], "npm", confirmed=True)) == 1
+        assert len(AnalysisGate.keep([Kit.record()], "npm", confirmed=True)) == 1

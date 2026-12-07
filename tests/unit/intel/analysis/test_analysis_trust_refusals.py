@@ -46,51 +46,54 @@ RECORD = bytes.fromhex(VERDICT["record"])
 SUBJECT = V["subject"]
 
 
-def canon(value: dict[str, Any]) -> str:
-    return Canonical.dumps(value).decode("ascii")
+class Kit:
+    @staticmethod
+    def canon(value: dict[str, Any]) -> str:
+        return Canonical.dumps(value).decode("ascii")
+
+    @staticmethod
+    def changed(document: str, **changes: Any) -> str:
+        value = json.loads(document)
+        value.update(changes)
+        return Kit.canon(value)
+
+    @staticmethod
+    def with_bytes(record: bytes, at: int, value: int) -> bytes:
+        made = bytearray(record)
+        made[at] = value
+        return bytes(made)
+
+    @staticmethod
+    def believe(trust: AnalysisTrust, document: str, **override: Any):
+        subject = {**SUBJECT, **override}
+        return trust.believe(
+            document,
+            ecosystem=subject["ecosystem"],
+            name=subject["name"],
+            version=subject["version"],
+            sample_sha256=subject["sample_sha256"],
+            now=NOW,
+        )
+
+    @staticmethod
+    def trusting(*lists: str, certificate: str | None = None) -> AnalysisTrust:
+        held = RevocationState(ROOT)
+        for name in lists:
+            held.accept_root(V["lists"][name])
+        made = AnalysisTrust(ROOT, held, published_at=NOW)
+        made.add_certificate(certificate or V["certificates"]["epoch1"])
+        return made
 
 
-def changed(document: str, **changes: Any) -> str:
-    value = json.loads(document)
-    value.update(changes)
-    return canon(value)
+class Fixtures:
+    @pytest.fixture
+    def signatures_pass(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            P256, "verify", staticmethod(lambda algorithm, key, message, signature: True)
+        )
 
 
-def with_bytes(record: bytes, at: int, value: int) -> bytes:
-    made = bytearray(record)
-    made[at] = value
-    return bytes(made)
-
-
-@pytest.fixture
-def signatures_pass(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        P256, "verify", staticmethod(lambda algorithm, key, message, signature: True)
-    )
-
-
-def believe(trust: AnalysisTrust, document: str, **override: Any):
-    subject = {**SUBJECT, **override}
-    return trust.believe(
-        document,
-        ecosystem=subject["ecosystem"],
-        name=subject["name"],
-        version=subject["version"],
-        sample_sha256=subject["sample_sha256"],
-        now=NOW,
-    )
-
-
-def trusting(*lists: str, certificate: str | None = None) -> AnalysisTrust:
-    held = RevocationState(ROOT)
-    for name in lists:
-        held.accept_root(V["lists"][name])
-    made = AnalysisTrust(ROOT, held, published_at=NOW)
-    made.add_certificate(certificate or V["certificates"]["epoch1"])
-    return made
-
-
-class TestCanonicalDocuments:
+class TestCanonicalDocuments(Fixtures):
     def test_a_value_nested_deeper_than_sixteen_levels_is_refused(self) -> None:
         value: Any = 1
         for _ in range(Canonical.MAX_DEPTH + 2):
@@ -150,7 +153,7 @@ class TestCanonicalDocuments:
         assert Canonical.whole(MAX_TIME, 0) == MAX_TIME
 
 
-class TestTheSignatureCheck:
+class TestTheSignatureCheck(Fixtures):
     def test_another_algorithm_a_malformed_key_and_a_key_of_another_size_are_each_not_verified(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -163,21 +166,21 @@ class TestTheSignatureCheck:
         assert P256.verify(ALGORITHM, key, b"m", b"s") is False
 
 
-class TestTheRecord:
+class TestTheRecord(Fixtures):
     @pytest.mark.parametrize(
         ("record", "now", "reason"),
         [
             (RECORD[:-1], NOW, "record length"),
             ("text", NOW, "record length"),
             (b"XXXX" + RECORD[4:], NOW, "record format"),
-            (with_bytes(RECORD, 4, 9), NOW, "record format"),
-            (with_bytes(RECORD, 400, 1), NOW, "record padding"),
+            (Kit.with_bytes(RECORD, 4, 9), NOW, "record format"),
+            (Kit.with_bytes(RECORD, 400, 1), NOW, "record padding"),
             (RECORD[:24] + RECORD[28:32] + RECORD[28:32] + RECORD[32:], NOW, "record window"),
             (RECORD, 2**32 - 1, "expired"),
             (RECORD, int.from_bytes(RECORD[24:28], "big") - 1_000, "issued in the future"),
-            (with_bytes(RECORD, 5, 9), NOW, "verdict code"),
-            (with_bytes(RECORD, 10, 0), NOW, "run count"),
-            (with_bytes(RECORD, 10, 3), NOW, "run count"),
+            (Kit.with_bytes(RECORD, 5, 9), NOW, "verdict code"),
+            (Kit.with_bytes(RECORD, 10, 0), NOW, "run count"),
+            (Kit.with_bytes(RECORD, 10, 3), NOW, "run count"),
         ],
     )
     def test_a_record_that_is_cut_altered_expired_or_from_the_future_is_refused_by_name(
@@ -196,7 +199,7 @@ class TestTheRecord:
         assert listing.revokes(fields) == "epoch"
 
 
-class TestSubjects:
+class TestSubjects(Fixtures):
     def test_an_ecosystem_the_schema_does_not_name_or_text_that_is_not_ascii_or_too_long_has_no_digest(
         self,
     ) -> None:
@@ -208,7 +211,7 @@ class TestSubjects:
         assert Subject.digest("PyPI", "a", "1") == Subject.digest("pypi", "a", "1")
 
 
-class TestTheRootKey:
+class TestTheRootKey(Fixtures):
     @pytest.mark.parametrize(
         "root",
         [
@@ -229,7 +232,7 @@ class TestTheRootKey:
         assert RootKey.from_feed_root(root) == ROOT
 
 
-class TestCertificates:
+class TestCertificates(Fixtures):
     EPOCH = json.loads(V["certificates"]["epoch1"])
 
     @pytest.mark.parametrize(
@@ -245,30 +248,32 @@ class TestCertificates:
         self, change: dict[str, Any]
     ) -> None:
         with pytest.raises(AnalysisRefused, match=r"certificate (fields|window)"):
-            EpochCertificate.from_document(canon({**self.EPOCH, **change}))
+            EpochCertificate.from_document(Kit.canon({**self.EPOCH, **change}))
 
     def test_a_certificate_with_a_missing_field_is_refused(self) -> None:
         value = {k: v for k, v in self.EPOCH.items() if k != "epoch"}
         with pytest.raises(AnalysisRefused, match="certificate fields"):
-            EpochCertificate.from_document(canon(value))
+            EpochCertificate.from_document(Kit.canon(value))
 
     def test_the_vector_certificate_verifies_against_the_root(self) -> None:
         assert EpochCertificate.from_document(V["certificates"]["epoch1"]).signed_by(ROOT)
 
     def test_a_certificate_the_root_did_not_sign_is_refused(self) -> None:
         with pytest.raises(AnalysisRefused, match="certificate signature"):
-            trusting().add_certificate(V["certificates"]["by_stranger"])
+            Kit.trusting().add_certificate(V["certificates"]["by_stranger"])
 
     def test_an_epoch_that_already_names_another_key_is_refused(
         self, signatures_pass: None
     ) -> None:
-        made = trusting()
+        made = Kit.trusting()
         with pytest.raises(AnalysisRefused, match="already names another key"):
-            made.add_certificate(canon({**self.EPOCH, "not_after": self.EPOCH["not_after"] + 1}))
+            made.add_certificate(
+                Kit.canon({**self.EPOCH, "not_after": self.EPOCH["not_after"] + 1})
+            )
         made.add_certificate(V["certificates"]["epoch1"])
 
 
-class TestDelegateCertificates:
+class TestDelegateCertificates(Fixtures):
     DELEGATE = json.loads(V["lists"]["delegated_serial3"])["certificate"]
 
     @pytest.mark.parametrize(
@@ -301,7 +306,7 @@ class TestDelegateCertificates:
                 DelegateCertificate.from_value({**self.DELEGATE, **window})
 
 
-class TestRootLists:
+class TestRootLists(Fixtures):
     LIST = json.loads(V["lists"]["serial2"])
 
     @pytest.mark.parametrize(
@@ -341,31 +346,31 @@ class TestRootLists:
         self, change: dict[str, Any], reason: str
     ) -> None:
         with pytest.raises(AnalysisRefused, match=reason):
-            Revocations.from_root_document(canon({**self.LIST, **change}), ROOT)
+            Revocations.from_root_document(Kit.canon({**self.LIST, **change}), ROOT)
 
     def test_a_signature_that_is_not_the_roots_is_refused_by_name(self) -> None:
         with pytest.raises(AnalysisRefused, match="list signature"):
-            Revocations.from_root_document(canon({**self.LIST, "signature": "00"}), ROOT)
+            Revocations.from_root_document(Kit.canon({**self.LIST, "signature": "00"}), ROOT)
 
 
-class TestDelegatedLists:
+class TestDelegatedLists(Fixtures):
     LIST = json.loads(V["lists"]["delegated_serial3"])
 
     @pytest.mark.parametrize("change", [{"extra": 1}, {"type": "other"}])
     def test_a_delegated_list_of_the_wrong_fields_is_refused(self, change: dict[str, Any]) -> None:
         with pytest.raises(AnalysisRefused, match="delegated list fields"):
-            Revocations.from_delegated_document(canon({**self.LIST, **change}), ROOT)
+            Revocations.from_delegated_document(Kit.canon({**self.LIST, **change}), ROOT)
 
     def test_a_delegate_certificate_the_root_did_not_sign_is_refused(self) -> None:
         certificate = {**self.LIST["certificate"], "signature": "00"}
         with pytest.raises(AnalysisRefused, match="delegate certificate signature"):
             Revocations.from_delegated_document(
-                canon({**self.LIST, "certificate": certificate}), ROOT
+                Kit.canon({**self.LIST, "certificate": certificate}), ROOT
             )
 
     def test_a_list_signature_that_is_not_the_delegates_is_refused(self) -> None:
         with pytest.raises(AnalysisRefused, match="delegated list signature"):
-            Revocations.from_delegated_document(canon({**self.LIST, "signature": "00"}), ROOT)
+            Revocations.from_delegated_document(Kit.canon({**self.LIST, "signature": "00"}), ROOT)
 
     def test_a_list_issued_outside_the_delegates_certificate_is_not_in_force(
         self, signatures_pass: None
@@ -373,10 +378,10 @@ class TestDelegatedLists:
         certificate = self.LIST["certificate"]
         late = {**self.LIST, "issued_at": certificate["not_after"] + 1}
         with pytest.raises(AnalysisRefused, match="not in force"):
-            Revocations.from_delegated_document(canon(late), ROOT)
+            Revocations.from_delegated_document(Kit.canon(late), ROOT)
 
 
-class TestTheListsASiteHolds:
+class TestTheListsASiteHolds(Fixtures):
     @staticmethod
     def state(*lists: str) -> RevocationState:
         held = RevocationState(ROOT)
@@ -391,7 +396,7 @@ class TestTheListsASiteHolds:
         held.floor = (0, "")
         other = {**json.loads(V["lists"]["serial2"]), "images": []}
         with pytest.raises(AnalysisRefused, match="one serial, two contents"):
-            held.accept_root(canon(other))
+            held.accept_root(Kit.canon(other))
 
     def test_an_older_serial_is_a_rollback_even_when_the_floor_is_forgotten(self) -> None:
         held = self.state("serial2")
@@ -414,7 +419,7 @@ class TestTheListsASiteHolds:
         newer["rescinded"] = [dict(newer["hosts"][0])]
         newer["hosts"] = []
         with pytest.raises(AnalysisRefused, match="only an entry the delegate alone added"):
-            held.accept_root(canon(newer))
+            held.accept_root(Kit.canon(newer))
 
     def test_a_newer_list_that_drops_an_earlier_revocation_is_refused(
         self, signatures_pass: None
@@ -424,7 +429,7 @@ class TestTheListsASiteHolds:
         newer["serial"] = 5
         newer["images"] = []
         with pytest.raises(AnalysisRefused, match="an earlier revocation is gone"):
-            held.accept_root(canon(newer))
+            held.accept_root(Kit.canon(newer))
 
     def test_a_delegated_list_needs_a_root_list_under_it(self) -> None:
         with pytest.raises(AnalysisRefused, match="needs a root list under it"):
@@ -443,7 +448,7 @@ class TestTheListsASiteHolds:
         held = self.state("serial2")
         old = {**json.loads(V["lists"]["delegated_serial3"]), "serial": 2}
         with pytest.raises(AnalysisRefused, match="rollback"):
-            held.accept_delegated(canon(old))
+            held.accept_delegated(Kit.canon(old))
 
     def test_a_delegated_list_that_changes_more_than_host_entries_is_refused(
         self, signatures_pass: None
@@ -451,7 +456,7 @@ class TestTheListsASiteHolds:
         held = self.state("serial2")
         wider = {**json.loads(V["lists"]["delegated_serial3"]), "images": []}
         with pytest.raises(AnalysisRefused, match="may only add host entries"):
-            held.accept_delegated(canon(wider))
+            held.accept_delegated(Kit.canon(wider))
 
     def test_no_root_list_is_not_fresh_and_an_old_one_is_too_old(self) -> None:
         with pytest.raises(AnalysisRefused, match="no revocation list"):
@@ -461,33 +466,42 @@ class TestTheListsASiteHolds:
             held.require_fresh(held.root_list.issued_at + RevocationState.MAX_LIST_AGE + 1)  # type: ignore[union-attr]
 
 
-class TestTheEnvelope:
+class TestTheEnvelope(Fixtures):
     @pytest.mark.parametrize(
         ("document", "reason"),
         [
-            (changed(V["verdicts"]["malicious_two_runs"]["document"], extra=1), "envelope fields"),
             (
-                changed(V["verdicts"]["malicious_two_runs"]["document"], type="other"),
+                Kit.changed(V["verdicts"]["malicious_two_runs"]["document"], extra=1),
                 "envelope fields",
             ),
             (
-                changed(V["verdicts"]["malicious_two_runs"]["document"], signature=""),
+                Kit.changed(V["verdicts"]["malicious_two_runs"]["document"], type="other"),
+                "envelope fields",
+            ),
+            (
+                Kit.changed(V["verdicts"]["malicious_two_runs"]["document"], signature=""),
                 "signature length",
             ),
             (
-                changed(V["verdicts"]["malicious_two_runs"]["document"], signature="00" * 513),
+                Kit.changed(V["verdicts"]["malicious_two_runs"]["document"], signature="00" * 513),
                 "signature length",
             ),
-            (changed(V["verdicts"]["malicious_two_runs"]["document"], log_index=-1), "number"),
-            (changed(V["verdicts"]["malicious_two_runs"]["document"], epoch=2), "different epochs"),
-            (changed(V["verdicts"]["malicious_two_runs"]["document"], record="00"), "hex length"),
+            (Kit.changed(V["verdicts"]["malicious_two_runs"]["document"], log_index=-1), "number"),
+            (
+                Kit.changed(V["verdicts"]["malicious_two_runs"]["document"], epoch=2),
+                "different epochs",
+            ),
+            (
+                Kit.changed(V["verdicts"]["malicious_two_runs"]["document"], record="00"),
+                "hex length",
+            ),
         ],
     )
     def test_an_envelope_that_is_not_the_one_shape_is_refused_by_name(
         self, document: str, reason: str
     ) -> None:
         with pytest.raises(AnalysisRefused, match=reason):
-            believe(trusting("serial2"), document)
+            Kit.believe(Kit.trusting("serial2"), document)
 
     def test_a_certificate_whose_window_does_not_hold_the_records_issue_time_is_refused(
         self, signatures_pass: None
@@ -497,26 +511,27 @@ class TestTheEnvelope:
             "not_before": NOW + 10_000,
             "not_after": NOW + 20_000,
         }
-        made = trusting("serial2", certificate=canon(later))
+        made = Kit.trusting("serial2", certificate=Kit.canon(later))
         with pytest.raises(AnalysisRefused, match="outside the epoch's window"):
-            believe(made, V["verdicts"]["malicious_two_runs"]["document"])
+            Kit.believe(made, V["verdicts"]["malicious_two_runs"]["document"])
 
     def test_a_record_for_another_ecosystem_with_the_right_subject_is_refused(
         self, signatures_pass: None
     ) -> None:
-        document = changed(
-            V["verdicts"]["malicious_two_runs"]["document"], record=with_bytes(RECORD, 7, 2).hex()
+        document = Kit.changed(
+            V["verdicts"]["malicious_two_runs"]["document"],
+            record=Kit.with_bytes(RECORD, 7, 2).hex(),
         )
         with pytest.raises(AnalysisRefused, match="another ecosystem"):
-            believe(trusting("serial2"), document)
+            Kit.believe(Kit.trusting("serial2"), document)
 
     @pytest.mark.parametrize("label", ["zz", "not hex", "1"])
     def test_a_sample_label_that_is_not_hex_is_refused_by_name(
         self, label: str, signatures_pass: None
     ) -> None:
         with pytest.raises(AnalysisRefused, match="sample hash label"):
-            believe(
-                trusting("serial2"),
+            Kit.believe(
+                Kit.trusting("serial2"),
                 V["verdicts"]["malicious_two_runs"]["document"],
                 sample_sha256=label,
             )
@@ -529,11 +544,11 @@ class TestTheEnvelope:
         made = AnalysisTrust(ROOT, held, published_at=NOW)
         made.add_certificate(V["certificates"]["epoch1"])
         with pytest.raises(AnalysisRefused, match="revoked by epoch"):
-            believe(made, V["verdicts"]["malicious_two_runs"]["document"])
+            Kit.believe(made, V["verdicts"]["malicious_two_runs"]["document"])
 
     def test_a_good_verdict_is_still_believed_through_the_real_checks(self) -> None:
-        believed = believe(
-            trusting("serial1", "serial2"), V["verdicts"]["malicious_two_runs"]["document"]
+        believed = Kit.believe(
+            Kit.trusting("serial1", "serial2"), V["verdicts"]["malicious_two_runs"]["document"]
         )
         assert (believed.verdict, believed.run_count) == ("malicious", 2)
         assert (

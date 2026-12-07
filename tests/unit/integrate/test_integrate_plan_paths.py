@@ -20,8 +20,10 @@ if TYPE_CHECKING:
     from cordon_scanner.integrate.pin import ScannerPin
 
 
-def plan_in(root: Path) -> Plan:
-    return Plan(root, "0.8.0")
+class Kit:
+    @staticmethod
+    def plan_in(root: Path) -> Plan:
+        return Plan(root, "0.8.0")
 
 
 class TestAnEcosystemTheProjectDoesNotUse:
@@ -63,7 +65,7 @@ class TestTheGitlabStage:
     ) -> None:
         if pipeline is not None:
             (tmp_path / ".gitlab-ci.yml").write_text(pipeline, encoding="utf-8")
-        assert plan_in(tmp_path)._gitlab_stage(".gitlab-ci.yml") == stage
+        assert Kit.plan_in(tmp_path)._gitlab_stage(".gitlab-ci.yml") == stage
 
 
 class TestAWholeFileThatExists:
@@ -79,19 +81,19 @@ class TestAWholeFileThatExists:
 
     def test_a_file_identical_to_what_would_be_written_is_unchanged(self, tmp_path: Path) -> None:
         (tmp_path / "tool.json").write_text("{\n}\n", encoding="utf-8")
-        plan = plan_in(tmp_path)
+        plan = Kit.plan_in(tmp_path)
         plan._add_whole(self.write())
         assert plan.changes[0].outcome.change is Change.UNCHANGED
 
     def test_a_file_that_differs_is_left_alone_and_reported_as_edited(self, tmp_path: Path) -> None:
         (tmp_path / "tool.json").write_text('{"mine": 1}\n', encoding="utf-8")
-        plan = plan_in(tmp_path)
+        plan = Kit.plan_in(tmp_path)
         plan._add_whole(self.write())
         assert plan.changes[0].outcome.change is Change.EDITED_BY_HAND
         assert plan.changes[0].outcome.text == '{"mine": 1}\n'
 
     def test_a_missing_file_is_created(self, tmp_path: Path) -> None:
-        plan = plan_in(tmp_path)
+        plan = Kit.plan_in(tmp_path)
         plan._add_whole(self.write())
         assert plan.changes[0].outcome.change is Change.CREATE
 
@@ -100,7 +102,7 @@ class TestFilesThatCannotBeReadOrWritten:
     def test_a_path_that_is_a_directory_is_a_named_refusal(self, tmp_path: Path) -> None:
         (tmp_path / "pipeline.yml").mkdir()
         with pytest.raises(ConfigError, match=r"cannot read pipeline\.yml"):
-            plan_in(tmp_path)._read("pipeline.yml")
+            Kit.plan_in(tmp_path)._read("pipeline.yml")
 
     def test_a_write_that_fails_leaves_no_temporary_file_and_the_error_reaches_the_caller(
         self, tmp_path: Path

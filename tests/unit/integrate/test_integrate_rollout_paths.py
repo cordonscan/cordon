@@ -65,24 +65,27 @@ class FakePlan:
         self.applied += 1
 
 
-def change(path: str, kind: Change = Change.ADD, text: str = "") -> Any:
-    lines = [SimpleNamespace(text=part) for part in text.splitlines()]
-    return SimpleNamespace(path=path, outcome=SimpleNamespace(change=kind), lines=lines)
+class Kit:
+    @staticmethod
+    def change(path: str, kind: Change = Change.ADD, text: str = "") -> Any:
+        lines = [SimpleNamespace(text=part) for part in text.splitlines()]
+        return SimpleNamespace(path=path, outcome=SimpleNamespace(change=kind), lines=lines)
 
 
-@pytest.fixture(autouse=True)
-def recorders(monkeypatch: pytest.MonkeyPatch) -> None:
-    CALLS.clear()
-    RecordingGit.answer_branch = "main\n"
-    monkeypatch.setattr(rollout_module, "GitRepository", RecordingGit)
-    monkeypatch.setattr(rollout_module, "CodeHost", RecordingHost)
+class Fixtures:
+    @pytest.fixture(autouse=True)
+    def recorders(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        CALLS.clear()
+        RecordingGit.answer_branch = "main\n"
+        monkeypatch.setattr(rollout_module, "GitRepository", RecordingGit)
+        monkeypatch.setattr(rollout_module, "CodeHost", RecordingHost)
 
 
-class TestTheDevelopersCheckout:
+class TestTheDevelopersCheckout(Fixtures):
     def test_a_repository_already_integrated_is_skipped_and_nothing_is_run_but_the_remote_read(
         self,
     ) -> None:
-        plan = FakePlan([change("INTEGRATION.md", Change.UNCHANGED)])
+        plan = FakePlan([Kit.change("INTEGRATION.md", Change.UNCHANGED)])
         outcome = Rollout(lambda root: plan).open_here(Path("/repo"))  # type: ignore[arg-type, return-value]
         assert (outcome.repository, outcome.result) == ("acme/app", "skipped")
         assert plan.applied == 0
@@ -93,8 +96,8 @@ class TestTheDevelopersCheckout:
     ) -> None:
         plan = FakePlan(
             [
-                change("INTEGRATION.md", Change.CREATE, "# Cordon\nwhat ran"),
-                change("a.yml", Change.ADD),
+                Kit.change("INTEGRATION.md", Change.CREATE, "# Cordon\nwhat ran"),
+                Kit.change("a.yml", Change.ADD),
             ]
         )
         outcome = Rollout(lambda root: plan).open_here(Path("/repo"))  # type: ignore[arg-type, return-value]
@@ -110,7 +113,7 @@ class TestTheDevelopersCheckout:
         assert pr[3] == "# Cordon\nwhat ran\n"
 
 
-class TestOneClonedRepository:
+class TestOneClonedRepository(Fixtures):
     @staticmethod
     def host() -> RecordingHost:
         return RecordingHost(
@@ -129,7 +132,7 @@ class TestOneClonedRepository:
 
     def test_a_clone_that_needs_nothing_is_skipped(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.remote_for(monkeypatch)
-        plan = FakePlan([change("a.yml", Change.UNCHANGED)])
+        plan = FakePlan([Kit.change("a.yml", Change.UNCHANGED)])
         outcome = Rollout(lambda root: plan)._one(self.host(), "acme/x")  # type: ignore[arg-type, return-value]
         assert (outcome.result, outcome.detail) == ("skipped", "already integrated and current")
         assert plan.applied == 0
@@ -138,7 +141,7 @@ class TestOneClonedRepository:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         self.remote_for(monkeypatch)
-        plan = FakePlan([change("a.yml", Change.EDITED_BY_HAND)], blocked=True)
+        plan = FakePlan([Kit.change("a.yml", Change.EDITED_BY_HAND)], blocked=True)
         outcome = Rollout(lambda root: plan)._one(self.host(), "acme/x")  # type: ignore[arg-type, return-value]
         assert outcome.result == "failed"
         assert "edited by hand" in outcome.detail
@@ -149,7 +152,7 @@ class TestOneClonedRepository:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         self.remote_for(monkeypatch)
-        plan = FakePlan([change("a.yml", Change.ADD)])
+        plan = FakePlan([Kit.change("a.yml", Change.ADD)])
         outcome = Rollout(lambda root: plan)._one(self.host(), "acme/x")  # type: ignore[arg-type, return-value]
         assert outcome.result == "opened"
         assert outcome.detail.endswith("base=main")
@@ -165,11 +168,11 @@ class TestOneClonedRepository:
     ) -> None:
         self.remote_for(monkeypatch)
         RecordingGit.answer_branch = "\n"
-        outcome = Rollout(lambda root: FakePlan([change("a.yml")]))._one(self.host(), "acme/x")  # type: ignore[arg-type, return-value]
+        outcome = Rollout(lambda root: FakePlan([Kit.change("a.yml")]))._one(self.host(), "acme/x")  # type: ignore[arg-type, return-value]
         assert outcome.detail.endswith("base=trunk")
 
 
-class TestTheStateFile:
+class TestTheStateFile(Fixtures):
     def test_a_state_file_that_is_not_json_is_refused_by_name(self, tmp_path: Path) -> None:
         state = tmp_path / "state.json"
         state.write_text("{not json", encoding="utf-8")

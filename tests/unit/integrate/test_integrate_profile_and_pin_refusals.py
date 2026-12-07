@@ -24,12 +24,14 @@ KEYS = {"org-key": FeedKit.public_key(SEED).hex()}
 GOOD = {"type": PROFILE_TYPE, "org": "acme", "mode": "warn", "fail_on": "high"}
 
 
-def envelope(payload: bytes, signatures: Any = None) -> bytes:
-    if signatures is None:
-        signatures = [{"keyid": "org-key", "sig": FeedKit.sign(SEED, payload).hex()}]
-    return json.dumps(
-        {"payload": base64.b64encode(payload).decode(), "signatures": signatures}
-    ).encode()
+class Kit:
+    @staticmethod
+    def envelope(payload: bytes, signatures: Any = None) -> bytes:
+        if signatures is None:
+            signatures = [{"keyid": "org-key", "sig": FeedKit.sign(SEED, payload).hex()}]
+        return json.dumps(
+            {"payload": base64.b64encode(payload).decode(), "signatures": signatures}
+        ).encode()
 
 
 class TestProfileRefusals:
@@ -56,35 +58,35 @@ class TestProfileRefusals:
             {"keyid": "org-key", "sig": "zz"},
         ]
         with pytest.raises(ConfigError, match="not signed by a pinned"):
-            Profiles.verify(envelope(payload, mixed), KEYS)
+            Profiles.verify(Kit.envelope(payload, mixed), KEYS)
         with pytest.raises(ConfigError, match="not signed by a pinned"):
-            Profiles.verify(envelope(payload, "a string"), KEYS)
+            Profiles.verify(Kit.envelope(payload, "a string"), KEYS)
 
     def test_a_valid_entry_after_the_ones_to_skip_is_used(self) -> None:
         payload = json.dumps(GOOD).encode()
         good = {"keyid": "org-key", "sig": FeedKit.sign(SEED, payload).hex()}
         profile = Profiles.verify(
-            envelope(payload, ["junk", {"keyid": "stranger", "sig": "00"}, good]), KEYS
+            Kit.envelope(payload, ["junk", {"keyid": "stranger", "sig": "00"}, good]), KEYS
         )
         assert (profile.mode, profile.key_id) == ("warn", "org-key")
 
     def test_signed_content_that_is_not_json_is_refused(self) -> None:
         with pytest.raises(ConfigError, match="not JSON"):
-            Profiles.verify(envelope(b"\xff not json"), KEYS)
+            Profiles.verify(Kit.envelope(b"\xff not json"), KEYS)
 
     @pytest.mark.parametrize(
         "body", [{**GOOD, "type": "something.else"}, ["a list"], {"org": "acme"}]
     )
     def test_a_signed_document_of_another_type_is_refused(self, body: Any) -> None:
         with pytest.raises(ConfigError, match=r"is not a cordon\.integrate-profile/v1 document"):
-            Profiles.verify(envelope(json.dumps(body).encode()), KEYS)
+            Profiles.verify(Kit.envelope(json.dumps(body).encode()), KEYS)
 
     @pytest.mark.parametrize("change", [{"mode": "loud"}, {"fail_on": "none"}])
     def test_a_mode_or_threshold_cordon_does_not_know_is_refused(
         self, change: dict[str, str]
     ) -> None:
         with pytest.raises(ConfigError, match="not one Cordon knows"):
-            Profiles.verify(envelope(json.dumps({**GOOD, **change}).encode()), KEYS)
+            Profiles.verify(Kit.envelope(json.dumps({**GOOD, **change}).encode()), KEYS)
 
 
 class Reply(io.BytesIO):

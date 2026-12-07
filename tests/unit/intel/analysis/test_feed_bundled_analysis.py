@@ -15,15 +15,17 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def serving(monkeypatch: pytest.MonkeyPatch, path: Path | None) -> None:
-    monkeypatch.setattr(AdvisoryFiles, "trusted_user_file", staticmethod(lambda name: path))
+class Kit:
+    @staticmethod
+    def serving(monkeypatch: pytest.MonkeyPatch, path: Path | None) -> None:
+        monkeypatch.setattr(AdvisoryFiles, "trusted_user_file", staticmethod(lambda name: path))
 
 
 class TestTheBundledFile:
     def test_a_bundle_with_no_analysis_file_has_nothing(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        serving(monkeypatch, None)
+        Kit.serving(monkeypatch, None)
         assert FeedStore._bundled_analysis() is None
         assert FeedStore._bundled_analysis_records("npm") == []
 
@@ -32,21 +34,21 @@ class TestTheBundledFile:
     ) -> None:
         file = tmp_path / "analysis.json"
         file.write_text("{not json", encoding="utf-8")
-        serving(monkeypatch, file)
+        Kit.serving(monkeypatch, file)
         with pytest.raises(FeedError, match=r"analysis\.json is not valid JSON"):
             FeedStore._bundled_analysis()
 
     def test_a_file_that_cannot_be_read_is_the_same_named_feed_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        serving(monkeypatch, tmp_path / "missing.json")
+        Kit.serving(monkeypatch, tmp_path / "missing.json")
         with pytest.raises(FeedError, match=r"analysis\.json is not valid JSON"):
             FeedStore._bundled_analysis()
 
     def test_a_file_that_cannot_be_read_gives_no_records_instead_of_stopping_the_scan(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        serving(monkeypatch, tmp_path / "missing.json")
+        Kit.serving(monkeypatch, tmp_path / "missing.json")
         assert FeedStore._bundled_analysis_records("npm") == []
 
 
@@ -72,5 +74,5 @@ class TestTheRecordsItHolds:
     ) -> None:
         file = tmp_path / "analysis.json"
         file.write_text(json.dumps(document), encoding="utf-8")
-        serving(monkeypatch, file)
+        Kit.serving(monkeypatch, file)
         assert FeedStore._bundled_analysis_records("npm") == expected
