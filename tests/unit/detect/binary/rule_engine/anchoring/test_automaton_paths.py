@@ -83,6 +83,12 @@ class TestWhichMatcherRuns:
         monkeypatch.setenv("CORDON_NO_NATIVE", "1")
         assert Native.load()[2] == "off"
 
+    def test_an_extension_that_was_not_built_is_not_used(self, monkeypatch) -> None:
+        monkeypatch.delenv("CORDON_NO_NATIVE", raising=False)
+        monkeypatch.setitem(sys.modules, MODULE, None)
+        module, why, case = Native.load()
+        assert module is None and case == "absent" and "not built" in why
+
     def test_an_extension_from_another_build_is_not_used(self, monkeypatch) -> None:
         monkeypatch.delenv("CORDON_NO_NATIVE", raising=False)
         StandIn.installed(monkeypatch, StandIn.module(ABI=Native.ABI + 1))

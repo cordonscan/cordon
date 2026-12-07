@@ -9,7 +9,10 @@ and nothing else; the rest of `node_modules` stays pruned and the scan still say
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
+
+import pytest
 
 from cordon_scanner.foundation.files.walk import Walker
 
@@ -80,3 +83,85 @@ class TestAnInstallScriptInADependency:
         folder.mkdir(parents=True)
         (folder / "package.json").write_text("{not json", encoding="utf-8")
         assert not any(n.startswith("node_modules/") for n in Tree.names(Walker(), tmp_path))
+
+
+class TestWhatTheWalkCannotReadOrWillNotRead:
+    def test_hidden_folders_are_not_packages(self, tmp_path: Path) -> None:
+        Tree.package(tmp_path, "tool", {"install": "node i.js"}, {"i.js": "1\n"})
+        Tree.package(tmp_path, ".bin", {"install": "node i.js"}, {"i.js": "1\n"})
+        found = Tree.names(Walker(), tmp_path)
+        assert "node_modules/tool/i.js" in found
+        assert not any(name.startswith("node_modules/.bin/") for name in found)
+
+    def test_a_node_modules_that_cannot_be_listed_is_an_error_not_a_crash(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        Tree.package(tmp_path, "tool", {"install": "node i.js"}, {"i.js": "1\n"})
+        real = Path.iterdir
+
+        def iterdir(self: Path) -> Iterator[Path]:
+            if self.name == "node_modules":
+                raise PermissionError(13, "denied")
+            return real(self)
+
+        monkeypatch.setattr(Path, "iterdir", iterdir)
+        walker = Walker()
+        found = Tree.names(walker, tmp_path)
+        assert not any("tool" in name for name in found)
+        assert any("node_modules" in error.path for error in walker.stats.errors)
+
+    def test_a_scope_that_cannot_be_listed_is_passed_over(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        Tree.package(tmp_path, "@scope/tool", {"install": "node i.js"}, {"i.js": "1\n"})
+        Tree.package(tmp_path, "plain", {"install": "node i.js"}, {"i.js": "1\n"})
+        real = Path.iterdir
+
+        def iterdir(self: Path) -> Iterator[Path]:
+            if self.name == "@scope":
+                raise PermissionError(13, "denied")
+            return real(self)
+
+        monkeypatch.setattr(Path, "iterdir", iterdir)
+        found = Tree.names(Walker(), tmp_path)
+        assert "node_modules/plain/i.js" in found
+        assert not any("@scope" in name for name in found)
+
+    def test_more_packages_than_the_walk_reads_hooks_of_is_an_error_naming_the_cap(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        for name in ("a", "b", "c"):
+            Tree.package(tmp_path, name, {"install": "node i.js"}, {"i.js": "1\n"})
+        monkeypatch.setattr(Walker, "MAX_VENDORED_PACKAGES", 1)
+        walker = Walker()
+        found = Tree.names(walker, tmp_path)
+        assert "node_modules/a/i.js" in found
+        assert "node_modules/b/i.js" not in found
+        assert any(
+            "more packages than the walk reads" in error.detail for error in walker.stats.errors
+        )
+
+    def test_a_manifest_that_is_a_link_or_too_large_is_not_read(self, tmp_path: Path) -> None:
+        Tree.package(tmp_path, "linked", {"install": "node i.js"}, {"i.js": "1\n"})
+        manifest = tmp_path / "node_modules" / "linked" / "package.json"
+        real = tmp_path / "elsewhere.json"
+        manifest.rename(real)
+        manifest.symlink_to(real)
+        Tree.package(tmp_path, "huge", {"install": "node i.js"}, {"i.js": "1\n"})
+        huge = tmp_path / "node_modules" / "huge" / "package.json"
+        huge.write_text(
+            json.dumps({"scripts": {"install": "node i.js"}, "pad": "x" * 300_000}),
+            encoding="utf-8",
+        )
+        found = Tree.names(Walker(), tmp_path)
+        assert not any(
+            name.startswith(("node_modules/linked/", "node_modules/huge/")) for name in found
+        )
+
+    def test_a_script_that_names_a_file_that_is_not_there_adds_only_the_manifest(
+        self, tmp_path: Path
+    ) -> None:
+        Tree.package(tmp_path, "tool", {"install": "node missing.js"}, {})
+        found = Tree.names(Walker(), tmp_path)
+        assert "node_modules/tool/package.json" in found
+        assert "node_modules/tool/missing.js" not in found

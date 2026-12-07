@@ -451,6 +451,16 @@ class TestStartStacks:
         finally:
             StartStacks.disarm(armed)
 
+    def test_where_there_is_no_timer_signal_the_watchdog_thread_dumps_and_is_cancelled(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        from cordon_scanner.engine.isolation.supervisor import StartStacks
+
+        monkeypatch.setattr(StartStacks, "TIMER_SIGNAL", None)
+        with (tmp_path / "stacks").open("w") as handle:
+            assert StartStacks._dump_after(600, handle) is None
+            StartStacks._cancel(None)
+
     def test_a_worker_forked_from_a_host_that_armed_faulthandler_starts(self, tmp_path) -> None:
         """A host that armed faulthandler's timed dump (pytest's faulthandler_timeout, any application) forks the
         template with that timer's lock held by a thread the fork does not copy. A worker arming its start stacks
@@ -634,3 +644,27 @@ class TestStartingUnderLoad:
         assert outcome.results == {} and outcome.unstarted == []
         assert sorted(outcome.failed) == [0, 1, 2]
         assert all("every worker slot ended" in outcome.failed[k] for k in (1, 2))
+
+
+class TestAReadyWorkersMemoryLimit:
+    def test_where_the_platform_reads_a_footprint_the_limit_is_the_workers_own_plus_the_allowance(
+        self, monkeypatch
+    ) -> None:
+        import types
+
+        from cordon_scanner.engine.isolation import supervisor as supervisor_module
+        from cordon_scanner.engine.isolation.supervisor import Supervisor
+
+        monkeypatch.setattr(supervisor_module.Footprint, "available", staticmethod(lambda: True))
+        monkeypatch.setattr(supervisor_module.Footprint, "of", staticmethod(lambda pid: 1000))
+        sup = types.SimpleNamespace(
+            bounds=types.SimpleNamespace(memory_bytes=500),
+            outcome=types.SimpleNamespace(isolation={}),
+        )
+        worker = types.SimpleNamespace(
+            ready=False, unit=None, process=types.SimpleNamespace(pid=7), footprint_limit=None
+        )
+        Supervisor._answer(sup, worker, ("ready", {"sandbox": "on"}))  # type: ignore[arg-type]
+        assert worker.ready is True
+        assert worker.footprint_limit == 1500
+        assert sup.outcome.isolation == {"sandbox": "on", "memory_limit": "enforced"}

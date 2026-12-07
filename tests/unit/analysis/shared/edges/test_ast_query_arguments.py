@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -87,3 +89,26 @@ class TestCallBound:
         monkeypatch.setattr(astquery, "MAX_CALLS", 2)
         query = AstQuery(calls=frozenset({"eval"}))
         assert Calls.kept(query, "eval(a); eval(b); eval(c); eval(d);") == 2
+
+
+class TestNestedCalls:
+    """A query that wants a call inside the argument: any argument when no index is named, else only that one."""
+
+    @staticmethod
+    def call(*groups: tuple[str, ...]) -> Any:
+        return SimpleNamespace(argument_calls=groups)
+
+    def test_with_no_index_a_call_in_any_argument_counts(self) -> None:
+        query = AstQuery(calls=frozenset(), argument_calls=frozenset({"os.getenv"}))
+        assert query._nests(self.call((), ("os.getenv",)))
+        assert not query._nests(self.call((), ("other",)))
+
+    def test_with_an_index_only_that_argument_counts(self) -> None:
+        query = AstQuery(
+            calls=frozenset(), argument_calls=frozenset({"os.getenv"}), argument_index=0
+        )
+        assert query._nests(self.call(("os.getenv",), ()))
+        assert not query._nests(self.call((), ("os.getenv",)))
+
+    def test_a_call_that_reports_no_nested_calls_never_matches(self) -> None:
+        assert not AstQuery(calls=frozenset(), argument_calls=frozenset({"x"}))._nests(object())

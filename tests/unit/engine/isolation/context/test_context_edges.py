@@ -83,6 +83,25 @@ class TestWhatTheParentRefuses:
         with pytest.raises(Refused, match=r"findings of the wrong shape"):
             ContextFacts._found("junk", set())
 
+    def test_inventory_hooks_that_are_absent_are_none_and_those_of_the_wrong_shape_are_refused(
+        self,
+    ) -> None:
+        assert ContextFacts._hooks(None) is None
+        with pytest.raises(Refused, match=r"inventory hooks of the wrong shape"):
+            ContextFacts._hooks("junk")
+        with pytest.raises(Refused, match=r"an inventory hook of the wrong shape"):
+            ContextFacts._hooks([1])
+
+    def test_a_finding_about_a_file_the_scan_does_not_hold_is_refused(self) -> None:
+        from cordon_scanner.foundation.results import OperationalFinding
+
+        finding = OperationalFinding.build(
+            path="pkg/other.py", rule_id="OPERATIONAL.X.Y", message="m", remediation="r"
+        )
+        with pytest.raises(Refused, match=r"a finding about a file the scan does not hold"):
+            ContextFacts._found([finding.to_dict()], {"pkg/a.py"})
+        assert len(ContextFacts._found([finding.to_dict()], {"pkg/other.py"})) == 1
+
     def test_an_archive_graph_with_other_sections_is_refused(self) -> None:
         with pytest.raises(Refused, match=r"an archive graph of the wrong shape"):
             ContextFacts._graph({"unknown": 1}, set())

@@ -97,6 +97,16 @@ class TestMatchCache:
             cache._path(ident, b"data").chmod(0o666)  # world-writable
         assert cache.get(ident, b"data") is None
 
+    def test_with_no_key_to_sign_with_nothing_is_kept(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cache = MatchCache(tmp_path / "m")
+        monkeypatch.setattr(cache.signer, "sign", lambda data: None)
+        ident = Kit.identity(Kit.write(tmp_path))
+        cache.put(ident, b"data", [Match("r", [], {}, [(0, "$a", b"d")])])
+        assert not (tmp_path / "m").exists()
+        assert cache.get(ident, b"data") is None
+
     def test_meta_values_keep_their_type(self, tmp_path: Path) -> None:
         cache = MatchCache(tmp_path / "m")
         ident = Kit.identity(Kit.write(tmp_path))

@@ -450,3 +450,13 @@ class TestWhatTheFactsRead:
         facts = TestWhatTheFactsRead.facts([quiet, loud])
         assert not any("SUSPECT.QUIET.001" in str(term) for term in facts.package)
         assert facts._capabilities["lib/a.js"] == {str(Capability.EXECUTE)}
+
+
+class TestNoRuleOverThePackage:
+    def test_a_rule_set_with_none_decides_nothing_and_reads_nothing(self) -> None:
+        from types import SimpleNamespace
+
+        from cordon_scanner.decide.package_rules import PackageRules
+
+        rules = SimpleNamespace(by_kind=lambda kind: ())
+        assert PackageRules.decide(rules, [], SimpleNamespace(), {}) == []  # type: ignore[arg-type]

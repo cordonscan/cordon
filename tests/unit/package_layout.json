@@ -2340,6 +2340,7 @@
     "test_window_run.py": "bench/measure",
     "test_windows.py": "foundation/files",
     "test_windows_acl.py": "foundation/files",
+    "test_windows_branches_on_posix.py": "foundation/files",
     "test_worker_facts.py": "engine/isolation",
     "test_worker_facts_refused.py": "engine/isolation",
     "test_workload_images.py": "ecosystems",

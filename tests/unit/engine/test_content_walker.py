@@ -7,6 +7,7 @@ toward the happy path.
 
 from __future__ import annotations
 
+import errno
 import os
 
 import pytest
@@ -188,6 +189,23 @@ class TestFileContentLoading(ContentWalkerFixtures):
             result = FileContent.load(path, path.name)
             assert isinstance(result, Skipped), path.name
             assert result.reason == SkipReason.NOT_REGULAR, path.name
+
+    def test_a_directory_that_cannot_be_opened_is_not_a_regular_file_rather_than_unreadable(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        """The path is a directory by the time it is opened (it was a file when it was examined): the open fails and the reason is
+        what the path is, not the open's error."""
+        folder = tmp_path / "folder"
+        folder.mkdir()
+
+        def refuse(path, flags, *args, **kwargs):
+            raise PermissionError(errno.EACCES, "denied")
+
+        monkeypatch.setattr(FileContent, "_examined", staticmethod(lambda real, rel: None))
+        monkeypatch.setattr("os.open", refuse)
+        result = FileContent.load(folder, "folder")
+        assert isinstance(result, Skipped)
+        assert result.reason == SkipReason.NOT_REGULAR
 
 
 class TestLanguageSniffing(ContentWalkerFixtures):
