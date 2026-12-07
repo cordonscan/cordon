@@ -60,7 +60,7 @@ class TestTheMatchBlock:
             load(pack("    match: just a string\n"))
 
     def test_a_match_key_nobody_knows_is_named(self) -> None:
-        with pytest.raises(RulePackError, match="unknown match key.*zzz"):
+        with pytest.raises(RulePackError, match=r"unknown match key.*zzz"):
             load(pack(REGEX + "      zzz: 1\n"))
 
     def test_a_composite_declared_for_the_repository_scope_is_refused_because_nothing_evaluates_it(
