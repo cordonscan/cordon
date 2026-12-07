@@ -13,16 +13,17 @@ from typing import Any
 import pytest
 
 from cordon_scanner.engine.isolation import supervisor as supervisor_module
-from cordon_scanner.engine.isolation.context import (
-    ContextFacts,
-    ContextRun,
-    ContextStage,
-    ContextWork,
-    Refused,
-)
+from cordon_scanner.engine.isolation.context import (ContextFacts, ContextRun,
+                                                     ContextStage, ContextWork,
+                                                     Refused)
 from cordon_scanner.engine.parallel import ParallelScanner
+from cordon_scanner.engine.pipeline.accumulator import Accumulator
 from cordon_scanner.foundation.config.settings import Config
 from cordon_scanner.foundation.limits import DEFAULT_LIMITS
+from cordon_scanner.foundation.models import (Category, Confidence, Evidence,
+                                              EvidenceKind, Explanation,
+                                              Finding, Location, RedactionMode,
+                                              RiskScore, Severity)
 
 
 @dataclass
@@ -170,3 +171,37 @@ class TestADocumentWhoseManifestsAreRefused:
         )
         accepted, why = ContextFacts.accept(json.dumps(doc), [], types.SimpleNamespace())  # type: ignore[arg-type]
         assert accepted is None and why == "a manifest entry of the wrong shape"
+
+
+class TestTheArchivesGraphAppliedByTheParent:
+    @staticmethod
+    def finding() -> Finding:
+        return Finding(
+            rule_id="PLANTED.GRAPH.001",
+            category=Category.SUSPICIOUS,
+            severity=Severity.LOW,
+            confidence=Confidence.LOW,
+            message="from the archive's graph",
+            location=Location(path="pkg/package.json"),
+            evidence=Evidence(kind=EvidenceKind.METADATA, match_hash="sha256:x", redaction=RedactionMode.NONE),
+            remediation="n/a",
+            explanation=Explanation(summary="s", matched_rule="PLANTED.GRAPH.001"),
+            risk=RiskScore(value=0, base=0, confidence_multiplier=1.0),
+            detector="planted-graph",
+        )
+
+    def test_the_findings_gaps_and_outside_records_the_worker_built_land_on_the_parents_accumulator(self) -> None:
+        stage = ContextStage(types.SimpleNamespace())  # type: ignore[arg-type]
+        found = self.finding()
+        stage.archive_graph = (["dep-a", "dep-b"], [found], False, [("OPERATIONAL.X.001", "pkg/lock")], ["outside-1"])
+        acc = Accumulator()
+        assert stage.archive_dependencies(acc) == ("dep-a", "dep-b")
+        assert acc.findings == [found] and acc.complete is False and acc.not_installed == ["outside-1"]
+        assert stage.archive_graph is None
+
+    def test_a_graph_taken_once_is_not_applied_twice(self) -> None:
+        stage = ContextStage(types.SimpleNamespace())  # type: ignore[arg-type]
+        stage.archive_graph = ([], [self.finding()], True, [], [])
+        acc = Accumulator()
+        stage.archive_dependencies(acc)
+        assert stage.archive_dependencies(acc) == () and len(acc.findings) == 1
