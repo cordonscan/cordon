@@ -167,14 +167,12 @@ class OsvDelta:
         A busy machine or network can time out one TLS handshake among dozens of parallel ones;
         that alone must not leave an ecosystem's advisories stale. An HTTP error, an oversized
         answer or a third failure is final."""
-        for wait in (*RETRY_WAITS, None):
+        for wait in RETRY_WAITS:
             try:
                 return OsvDelta._get_once(path, byte_range=byte_range, limit=limit)
             except _Transient:
-                if wait is None:
-                    raise
                 time.sleep(wait)
-        raise AssertionError("unreachable")
+        return OsvDelta._get_once(path, byte_range=byte_range, limit=limit)
 
     @staticmethod
     def _get_once(path: str, *, byte_range: tuple[int, int] | None, limit: int) -> bytes:

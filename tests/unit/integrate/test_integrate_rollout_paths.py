@@ -36,13 +36,13 @@ class RecordingGit:
 
 
 class RecordingHost:
-    def __init__(self, remote: Any, token: str = "t") -> None:
+    def __init__(self, remote: Any, token: str) -> None:
         self.remote = remote
         self.token = token
 
     @classmethod
     def for_remote(cls, remote: Any) -> RecordingHost:
-        return cls(remote)
+        return cls(remote, "unused")
 
     def default_branch(self) -> str:
         return "trunk"
@@ -79,15 +79,24 @@ def recorders(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class TestTheDevelopersCheckout:
-    def test_a_repository_already_integrated_is_skipped_and_nothing_is_run_but_the_remote_read(self) -> None:
+    def test_a_repository_already_integrated_is_skipped_and_nothing_is_run_but_the_remote_read(
+        self,
+    ) -> None:
         plan = FakePlan([change("INTEGRATION.md", Change.UNCHANGED)])
         outcome = Rollout(lambda root: plan).open_here(Path("/repo"))  # type: ignore[arg-type, return-value]
         assert (outcome.repository, outcome.result) == ("acme/app", "skipped")
         assert plan.applied == 0
         assert [c[0] for c in CALLS] == ["git"]
 
-    def test_a_change_is_branched_written_added_committed_pushed_and_opened_against_the_default_branch(self) -> None:
-        plan = FakePlan([change("INTEGRATION.md", Change.CREATE, "# Cordon\nwhat ran"), change("a.yml", Change.ADD)])
+    def test_a_change_is_branched_written_added_committed_pushed_and_opened_against_the_default_branch(
+        self,
+    ) -> None:
+        plan = FakePlan(
+            [
+                change("INTEGRATION.md", Change.CREATE, "# Cordon\nwhat ran"),
+                change("a.yml", Change.ADD),
+            ]
+        )
         outcome = Rollout(lambda root: plan).open_here(Path("/repo"))  # type: ignore[arg-type, return-value]
         assert outcome.result == "opened"
         assert outcome.detail.endswith("base=trunk")
@@ -104,34 +113,44 @@ class TestTheDevelopersCheckout:
 class TestOneClonedRepository:
     @staticmethod
     def host() -> RecordingHost:
-        return RecordingHost(SimpleNamespace(kind="github", host="github.com", path="-", clone_url=""), "t")
+        return RecordingHost(
+            SimpleNamespace(kind="github", host="github.com", path="-", clone_url=""), "unused"
+        )
 
     @staticmethod
     def remote_for(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
-            rollout_module, "Remote", lambda kind, host, path: SimpleNamespace(kind=kind, host=host, path=path, clone_url=f"https://{host}/{path}.git")
+            rollout_module,
+            "Remote",
+            lambda kind, host, path: SimpleNamespace(
+                kind=kind, host=host, path=path, clone_url=f"https://{host}/{path}.git"
+            ),
         )
 
     def test_a_clone_that_needs_nothing_is_skipped(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.remote_for(monkeypatch)
         plan = FakePlan([change("a.yml", Change.UNCHANGED)])
-        outcome = Rollout(lambda root: plan)._one(self.host(), "acme/x")  # type: ignore[arg-type, return-value]  # noqa: SLF001
+        outcome = Rollout(lambda root: plan)._one(self.host(), "acme/x")  # type: ignore[arg-type, return-value]
         assert (outcome.result, outcome.detail) == ("skipped", "already integrated and current")
         assert plan.applied == 0
 
-    def test_a_block_edited_by_hand_there_is_a_failure_that_changes_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_block_edited_by_hand_there_is_a_failure_that_changes_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         self.remote_for(monkeypatch)
         plan = FakePlan([change("a.yml", Change.EDITED_BY_HAND)], blocked=True)
-        outcome = Rollout(lambda root: plan)._one(self.host(), "acme/x")  # type: ignore[arg-type, return-value]  # noqa: SLF001
+        outcome = Rollout(lambda root: plan)._one(self.host(), "acme/x")  # type: ignore[arg-type, return-value]
         assert outcome.result == "failed"
         assert "edited by hand" in outcome.detail
         assert plan.applied == 0
         assert [args[0][0] for kind, args in CALLS if kind == "git"] == ["clone"]
 
-    def test_a_change_is_committed_without_hooks_pushed_and_opened_against_the_clones_branch(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_change_is_committed_without_hooks_pushed_and_opened_against_the_clones_branch(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         self.remote_for(monkeypatch)
         plan = FakePlan([change("a.yml", Change.ADD)])
-        outcome = Rollout(lambda root: plan)._one(self.host(), "acme/x")  # type: ignore[arg-type, return-value]  # noqa: SLF001
+        outcome = Rollout(lambda root: plan)._one(self.host(), "acme/x")  # type: ignore[arg-type, return-value]
         assert outcome.result == "opened"
         assert outcome.detail.endswith("base=main")
         assert plan.applied == 1
@@ -141,10 +160,12 @@ class TestOneClonedRepository:
         pr = next(args for kind, args in CALLS if kind == "pr")
         assert pr[3] == "Sets up Cordon. Every generated line explains itself."
 
-    def test_a_clone_whose_branch_cannot_be_read_uses_the_hosts_default_branch(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_clone_whose_branch_cannot_be_read_uses_the_hosts_default_branch(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         self.remote_for(monkeypatch)
         RecordingGit.answer_branch = "\n"
-        outcome = Rollout(lambda root: FakePlan([change("a.yml")]))._one(self.host(), "acme/x")  # type: ignore[arg-type, return-value]  # noqa: SLF001
+        outcome = Rollout(lambda root: FakePlan([change("a.yml")]))._one(self.host(), "acme/x")  # type: ignore[arg-type, return-value]
         assert outcome.detail.endswith("base=trunk")
 
 
@@ -153,14 +174,14 @@ class TestTheStateFile:
         state = tmp_path / "state.json"
         state.write_text("{not json", encoding="utf-8")
         with pytest.raises(ConfigError, match="is not JSON"):
-            Rollout(lambda root: None, state)._load_state()  # type: ignore[arg-type, return-value]  # noqa: SLF001
+            Rollout(lambda root: None, state)._load_state()  # type: ignore[arg-type, return-value]
 
     def test_a_state_file_holding_a_list_is_treated_as_no_progress(self, tmp_path: Path) -> None:
         state = tmp_path / "state.json"
         state.write_text(json.dumps(["a"]), encoding="utf-8")
-        assert Rollout(lambda root: None, state)._load_state() == {}  # type: ignore[arg-type, return-value]  # noqa: SLF001
+        assert Rollout(lambda root: None, state)._load_state() == {}  # type: ignore[arg-type, return-value]
 
     def test_no_state_file_means_nothing_is_saved_and_nothing_is_loaded(self) -> None:
         rollout = Rollout(lambda root: None)  # type: ignore[arg-type, return-value]
-        rollout._save_state({"a": {"result": "opened", "detail": "x"}})  # noqa: SLF001
-        assert rollout._load_state() == {}  # noqa: SLF001
+        rollout._save_state({"a": {"result": "opened", "detail": "x"}})
+        assert rollout._load_state() == {}
