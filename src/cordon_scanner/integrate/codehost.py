@@ -112,17 +112,18 @@ class CodeHost:
         else:
             headers["Authorization"] = f"Bearer {self.token}"
             headers["X-GitHub-Api-Version"] = "2022-11-28"
-        for attempt in range(self.RETRIES + 1):
+        for _ in range(self.RETRIES):
             try:
                 return self._once(url, method, data, headers)
             except _RateLimited as limited:
-                if attempt == self.RETRIES:
-                    raise ConfigError(
-                        f"{self.remote.host} is rate-limiting this token; run again later "
-                        "(a --repos rollout resumes where it stopped)"
-                    ) from limited
                 time.sleep(min(limited.wait, self.MAX_WAIT))
-        raise AssertionError("unreachable")
+        try:
+            return self._once(url, method, data, headers)
+        except _RateLimited as limited:
+            raise ConfigError(
+                f"{self.remote.host} is rate-limiting this token; run again later "
+                "(a --repos rollout resumes where it stopped)"
+            ) from limited
 
     RETRIES: ClassVar[int] = 3
     MAX_BODY: ClassVar[int] = 16 * 1024 * 1024
