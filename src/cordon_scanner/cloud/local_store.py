@@ -309,7 +309,10 @@ class LocalStore:
     def _outbox(self) -> list[tuple[int, str, str, Path]]:
         """The waiting uploads, oldest first, each with its path."""
         folder = self._root / "outbox"
-        return [(sequence, kind, digest, folder / name) for sequence, kind, digest, name in self._waiting()]
+        return [
+            (sequence, kind, digest, folder / name)
+            for sequence, kind, digest, name in self._waiting()
+        ]
 
     def _waiting(self) -> list[tuple[int, str, str, str]]:
         """The waiting uploads, oldest first, by file name. Every queued upload reads this list, so it stays cheap however

@@ -186,7 +186,9 @@ class TestTheOutbox:
             store.enqueue("decision", f"d{n}".encode())
         parsed: list[str] = []
         real = StoreFiles.parse
-        monkeypatch.setattr(StoreFiles, "parse", staticmethod(lambda name: parsed.append(name) or real(name)))
+        monkeypatch.setattr(
+            StoreFiles, "parse", staticmethod(lambda name: parsed.append(name) or real(name))
+        )
         assert store.enqueue("decision", b"one more")
         assert len(parsed) == 1  # only the last name written, which no listing had seen yet
         assert store.enqueue("decision", b"and another")
@@ -199,7 +201,11 @@ class TestTheOutbox:
         assert second.enqueue("decision", b"b")
         assert first.enqueue("decision", b"b")  # already queued by the other store: kept once
         assert first.enqueue("decision", b"c")
-        assert [(item.sequence, item.body) for item in first.pending()] == [(1, b"a"), (2, b"b"), (3, b"c")]
+        assert [(item.sequence, item.body) for item in first.pending()] == [
+            (1, b"a"),
+            (2, b"b"),
+            (3, b"c"),
+        ]
         assert first.drain(Receiver()).left == 0
         assert second.enqueue("decision", b"d")
         assert [(item.sequence, item.body) for item in second.pending()] == [(1, b"d")]
