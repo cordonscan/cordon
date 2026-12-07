@@ -195,20 +195,32 @@ class TestTheArchivesGraphAppliedByTheParent:
             confidence=Confidence.LOW,
             message="from the archive's graph",
             location=Location(path="pkg/package.json"),
-            evidence=Evidence(kind=EvidenceKind.METADATA, match_hash="sha256:x", redaction=RedactionMode.NONE),
+            evidence=Evidence(
+                kind=EvidenceKind.METADATA, match_hash="sha256:x", redaction=RedactionMode.NONE
+            ),
             remediation="n/a",
             explanation=Explanation(summary="s", matched_rule="PLANTED.GRAPH.001"),
             risk=RiskScore(value=0, base=0, confidence_multiplier=1.0),
             detector="planted-graph",
         )
 
-    def test_the_findings_gaps_and_outside_records_the_worker_built_land_on_the_parents_accumulator(self) -> None:
+    def test_the_findings_gaps_and_outside_records_the_worker_built_land_on_the_parents_accumulator(
+        self,
+    ) -> None:
         stage = ContextStage(types.SimpleNamespace())  # type: ignore[arg-type]
         found = self.finding()
-        stage.archive_graph = (["dep-a", "dep-b"], [found], False, [("OPERATIONAL.X.001", "pkg/lock")], ["outside-1"])
+        stage.archive_graph = (
+            ["dep-a", "dep-b"],
+            [found],
+            False,
+            [("OPERATIONAL.X.001", "pkg/lock")],
+            ["outside-1"],
+        )
         acc = Accumulator()
         assert stage.archive_dependencies(acc) == ("dep-a", "dep-b")
-        assert acc.findings == [found] and acc.complete is False and acc.not_installed == ["outside-1"]
+        assert (
+            acc.findings == [found] and acc.complete is False and acc.not_installed == ["outside-1"]
+        )
         assert stage.archive_graph is None
 
     def test_a_graph_taken_once_is_not_applied_twice(self) -> None:
