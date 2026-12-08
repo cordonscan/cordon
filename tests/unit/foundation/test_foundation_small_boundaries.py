@@ -85,6 +85,46 @@ class TestEvidenceKey:
         monkeypatch.setattr(evidence_key_module.StatePaths, "key_dir", staticmethod(refuse))
         assert EvidenceKey._load_or_create() is None
 
+    def test_workers_starting_together_all_read_the_one_published_key(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Parallel scan workers on a fresh machine: every one must end with the same key, or a secret's
+        evidence hash differs between workers and between runs."""
+        import threading
+
+        monkeypatch.setattr(
+            evidence_key_module.StatePaths, "key_dir", staticmethod(lambda: tmp_path)
+        )
+        keys: list[bytes | None] = []
+        start = threading.Barrier(16)
+
+        def worker() -> None:
+            start.wait()
+            keys.append(EvidenceKey._load_or_create())
+
+        threads = [threading.Thread(target=worker) for _ in range(16)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert len(keys) == 16 and None not in keys and len(set(keys)) == 1
+
+    def test_a_key_still_being_written_is_waited_for_not_replaced(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        path = tmp_path / evidence_key_module.KEY_NAME
+        path.write_bytes(b"")
+        written = b"k" * KEY_BYTES
+        sleeps: list[float] = []
+
+        def finish_writing(seconds: float) -> None:
+            sleeps.append(seconds)
+            path.write_bytes(written)
+
+        monkeypatch.setattr(evidence_key_module.time, "sleep", finish_writing)
+        assert EvidenceKey._read_published(path) == written
+        assert sleeps
+
     def test_the_key_is_then_a_random_one_held_for_the_process(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

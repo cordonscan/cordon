@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from support import ROOT
 
 DATA = ROOT / "src" / "cordon_scanner" / "detect" / "data"
