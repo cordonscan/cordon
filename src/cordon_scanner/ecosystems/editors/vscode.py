@@ -116,7 +116,7 @@ class VsCodeEcosystem(BaseEcosystem):
     )
     lockfile_globs: tuple[str, ...] = ()
     #: Where extensions are published and served from.
-    REGISTRY_HOSTS: ClassVar[frozenset[str]] = frozenset(
+    registry_hosts: frozenset[str] = frozenset(
         {"open-vsx.org", "openvsx.eclipsecontent.org", "marketplace.visualstudio.com"}
     )
     #: The vsixmanifest properties that name other extensions, comma-separated.
@@ -146,7 +146,7 @@ class VsCodeEcosystem(BaseEcosystem):
     def is_registry_host(self, url: str | None) -> bool:
         from urllib.parse import urlsplit
 
-        return bool(url) and (urlsplit(str(url)).hostname or "") in self.REGISTRY_HOSTS
+        return bool(url) and (urlsplit(str(url)).hostname or "") in self.registry_hosts
 
     def parse_lockfile(self, content: FileContent) -> LockGraph:
         return LockGraph(
