@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Advanced
+needs: Tutorial 14: Config, policy and baselines
+needs: Admin access to the repositories
+learned: Set an organisation policy and each repository's config
+learned: Start an old codebase today with a baseline
+learned: Roll out week by week, with expiring suppressions and alerts
+-->
+
 Level 3, the organisation: one policy every repository is held to, a baseline so an old
 codebase can start today, suppressions that expire and name who approved them, and the
 people told when a gate fails. Every example here was run as shown.

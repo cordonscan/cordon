@@ -2,6 +2,14 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Beginner
+needs: The scanner installed (tutorial 01)
+needs: VS Code, a VS Code-based editor or a JetBrains IDE
+learned: Install the editor extension
+learned: See findings inline as you add a dependency
+-->
+
 Cordon's findings where you are already looking -- on the line, with the fix beside it -- in VS
 Code and the editors built on it, and in every JetBrains IDE. Both run the `cordon-scanner` you
 installed; neither sends anything anywhere.

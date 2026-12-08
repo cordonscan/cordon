@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Advanced
+needs: The scanner installed (tutorial 01)
+needs: Tutorial 13: AST rules and capabilities
+learned: Write your own signatures and match them against every file
+learned: Use the package, js and python modules
+learned: Know how a rule file is held to its behaviour
+-->
+
 A security team keeps the signatures it trusts -- its own, its vendor's, a feed's -- in rule files.
 `--rule-file` matches every file of a scan against one, with cordon-rule, Cordon's own rule engine.
 cordon-rule reads rule files in the YARA format (`.yar`).

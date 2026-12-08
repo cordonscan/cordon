@@ -2,6 +2,11 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Reference
+learned: Find what Cordon reads in each ecosystem and language
+-->
+
 Every package ecosystem Cordon reads, 29 of them, and how to scan each one. The files,
 the checks and the commands below are rendered from the shipped code, so this page names
 exactly what a scan reads. The same facts as one table:

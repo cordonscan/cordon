@@ -2,6 +2,14 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Advanced
+needs: Tutorial 02: How detection works
+learned: Know which tier catches what, cheapest first
+learned: See how the AST tier sees through obfuscation
+learned: Test every rule yourself
+-->
+
 This is how Cordon sees through obfuscation, and how you extend it.
 
 ## The tiers, cheapest first

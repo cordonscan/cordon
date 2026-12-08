@@ -2,6 +2,11 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Reference
+learned: Find every command and its options
+-->
+
 Every command and every option, rendered from the scanner's own argument parser, so nothing
 here can name a flag that does not exist. `cordon-scanner help <command>` prints the same for
 one command at a terminal.

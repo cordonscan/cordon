@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+needs: A repository with CI workflow files
+learned: Spot pull_request_target, expression injection and unpinned actions
+learned: Know what each CI finding gives an attacker
+learned: Run the CI rules on your own pipelines
+-->
+
 Tutorial 10 shows how to run Cordon **in** CI. This one is about attacks **on**
 CI -- 30 rules for the pipeline itself, across GitHub Actions, GitLab,
 Jenkins, Azure Pipelines, CircleCI, Buildkite and Travis.

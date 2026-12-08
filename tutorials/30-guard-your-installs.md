@@ -2,6 +2,14 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Beginner
+needs: The scanner installed (tutorial 01)
+needs: pnpm, npm or pip
+learned: Check every package before pnpm, npm or pip installs it
+learned: Run the same check on every pull request
+-->
+
 The moment a package is most dangerous is the install: `postinstall`, `setup.py` and build
 backends run with your user's rights before anyone has read a line. Your package manager's
 own audit runs *after* resolution and knows only what an advisory already says. Cordon can

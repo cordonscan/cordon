@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Advanced
+needs: The scanner installed (tutorial 01)
+needs: Docker or Podman
+learned: Run an install in an isolated container and watch what it does
+learned: Catch code that waits for a date by moving the clock
+learned: Know when the sandbox refuses rather than guessing
+-->
+
 Every other tutorial rests on one promise: **Cordon reads, it never executes.**
 This one is about the single component that breaks that promise on purpose, and
 about all the ways it is kept away from the rest.

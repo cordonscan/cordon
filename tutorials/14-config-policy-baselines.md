@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+needs: A project folder or repository to scan
+learned: Combine three layers of settings, most binding outside
+learned: Adopt Cordon on a messy codebase with a baseline
+learned: Publish one policy, pin it by digest and keep every pin current
+-->
+
 Three layers of settings, a baseline to adopt Cordon on a messy codebase, and one policy
 published once and pinned by digest for every repository.
 

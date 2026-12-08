@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Beginner
+needs: Python 3.11 or newer, with pip or pipx
+needs: A project folder or repository to scan
+learned: Install the scanner once, apart from the projects it scans
+learned: Scan a project, read a finding and use the exit code
+learned: Vet a package before you install it and add git hooks that fail closed
+-->
+
 Install Cordon once, scan the project you are in, read what it says, check a package before it
 is installed, and put a hook in git so a commit that adds something hostile never lands. Then
 pick the next tutorial for what you run.

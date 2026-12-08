@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Advanced
+needs: The scanner installed (tutorial 01)
+needs: A Go, PyPI or npm project with a known advisory
+learned: Rank a vulnerability by whether its function is called
+learned: Read reachable, unreachable and unknown, and what each allows
+learned: Cut CVE noise without hiding a single finding
+-->
+
 The loudest complaint about scanners: a CVE in a package three levels down that
 your code never touches, screaming at the same volume as one you call constantly.
 

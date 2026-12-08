@@ -2,6 +2,14 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+learned: Refresh the advisory data from OSV or a signed bundle
+learned: Know why the signature is checked before anything is read
+learned: Point a scan at your own advisory data
+-->
+
 The malicious/vulnerable-package lists (tutorial 03) ship *with* the tool. A scan reads
 them locally, and by default first asks OSV for what changed since they were built: the same
 requests for everyone, naming nothing you scan (`--offline` makes no request at all). Intel

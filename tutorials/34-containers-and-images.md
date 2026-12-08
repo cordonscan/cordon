@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+needs: Docker, Podman or an image archive
+learned: Scan an image before you push or run it
+learned: Match OS packages offline
+learned: Gate the pipeline between build and push, and check what is running
+-->
+
 An image is everything a repository scan never sees: the base image's operating-system
 packages, what `npm install` or `pip install` put in the layers, a binary copied in by a
 `curl`. Cordon reads an image as an archive, layer by layer, without Docker and without

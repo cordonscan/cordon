@@ -2,6 +2,13 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: Jenkins, Azure Pipelines, Bitbucket, CircleCI, Buildkite or any shell
+learned: Add the scan to your CI system
+learned: Run the same check without a template
+-->
+
 Every CI system gets the same contract, so moving from one to another changes nothing about
 what passes. Each template in `ci/` installs the scanner hash-verified from the pin committed
 at its release tag (a tag with no pin fails the job rather than installing an unverified

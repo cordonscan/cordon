@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Advanced
+needs: The scanner installed (tutorial 01)
+needs: A project folder or repository to scan
+learned: Choose what to scan: source, archive or binary
+learned: Check source identity, build systems and binaries
+learned: Read licence findings and check the scanner itself
+-->
+
 The domains that do not fit anywhere else, and the flags that decide *what gets
 scanned in the first place*. Plus the licence layer.
 

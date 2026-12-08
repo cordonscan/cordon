@@ -2,6 +2,14 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+learned: Start from the exit code and find the cause
+learned: Fix an incomplete scan, a missed finding or a slow one
+learned: Fix scans that pass locally and fail in CI
+-->
+
 When a scan fails, stops early, or passes where you expected a finding, Cordon has almost
 always said why: in its exit code, in the scan coverage notes under the findings, or in the
 hint printed under an error. This tutorial starts from what you see and works back to the

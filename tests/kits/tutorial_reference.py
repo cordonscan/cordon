@@ -37,6 +37,12 @@ BANNER = (
     "prints the link for the version you have installed."
 )
 
+# The card each reference tutorial carries under its title (tutorials/MAINTAINING.md, "The card").
+CARD_ECOSYSTEMS = "<!-- card\nlevel: Reference\nlearned: Find what Cordon reads in each ecosystem and language\n-->"
+CARD_COMMANDS = "<!-- card\nlevel: Reference\nlearned: Find every command and its options\n-->"
+CARD_AGENTS = "<!-- card\nlevel: Reference\nlearned: Find every file and setting Cordon reads for each AI agent\n-->"
+CARD_RULES = "<!-- card\nlevel: Reference\nlearned: Find every rule by its family\n-->"
+
 WIDTH = 74
 """The inside of a box: the frame is two characters wider, the 76 columns the other tutorials use."""
 
@@ -192,6 +198,8 @@ class EcosystemTutorial:
         head = f"""# 24 · Every ecosystem
 
 {BANNER}
+
+{CARD_ECOSYSTEMS}
 
 Every package ecosystem Cordon reads, {len(ids)} of them, and how to scan each one. The files,
 the checks and the commands below are rendered from the shipped code, so this page names
@@ -401,6 +409,8 @@ class CommandTutorial:
 
 {BANNER}
 
+{CARD_COMMANDS}
+
 Every command and every option, rendered from the scanner's own argument parser, so nothing
 here can name a flag that does not exist. `cordon-scanner help <command>` prints the same for
 one command at a terminal.
@@ -520,6 +530,8 @@ class AgentTutorial:
             f"""# 26 · Every AI agent and MCP location
 
 {BANNER}
+
+{CARD_AGENTS}
 
 Everything a repository can hand a coding agent, the exact paths Cordon reads for each,
 and every rule that judges them. Rendered from the detector itself, so a location added to
@@ -674,6 +686,8 @@ class RuleTutorial:
         head = f"""# 27 · Every rule
 
 {BANNER}
+
+{CARD_RULES}
 
 All {len(rules):,} detection rules Cordon defines itself, grouped by what they watch, with the
 severity each reports at, and after them every Agent Threat Rule it carries. Rendered from the detectors and rule packs themselves. `cordon-scanner rules

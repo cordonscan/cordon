@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Advanced
+needs: Python 3.11 or newer, with pip or pipx
+needs: One machine with internet and one without
+learned: Install the scanner hash-verified on a machine with no network
+learned: Carry signed intel in, or build a bundle of your own
+learned: Scan with no network, in CI on an isolated runner too
+-->
+
 A machine with no network needs two things carried to it: the scanner, and intel recent enough to
 trust. Each crossing has to be checkable at the far end, because "somebody brought a wheel in on a
 laptop" is the exact attack Cordon looks for in other people's pipelines.

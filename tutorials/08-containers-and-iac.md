@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+needs: Dockerfiles, compose, Kubernetes or Terraform files
+learned: Scan containers and infrastructure files by content, not location
+learned: Read posture findings and why they do not block by default
+learned: Work through a full example end to end
+-->
+
 34 container rules and a policy table of 1,102 controls, over the files that
 describe *where your code runs*. Cordon reads the definitions -- it never
 contacts a cluster, a cloud account or a registry to do it.

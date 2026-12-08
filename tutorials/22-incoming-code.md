@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+needs: git
+learned: Clone and pull with a check before anything runs
+learned: Know what blocks and why
+learned: Protect yourself from a teammate who is already compromised
+-->
+
 A repository is most dangerous the moment it lands on your machine. Nobody has to run
 it on purpose: an editor opens its tasks, a shell loads its `.envrc`, a coding agent
 reads its instruction files and MCP config, `npm install` runs its hooks. A teammate

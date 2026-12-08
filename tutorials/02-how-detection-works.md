@@ -2,6 +2,14 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Beginner
+needs: The scanner installed (tutorial 01)
+learned: Explain how small capabilities combine into one finding
+learned: Tell the regex, AST and other match kinds apart
+learned: Know why every detector ships with a sample that makes it fire
+-->
+
 Cordon is a pipeline of pure stages. Nothing here runs your code.
 
 ```

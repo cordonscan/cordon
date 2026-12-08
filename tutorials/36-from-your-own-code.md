@@ -2,6 +2,14 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Advanced
+needs: Python 3.11 or newer, with pip or pipx
+learned: Write a gate in twenty lines of Python
+learned: Read the result and run many scans in one process
+learned: Use the JSON result from any language
+-->
+
 Level 3, wiring Cordon into systems of your own: a deployment gate, a package mirror that
 checks what it admits, a dashboard. Two ways in, and both are stable: the Python API, and the
 JSON result every scan can write.

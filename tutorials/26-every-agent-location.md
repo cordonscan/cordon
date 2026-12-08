@@ -2,6 +2,11 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Reference
+learned: Find every file and setting Cordon reads for each AI agent
+-->
+
 Everything a repository can hand a coding agent, the exact paths Cordon reads for each,
 and every rule that judges them. Rendered from the detector itself, so a location added to
 the code appears here, and one that is not read never does. The walkthrough is tutorial 18.

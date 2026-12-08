@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Advanced
+needs: The scanner installed (tutorial 01)
+needs: Network access for --online
+learned: Check that a package was built from the source it names
+learned: Tell 'checked and failed' from 'could not check'
+learned: Use Cordon's own verifier offline
+-->
+
 An attestation is a **signed receipt** a build system produces at publish time:
 *"this exact file was built by github.com/acme/lib, at this commit, by its CI."*
 

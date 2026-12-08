@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+needs: A repository with CI
+learned: Gate a build on a severity with --fail-on
+learned: Adopt Cordon on a codebase with years of findings
+learned: Add a pre-commit guard that fails closed
+-->
+
 Two places to run Cordon: in the pipeline, and before a commit ever lands.
 
 ```

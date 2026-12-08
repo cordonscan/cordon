@@ -2,6 +2,14 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Beginner
+needs: The scanner installed (tutorial 01)
+learned: Scan a package archive before you install it
+learned: Answer 'should I install this?' from the verdict
+learned: Vet a whole lockfile before an upgrade
+-->
+
 The most common question anyone asks a supply-chain scanner: *should I install
 this?* Cordon answers it without installing, without unpacking by hand, and
 without running a line of what it reads.

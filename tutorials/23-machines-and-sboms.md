@@ -2,6 +2,14 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+learned: Scan a whole machine
+learned: Scan a container image
+learned: Check a vendor's SBOM
+-->
+
 Not everything you run lives in a repository. A laptop or a CI runner has packages
 installed outside any project, and software bought from a vendor arrives as a bill of
 materials rather than source. Both are checked against the same intel as your code.

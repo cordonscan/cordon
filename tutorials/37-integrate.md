@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+needs: A project folder or repository to scan
+learned: See what cordon-scanner integrate would write, then write it
+learned: Choose how strict, and every place Cordon can sit
+learned: Open it as a pull request in one repository or hundreds
+-->
+
 Tutorials 30 to 36 show each place Cordon can sit, by hand. `cordon-scanner integrate` does it for
 you: it reads the project, shows what it would write, and on `--write` writes every file with a
 comment on each line saying what it does and why. A rerun changes nothing; an edit you make inside

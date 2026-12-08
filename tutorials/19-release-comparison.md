@@ -2,6 +2,14 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+needs: Two releases of the same package
+learned: Compare a new release with the one before it
+learned: See what changed in behaviour, not just in files
+-->
+
 An attacker can disguise code. They cannot hide that it changed. Most real
 supply-chain compromises -- a maintainer account taken over, a malicious version of a
 trusted package -- show first as a difference between two releases.

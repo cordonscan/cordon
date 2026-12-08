@@ -2,6 +2,14 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: A GitLab project with CI/CD enabled
+learned: Include the template and set your thresholds
+learned: Review what a merge request adds
+learned: Run on runners with no internet access
+-->
+
 Cordon ships a GitLab CI template, `ci/gitlab/cordon.gitlab-ci.yml`. It installs the scanner
 hash-verified (pip refuses anything whose digest is not in the pin committed at that tag), runs
 one scan, and writes every report GitLab reads: the job log, code quality on the merge

@@ -2,6 +2,14 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+learned: Write several report formats from one scan
+learned: Feed SARIF and other tools' formats
+learned: Render a saved result again, and produce an SBOM and an inventory
+-->
+
 One scan, any number of renderings. Pick by audience.
 
 ```

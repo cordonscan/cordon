@@ -2,6 +2,15 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+needs: An AI coding agent or MCP servers to check
+learned: Scan agent instructions, skills, hooks and MCP servers
+learned: Read the Agent Threat Rules and the judge's verdicts
+learned: Let the agent ask Cordon before it acts, on a laptop or a fleet
+-->
+
 Coding agents read instruction files, launch MCP servers, load skills and run hooks, and they
 install packages because a README said to. Cordon covers both halves: it reads every file that
 steers an agent, and it gives the agent a tool to ask before it acts.

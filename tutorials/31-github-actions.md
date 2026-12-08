@@ -2,6 +2,14 @@
 
 > **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
+<!-- card
+level: Intermediate
+needs: A GitHub repository with Actions enabled
+learned: Scan every push and pull request
+learned: Review dependency changes and set thresholds per trigger
+learned: Prove a release's own scanner and send results to Cordon Cloud
+-->
+
 Level 2, every repository's pipeline. The Cordon action installs the scanner (checked
 against the hash pinned in the action), scans, writes SARIF for code scanning and a summary
 for the job, and fails the job on your gate. Each step below adds to the one before; copy
