@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from cordon_scanner.cloud.local_store import LocalStore, Pending, StoreFiles
+from cordon_scanner.cloud.local_store import LocalStore, OutboxNames, Pending, StoreFiles
 from cordon_scanner.contracts.digests import ArtifactDigests
 
 
@@ -229,3 +229,8 @@ class TestTheOutbox:
     def test_the_kind_of_an_upload_is_checked(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError):
             LocalStore(tmp_path).enqueue("../x", b"x")
+
+
+class TestOutboxNames:
+    def test_an_outbox_folder_not_made_yet_holds_nothing_waiting(self, tmp_path: Path) -> None:
+        assert OutboxNames(tmp_path / "outbox").read() == []
