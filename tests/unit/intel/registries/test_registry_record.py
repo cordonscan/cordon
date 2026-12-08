@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import re
+
 from cordon_scanner.intel.registries.registry_record import RegistryRecord
 
 
@@ -119,3 +122,44 @@ class TestTheStore:
         record.save(tmp_path)
         assert RegistryRecord.load("npm", "demo", "1.0.0", tmp_path) == record
         assert RegistryRecord.load("npm", "demo", "2.0.0", tmp_path) is None
+
+
+class TestThePublisherIsKeptAsADigest:
+    def test_an_npm_release_yields_a_publisher_hash_and_never_the_name(self):
+        document = Docs.packument(v1_0_0={"at": "2026-01-01T00:00:00Z", "meta": Docs.meta("alice")})
+        record = RegistryRecord.from_npm(document, "1.0.0")
+        other = RegistryRecord.from_npm(
+            Docs.packument(v1_0_0={"at": "2026-01-01T00:00:00Z", "meta": Docs.meta("bob")}), "1.0.0"
+        )
+        assert record is not None and other is not None
+        assert re.fullmatch(r"[0-9a-f]{16}", record.publisher_hash)
+        assert record.publisher_hash != other.publisher_hash
+        assert record.publisher_hash == RegistryRecord.from_npm(document, "1.0.0").publisher_hash
+
+    def test_an_npm_release_with_no_publisher_records_absent(self):
+        document = Docs.packument(v1_0_0={"at": "2026-01-01T00:00:00Z", "meta": {}})
+        record = RegistryRecord.from_npm(document, "1.0.0")
+        assert record is not None and record.publisher_hash == ""
+
+    @staticmethod
+    def _pypi(files: list) -> dict:
+        return {
+            "info": {"name": "demo", "version": "1.0"},
+            "releases": {"1.0": files},
+        }
+
+    def test_a_pypi_release_with_a_trusted_publisher_attestation_yields_a_hash(self):
+        upload = {
+            "upload_time_iso_8601": "2026-01-01T00:00:00Z",
+            "attestation_bundles": [
+                {"publisher": {"kind": "GitHub", "repository": "acme/demo", "workflow": "release.yml"}}
+            ],
+        }
+        record = RegistryRecord.from_pypi(self._pypi([upload]), "1.0")
+        assert record is not None and re.fullmatch(r"[0-9a-f]{16}", record.publisher_hash)
+        assert "acme" not in json.dumps(record.to_dict())
+
+    def test_a_pypi_release_without_an_attestation_records_absent(self):
+        upload = {"upload_time_iso_8601": "2026-01-01T00:00:00Z"}
+        record = RegistryRecord.from_pypi(self._pypi([upload]), "1.0")
+        assert record is not None and record.publisher_hash == ""
