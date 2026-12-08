@@ -34,6 +34,7 @@ from typing import Any
 
 from bench.cdi.discover import Discovery, UnitText
 from bench.cdi.gate import Gate
+from bench.cdi.harness import SideEnvironment
 
 
 class PackMatch:
@@ -102,7 +103,13 @@ class PackMatch:
 class CdiLoop:
     @staticmethod
     def rescan(
-        tools: Path, root: Path, units: list[str], pack: Path | None, out: Path, workers: int
+        tools: Path,
+        root: Path,
+        units: list[str],
+        pack: Path | None,
+        out: Path,
+        workers: int,
+        side_env: dict[str, str] | None = None,
     ) -> None:
         if not units:
             out.write_text("", encoding="utf-8")
@@ -113,7 +120,10 @@ class CdiLoop:
         subprocess.run(
             [sys.executable, str(tools / "rescan_sample.py"), str(listing), str(out), str(workers)],
             cwd=root,
-            env={**os.environ, "EXTRA_RULES": str(pack)} if pack else dict(os.environ),
+            env={
+                **(side_env if side_env is not None else os.environ),
+                **({"EXTRA_RULES": str(pack)} if pack else {}),
+            },
             check=True,
             capture_output=True,
         )
@@ -134,10 +144,14 @@ class CdiLoop:
         from concurrent.futures import ThreadPoolExecutor
 
         half = max(1, workers // 2)
+        run_root = after.parent / f".{after.name}.sides"
+        base_env = SideEnvironment.of(run_root, "base", os.environ)
+        candidate_env = SideEnvironment.of(run_root, "candidate", os.environ)
+        SideEnvironment.checked(run_root, base_env, candidate_env)
         with ThreadPoolExecutor(2) as pool:
             sides = [
-                pool.submit(CdiLoop.rescan, tools, root, units, None, before, half),
-                pool.submit(CdiLoop.rescan, tools, root, units, pack, after, half),
+                pool.submit(CdiLoop.rescan, tools, root, units, None, before, half, base_env),
+                pool.submit(CdiLoop.rescan, tools, root, units, pack, after, half, candidate_env),
             ]
             for side in sides:
                 side.result()
