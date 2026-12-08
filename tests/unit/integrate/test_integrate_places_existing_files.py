@@ -55,6 +55,17 @@ class TestFirewallBesideExistingConfig:
         assert any("in nuget.config, add <clear />" in m for m in placement.manual)
         assert "NuGet.Config" not in [w.path for w in placement.writes]
 
+    @pytest.mark.parametrize("name", ["NuGet.Config", "nuget.config", "NuGet.config"])
+    def test_the_change_names_the_config_by_the_spelling_on_disk(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        (tmp_path / name).write_text("<configuration/>", encoding="utf-8")
+        placement = Kit.place(tmp_path, "nuget")
+        assert any(f"in {name}, add <clear />" in m for m in placement.manual)
+        assert not placement.writes or all(
+            w.path.lower() != "nuget.config" for w in placement.writes
+        )
+
     def test_an_ansible_cfg_with_a_galaxy_section_is_not_overwritten(self, tmp_path: Path) -> None:
         (tmp_path / "ansible.cfg").write_text("[galaxy]\nserver_list = a\n", encoding="utf-8")
         placement = Kit.place(tmp_path, "ansible")

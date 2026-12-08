@@ -468,9 +468,14 @@ class Firewall(FirewallSources):
 
     @staticmethod
     def _nuget(root: Path, base: str, auth: str, host: str, p: Placement, env: list) -> None:  # type: ignore[type-arg]
-        existing = [
-            n for n in ("NuGet.Config", "nuget.config", "NuGet.config") if (root / n).exists()
-        ]
+        # The name as it is on disk: on a case-insensitive file system (macOS, Windows) every spelling "exists", so
+        # asking for each would name a file the repository does not hold.
+        try:
+            existing = sorted(
+                e.name for e in root.iterdir() if e.name.lower() == "nuget.config" and e.is_file()
+            )
+        except OSError:
+            existing = []
         if existing:
             p.manual.append(
                 f"firewall, nuget: in {existing[0]}, add <clear /> and the source "
