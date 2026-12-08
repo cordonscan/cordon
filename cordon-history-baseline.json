@@ -58,7 +58,11 @@
     "30253a519a48a682",
     "c6eac14d7909a165",
     "532c57d94767cf62",
-    "6f9a75fd44db7b0b"
+    "6f9a75fd44db7b0b",
+    "fa312b8c0b390c83",
+    "8d932061453b7475",
+    "81f8b784f2f77522",
+    "8f933fb0cdd5826e"
   ],
   "entries": [
     {
@@ -468,6 +472,30 @@
       "rule": "SECRET.GOOGLE.API_KEY.001",
       "path": "tests/unit/detect/secrets/test_review_defects.py",
       "note": "git history only: a detector test fixture - the public Firebase sample client key (a project identifier, not a secret) used as a test case. Reviewed 2026-12-06; nothing to rotate."
+    },
+    {
+      "fingerprint": "fa312b8c0b390c83",
+      "rule": "SECRET.STRIPE.WEBHOOK_SECRET.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only: a `whsec_` value whose tail is the sample in Stripe's public documentation, used as a detector test case; the working tree no longer holds it. Reviewed in PR #114 (CI): a fixture of a detector test, fabricated or a published third-party sample; no live credential, nothing to rotate. Fingerprint computed over GitHub's live branches."
+    },
+    {
+      "fingerprint": "8d932061453b7475",
+      "rule": "SECRET.GENERIC.ASSIGNMENT.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only: six assignments in the review-defect cases: a public semgrep-rules sample (`ruleid: adafruit-api-key`), a random-looking `API_KEY`, `KEY`/`token` strings of keyboard-pattern characters, and rclone's published obscured client secret (shipped in rclone's source); the working tree no longer holds it. Reviewed in PR #114 (CI): a fixture of a detector test, fabricated or a published third-party sample; no live credential, nothing to rotate. Fingerprint computed over GitHub's live branches."
+    },
+    {
+      "fingerprint": "81f8b784f2f77522",
+      "rule": "SECRET.GOOGLE.API_KEY.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only: a Google API key written as two joined halves, in the case that an Android app's key is below the gate; the history copy matches the shape of the public Android client key that open-source apps ship in their source, and the current tree now holds a fabricated key of the same shape, so no new commit carries the real-looking one; the working tree no longer holds the old one. Reviewed in PR #114 (CI): no private credential, nothing to rotate. Fingerprint computed over GitHub's live branches."
+    },
+    {
+      "fingerprint": "8f933fb0cdd5826e",
+      "rule": "SECRET.URL.CREDENTIAL.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only: five connection-string cases: a made-up `admin:` password on an internal-looking host, a sample from another scanner's public tests (`userbla:Passw0rd@server.org`), and a documentation-style sample on `c0.ex.mongodb.net`; the working tree no longer holds it. Reviewed in PR #114 (CI): a fixture of a detector test, fabricated or a published third-party sample; no live credential, nothing to rotate. Fingerprint computed over GitHub's live branches."
     }
   ]
 }
