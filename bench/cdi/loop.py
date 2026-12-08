@@ -191,6 +191,8 @@ class CdiLoop:
     def run(config: dict[str, Any], work: Path, sign_key: Path | None) -> dict[str, Any]:
         work.mkdir(parents=True, exist_ok=True)
         root = Path(config["root"])
+        pack_text: str | None
+        report: dict[str, Any]
         if config.get("pack"):
             # A pack a person wrote (a rapid response to an incident) is measured and gated exactly
             # as a discovered one is; only where it came from differs, and the report says so.
