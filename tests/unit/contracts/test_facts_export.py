@@ -218,3 +218,69 @@ class TestCountsLeaveOnlyInGroupsAtTheFloor:
             "pack_hash",
             "hosts",
         }
+
+
+class TestAScanThatIsNotPublicOriginSendsNoHostOrName:
+    """LL-85, LL-148b: a scan of a project that installs from an organisation's own registry queues its counts and no host, and never names the registry."""
+
+    INTERNAL = "--index-url https://pypi.internal.acme.example/simple\nrequests==2.0.0\n"
+    PUBLIC = "--index-url https://pypi.org/simple\nrequests==2.0.0\n"
+
+    @staticmethod
+    def scanned(root: Path, requirements: str) -> Any:
+        root.mkdir()
+        (root / "requirements.txt").write_text(requirements, encoding="utf-8")
+        return Scanner(Config.default().with_overrides(use_cache=False, offline=True)).scan(root)
+
+    def test_an_index_of_the_organisation_is_a_reported_source_and_is_not_public(
+        self, tmp_path: Path
+    ) -> None:
+        result = self.scanned(tmp_path / "internal", self.INTERNAL)
+        assert any("pypi.internal.acme.example" in source for _, _, source in result.sources)
+        assert FactsExport.public_origin(result) is False
+
+    def test_the_public_index_is_public(self, tmp_path: Path) -> None:
+        result = self.scanned(tmp_path / "public", self.PUBLIC)
+        assert result.sources
+        assert FactsExport.public_origin(result) is True
+
+    @staticmethod
+    def reaching(result: Any, hosts: tuple[str, ...]) -> Any:
+        return dataclasses.replace(result, destinations={"lib/index.js": (hosts, ())})
+
+    @pytest.mark.parametrize("mode", ["counts", "silver"])
+    def test_a_private_origin_scan_queues_its_counts_with_no_host_or_name(
+        self, tmp_path: Path, mode: str
+    ) -> None:
+        reached = (TestSilverCarriesOnlyHostsManyOrganisationsReport.COMMON,)
+        result = self.reaching(self.scanned(tmp_path / "internal", self.INTERNAL), reached)
+        store = LocalStore(tmp_path / "store")
+        seen = {reached[0]: HOST_FLOOR}
+        assert FactsExport.queue(mode, store, result, consent=True, organisations=seen) is True
+        (record,) = Scan.pending(store)
+        assert record["rules"] is not None and record["files_scanned"] >= 1
+        assert record.get("hosts", []) == []
+        assert not set(record) & {"names", "paths", "path_digest", "config_hash"}
+
+    @pytest.mark.parametrize("mode", ["counts", "silver"])
+    def test_the_private_index_appears_nowhere_in_what_is_queued(
+        self, tmp_path: Path, mode: str
+    ) -> None:
+        result = self.scanned(tmp_path / "internal", self.INTERNAL)
+        store = LocalStore(tmp_path / "store")
+        FactsExport.queue(mode, store, result, consent=True, organisations={})
+        everything = b"".join(item.body for item in store.pending())
+        assert b"acme" not in everything and b"internal" not in everything
+        assert everything
+
+    def test_a_public_origin_scan_keeps_its_hosts_under_the_floor_of_five_organisations(
+        self, tmp_path: Path
+    ) -> None:
+        common = TestSilverCarriesOnlyHostsManyOrganisationsReport.COMMON
+        rare = TestSilverCarriesOnlyHostsManyOrganisationsReport.RARE
+        result = self.reaching(self.scanned(tmp_path / "public", self.PUBLIC), (common, rare))
+        store = LocalStore(tmp_path / "store")
+        seen = {common: HOST_FLOOR, rare: HOST_FLOOR - 1}
+        assert FactsExport.queue("silver", store, result, consent=True, organisations=seen)
+        (record,) = Scan.pending(store)
+        assert record["hosts"] == [common] and record["hosts_dropped"] == 1

@@ -8,6 +8,8 @@ path, digest, host or code. `silver` is refused until a per-organisation consent
 from __future__ import annotations
 
 import json
+import re
+import urllib.parse
 from collections import Counter
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
@@ -25,6 +27,27 @@ HOST_FLOOR: Final = 5
 """A host leaves a machine only when this many organisations report it."""
 ANONYMITY_FLOOR: Final = 5
 """A counts record leaves a machine only when this many scans share its ecosystem and verdict."""
+PUBLIC_HOSTS: Final = frozenset(
+    {
+        "pypi.org",
+        "files.pythonhosted.org",
+        "registry.npmjs.org",
+        "registry.yarnpkg.com",
+        "repo.maven.apache.org",
+        "repo1.maven.org",
+        "rubygems.org",
+        "crates.io",
+        "index.crates.io",
+        "static.crates.io",
+        "api.nuget.org",
+        "proxy.golang.org",
+        "repo.packagist.org",
+        "packagist.org",
+        "hex.pm",
+        "pub.dev",
+    }
+)
+"""The public registries a scan may name as a package source and still be a public-origin scan."""
 FORBIDDEN_KEYS: Final = frozenset(
     {"path", "paths", "path_digest", "config_hash", "rulepack_hash", "pack_hash", "hosts", "names"}
 )
@@ -37,6 +60,17 @@ class FactsExport:
     def consent() -> bool:
         """Whether an organisation has consented to more than counts. There is no consent record yet, so no."""
         return False
+
+    @staticmethod
+    def public_origin(result: ScanResult) -> bool:
+        """Whether every package source the scan's manifests name is a public registry. A scan of a project that installs from an
+        organisation's own registry (a private index, a firewall-served mirror) is not public-origin: no host leaves the machine with its
+        counts, and the registry itself is never named. A project that names no source is public-origin (it installs from the default registries)."""
+        for _path, _ecosystem, source in result.sources:
+            for url in re.findall(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"]+", source):
+                if (urllib.parse.urlsplit(url).hostname or "").lower() not in PUBLIC_HOSTS:
+                    return False
+        return True
 
     @classmethod
     def mode_of(cls, value: str) -> str:
@@ -113,13 +147,15 @@ class FactsExport:
         consent: bool | None = None,
         organisations: Mapping[str, int] | None = None,
     ) -> bool:
-        """Queue the record the mode asks for; whether anything was queued. `silver` needs consent and then
+        """Queue the record the mode asks for; whether anything was queued. A scan that is not public-origin queues its counts and no host. `silver` needs consent and then
         carries the hosts at or above the floor, with one audit record of how many hosts were kept and dropped."""
         if cls.mode_of(mode) == "off":
             return False
         if mode == "silver" and not (cls.consent() if consent is None else consent):
             return False
-        record = cls.silver(result, organisations) if mode == "silver" else cls.counts(result)
+        # A scan that is not public-origin sends its counts like any other but no host: the delivered list of hosts is not offered to it.
+        hosts_known = organisations if cls.public_origin(result) else {}
+        record = cls.silver(result, hosts_known) if mode == "silver" else cls.counts(result)
         queued = store.enqueue(
             KIND, json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
         )
@@ -135,4 +171,4 @@ class FactsExport:
         return queued
 
 
-__all__ = ["ANONYMITY_FLOOR", "AUDIT_KIND", "HOST_FLOOR", "KIND", "FactsExport"]
+__all__ = ["ANONYMITY_FLOOR", "AUDIT_KIND", "HOST_FLOOR", "KIND", "PUBLIC_HOSTS", "FactsExport"]
