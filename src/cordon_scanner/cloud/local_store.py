@@ -111,6 +111,30 @@ class StoreFiles:
         temporary.replace(path)
 
 
+class OutboxNames:
+    """The uploads waiting in the outbox folder, oldest first, by file name. Every queued upload reads this list, so it
+    stays cheap however many wait: the folder is read by name alone and a name already parsed is not parsed again (a
+    name says what its file holds, and a file is never renamed); names gone from the folder are forgotten."""
+
+    def __init__(self, folder: Path) -> None:
+        self._folder = folder
+        self._parsed: dict[str, tuple[int, str, str] | None] = {}
+
+    def read(self) -> list[tuple[int, str, str, str]]:
+        try:
+            with os.scandir(self._folder) as entries:
+                names = [entry.name for entry in entries if entry.name.endswith(".upload")]
+        except FileNotFoundError:
+            return []
+        known, parsed = self._parsed, {}
+        for name in names:
+            parsed[name] = known[name] if name in known else StoreFiles.parse(name)
+        self._parsed = parsed
+        found = [(*value, name) for name, value in parsed.items() if value is not None]
+        found.sort(key=lambda item: item[0])
+        return found
+
+
 class LocalStore:
     BLOB_KINDS: ClassVar[tuple[str, ...]] = (
         "rulepack",
@@ -131,7 +155,7 @@ class LocalStore:
         self._max_cache, self._max_pending = max_cache, max_pending
         self._puts = 0
         self._recent: dict[str, dict[str, None]] = {"decisions": {}, "allowed": {}}
-        self._parsed: dict[str, tuple[int, str, str] | None] = {}
+        self._waiting = OutboxNames(root / "outbox")
         for folder in ("bundle", "blobs", "decisions", "allowed", "scans", "outbox"):
             (root / folder).mkdir(parents=True, exist_ok=True)
 
@@ -253,7 +277,7 @@ class LocalStore:
         """Queue an upload. False (and counted in `refused`) when the outbox is full: the upload is not kept."""
         if not _NAME.fullmatch(kind):
             raise ValueError(f"upload kind {kind!r}: lower case letters, digits, '.', '_' and '-'")
-        waiting = self._waiting()
+        waiting = self._waiting.read()
         digest = hashlib.sha256(body).hexdigest()
         if any(item[1] == kind and item[2] == digest for item in waiting):
             return True  # the same upload is already queued: it is stored once
@@ -291,7 +315,7 @@ class LocalStore:
                 break
             self._path_of(item).unlink(missing_ok=True)
             sent += 1
-        return Drained(sent, len(self._waiting()))
+        return Drained(sent, len(self._waiting.read()))
 
     def discard(self, item: Pending) -> None:
         """Remove one waiting upload: a newer one replaces it."""
@@ -311,25 +335,8 @@ class LocalStore:
         folder = self._root / "outbox"
         return [
             (sequence, kind, digest, folder / name)
-            for sequence, kind, digest, name in self._waiting()
+            for sequence, kind, digest, name in self._waiting.read()
         ]
-
-    def _waiting(self) -> list[tuple[int, str, str, str]]:
-        """The waiting uploads, oldest first, by file name. Every queued upload reads this list, so it stays cheap however
-        many wait: the folder is read by name alone and a name already parsed by this store is not parsed again (a name
-        says what its file holds, and a file is never renamed); names gone from the folder are forgotten."""
-        try:
-            with os.scandir(self._root / "outbox") as entries:
-                names = [entry.name for entry in entries if entry.name.endswith(".upload")]
-        except FileNotFoundError:
-            return []
-        known, parsed = self._parsed, {}
-        for name in names:
-            parsed[name] = known[name] if name in known else StoreFiles.parse(name)
-        self._parsed = parsed
-        found = [(*value, name) for name, value in parsed.items() if value is not None]
-        found.sort(key=lambda item: item[0])
-        return found
 
     def _path_of(self, item: Pending) -> Path:
         return self._root / "outbox" / f"{item.sequence:012d}-{item.kind}-{item.id}.upload"
