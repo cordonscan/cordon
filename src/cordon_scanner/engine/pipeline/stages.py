@@ -333,6 +333,7 @@ class ScanStages:
         units: list[FileUnit],
         ctx: ScanContext,
         dependencies: tuple[Dependency, ...],
+        target: str = "source",
     ) -> tuple[tuple[Finding, ...], dict[str, Any], tuple[Dependency, ...]]:
         """Suppression expiry, the folds over repeated findings, and the package verdict over what is left."""
         # A suppression that expired is reported, not merely inactive: the
@@ -364,7 +365,7 @@ class ScanStages:
         findings = (
             *findings,
             *gaps,
-            *PackageRules.decide(self.engine.rules, findings, ctx, acc.facts, acc.reach),
+            *PackageRules.decide(self.engine.rules, findings, ctx, acc.facts, acc.reach, target),
         )
         dependencies = self.engine.detection.annotated(dependencies, findings, ctx, units)
         return findings, verdict, dependencies

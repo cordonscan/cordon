@@ -342,7 +342,9 @@ class Engine:
         ContextStage.report_unread(acc)
         acc.ended_late(ctx, REPOSITORY_SCOPE)
         acc.explain_incomplete()
-        findings, verdict, dependencies = self.stages.fold_and_judge(acc, units, ctx, dependencies)
+        findings, verdict, dependencies = self.stages.fold_and_judge(
+            acc, units, ctx, dependencies, "sbom" if ingested else "source"
+        )
         result = ScanResult(
             findings=findings,
             unfiltered=tuple(findings),
@@ -560,7 +562,9 @@ class Engine:
         self.archive_stages.deferred(units, acc, path, detectors, ctx)
 
         dependencies, target_kind, ctx = self.archive_stages.dependencies(units, acc, image, ctx)
-        dependencies, verdict = self.archive_stages.verdict(acc, ctx, image, units, dependencies)
+        dependencies, verdict = self.archive_stages.verdict(
+            acc, ctx, image, units, dependencies, target_kind
+        )
         self.archive_stages.not_installed(acc, ctx)
         acc.add(CoverageLedger.findings(acc))
         ContextStage.report_unread(acc)

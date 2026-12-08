@@ -61,6 +61,7 @@ class PackageFacts:
         ctx: ScanContext,
         names: Mapping[str, Iterable[str]],
         reach: Mapping[str, tuple[str, int]] | None = None,
+        target: str | None = None,
     ) -> None:
         places: dict[str, set[str]] = defaultdict(set)
         for place, paths in ctx.places().items():
@@ -84,15 +85,17 @@ class PackageFacts:
         self._paths = sorted(set(capabilities) | set(places))
         self._matched: dict[Term, list[str]] = {}
         hooks = (h.kind for h in (ctx.repository.hooks if ctx.repository is not None else ()))
-        self.package = FactTerms.of_package(package_rules, hooks) | self._target(ctx)
+        self.package = FactTerms.of_package(package_rules, hooks) | self._target(ctx, target)
 
     @staticmethod
-    def _target(ctx: ScanContext) -> set[Term]:
-        """The `target` term the scan can say of itself: an image, or a published package. A source tree and a plain archive
-        are not told apart here, so a rule naming them is not satisfied by a live scan (the facts record says them)."""
+    def _target(ctx: ScanContext, target: str | None = None) -> set[Term]:
+        """The `target` term the scan says of itself: an image, a published package, or else the kind the pipeline that ran the scan
+        names (a source tree, a plain archive, an SBOM), the same words the facts record carries as `target_kind`."""
         if ctx.image is not None:
             return {("target", "image")}
-        return {("target", "package")} if ctx.package_distribution else set()
+        if ctx.package_distribution:
+            return {("target", "package")}
+        return {("target", target)} if target in FactTerms.TARGETS else set()
 
     def _files(self, term: Term) -> list[str]:
         """The files that satisfy a file term, in path order; worked out once per term asked."""
@@ -135,13 +138,14 @@ class PackageRules:
         ctx: ScanContext,
         facts: Mapping[str, Mapping[str, Sequence[object]]],
         reach: Mapping[str, tuple[str, int]] | None = None,
+        target: str | None = None,
     ) -> list[Finding]:
         selected = PackageRules.selected(rules)
         if not selected:
             return []
         warned = PackageRules.warned(rules, ctx)
         names = {path: [str(n) for n in held.get("cap.all", ())] for path, held in facts.items()}
-        known = PackageFacts(findings, ctx, names, reach)
+        known = PackageFacts(findings, ctx, names, reach, target)
         out = []
         for compiled in selected:
             satisfied = PackageRules.satisfied(compiled, known.has)
