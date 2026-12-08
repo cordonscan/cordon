@@ -22,6 +22,21 @@ pick the next tutorial for what you run.
   └─────────────────────────────┘
 ```
 
+On a project whose lockfile pins lodash 4.17.4, the findings and the last line read like this; the exit code is 1:
+
+```
+  ┌─ OUTPUT ─────────────────────────────────────────────────────────────────────────────────────────┐
+  │ package-lock.json  5 findings                                                                    │
+  │  - CRITICAL  lodash 4.17.4 is named by GHSA-jf85-cpcp-j695 ...   VULNERABLE.DEPENDENCY.KNOWN.001 │
+  │      HIGH    lodash 4.17.4 is named by GHSA-4xc9-xhrj-v574 ...   VULNERABLE.DEPENDENCY.KNOWN.001 │
+  │      HIGH    lodash 4.17.4 is named by GHSA-p6mc-m468-83gw ...   VULNERABLE.DEPENDENCY.KNOWN.001 │
+  │      HIGH    lodash 4.17.4 is named by GHSA-35jh-r3h4-6jhm ...   VULNERABLE.DEPENDENCY.KNOWN.001 │
+  │      HIGH    lodash 4.17.4 is named by GHSA-r5fr-rjxr-66jc ...   VULNERABLE.DEPENDENCY.KNOWN.001 │
+  │                                                                                                  │
+  │ FAILED: 5 finding(s) met the failure policy (highest: critical)                                  │
+  └──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
 ```
   ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────┐
   │ No config and no setup. Cordon has no third-party runtime dependencies and runs on │

@@ -84,7 +84,18 @@ python tests/kits/tutorial_reference.py rules      > tutorials/27-every-rule.md
 
 ```
   ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
-  │ Links: another tutorial (18-agents-and-mcp.md) becomes its page on the site; a file in │
+  │ Three kinds of box read as more than a figure on the site, by their title:
+
+```
+   a box whose every line is a command      a terminal, with a button that copies the commands
+   ┌─ NOTE ─  (or TIP, WARNING)               a callout with the text inside
+   ┌─ OUTPUT ─                                what the reader should see, under the command above
+```
+
+An OUTPUT box holds real output, copied from a run, never written by hand. Say in the line
+above it what was scanned, so a reader knows why their own output differs.
+
+Links: another tutorial (18-agents-and-mcp.md) becomes its page on the site; a file in │
   │ the repository (../docs/08-ACCURACY.md) and an inline path/that/exists become GitHub   │
   │ links at the release tag. A link to a file that does not exist stops the build.        │
   └────────────────────────────────────────────────────────────────────────────────────────┘
