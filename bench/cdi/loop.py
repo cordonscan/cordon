@@ -188,6 +188,29 @@ class CdiLoop:
         )
 
     @staticmethod
+    def stages(config: dict[str, Any], reach: dict[str, Any]) -> dict[str, Any]:
+        """What the stages (`bench/cdi/stages.py`) are given for this candidate: the pre-test rate (the pack's exhaustive match over
+        the benign listings of every area), the shadow and rollback rates when the config carries them (`shadow` and `rollback`, each
+        `{"blocked": n, "units": n}`), and the latest kill-switch drill record (`drill`, a path to its JSON). With no drill record the
+        candidate stops at the drill: a learned rule does not ship unless taking one back has been proved lately."""
+        rates: dict[str, list[int]] = {}
+        if reach:
+            rates["pretest"] = [
+                sum(int(r["matched"]) for r in reach.values()),
+                sum(int(r["units"]) for r in reach.values()),
+            ]
+        for stage in ("shadow", "rollback"):
+            if isinstance(config.get(stage), dict):
+                rates[stage] = [int(config[stage]["blocked"]), int(config[stage]["units"])]
+        drill = None
+        if config.get("drill"):
+            drill = json.loads(Path(config["drill"]).read_text(encoding="utf-8"))
+        given: dict[str, Any] = {"rates": rates, "drill": drill}
+        if config.get("now"):
+            given["now"] = config["now"]
+        return given
+
+    @staticmethod
     def run(config: dict[str, Any], work: Path, sign_key: Path | None) -> dict[str, Any]:
         work.mkdir(parents=True, exist_ok=True)
         root = Path(config["root"])
@@ -244,6 +267,7 @@ class CdiLoop:
                 "sets": sets,
                 "reach": reach,
                 "requires_reach": True,
+                "stages": CdiLoop.stages(config, reach),
             }
         )
         run["rescanned"] = rescanned

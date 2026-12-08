@@ -36,13 +36,21 @@ class Stages:
         rates: Mapping[str, tuple[int, int]],
         drill: Mapping[str, Any] | None = None,
         now: datetime | None = None,
+        refused: Mapping[str, str | None] | None = None,
     ) -> dict[str, Any]:
         """`rates` gives `(blocked, units)` for each rate stage that has a measurement; a stage with none is passed over. `drill` is
         the latest kill-switch drill record (`{"at": ISO time, "applied_seconds": seconds until connected scanners ran on it}`); with
         none, or a stale or slow one, the candidate is stopped at `drill`. The record names the stage that stopped the candidate
-        (`stopped_at`), the stages it passed, and why."""
+        (`stopped_at`), the stages it passed, and why. `refused` names stages whose own check has already said no, with the reason
+        (the gate's failed gates): such a stage stops the candidate there whatever a rate says. A stage named with no reason was
+        checked by its own gate and passed."""
         passed: list[str] = []
         for stage in cls.ORDER:
+            if refused and stage in refused:
+                if refused[stage]:
+                    return {"stopped_at": stage, "passed": passed, "reason": refused[stage]}
+                passed.append(stage)
+                continue
             if stage == "drill":
                 reason = cls.drill_refusal(drill, now or datetime.now(UTC))
                 if reason is not None:

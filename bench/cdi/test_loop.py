@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from bench.cdi.discover import Discovery
@@ -119,3 +120,137 @@ class TestTheLoop:
         (tmp_path / "r" / "readme" / "README.md").write_text(SHARED + "\n", encoding="utf-8")
         LoopKit.unit(tmp_path / "r", "wf", SHARED)
         assert PackMatch.units(pack, tmp_path / "r", ["readme", "wf"]) == ["wf"]
+
+
+NOW = "2026-12-08T12:00:00+00:00"
+
+
+class StagedKit:
+    """A candidate run through `CdiLoop.run`, the loop's real entry point, with what each stage is given."""
+
+    @staticmethod
+    def drill(tmp_path: Path, *, days_ago: int = 1, applied: float = 120.0) -> str:
+        at = datetime.fromisoformat(NOW) - timedelta(days=days_ago)
+        path = tmp_path / "drill.json"
+        path.write_text(
+            json.dumps({"at": at.isoformat(), "applied_seconds": applied}), encoding="utf-8"
+        )
+        return str(path)
+
+    @staticmethod
+    def run(
+        tmp_path: Path,
+        *,
+        matching: int = 0,
+        listed: int | None = 1000,
+        drill: str | None = None,
+        **stage_rates: dict[str, int],
+    ) -> tuple[dict, dict]:
+        pack = LoopKit.pack(tmp_path)
+        LoopKit.unit(tmp_path / "s", "quiet", "run: echo nothing to see in this step")
+        off = tmp_path / "off.jsonl"
+        off.write_text(
+            json.dumps({"file": "quiet", "exit": 0, "seconds": 1.0}) + "\n", encoding="utf-8"
+        )
+        config: dict = {
+            "root": str(tmp_path / "s"),
+            "tools": str(tmp_path / "no-tools"),
+            "pack": str(pack),
+            "pack_id": "cdi.t",
+            "now": NOW,
+            "sets": [
+                {
+                    "name": "benign",
+                    "kind": "benign",
+                    "area": "actions",
+                    "split": "work",
+                    "off": str(off),
+                }
+            ],
+            **stage_rates,
+        }
+        if listed is not None:
+            names = []
+            for i in range(listed):
+                name = f"u{i}"
+                LoopKit.unit(
+                    tmp_path / "r", name, SHARED if i < matching else "run: echo quiet step"
+                )
+                names.append(name)
+            listing = tmp_path / "actions.txt"
+            listing.write_text("\n".join(names) + "\n", encoding="utf-8")
+            config["reach"] = [
+                {"area": "actions", "root": str(tmp_path / "r"), "listing": str(listing)}
+            ]
+        if drill is not None:
+            config["drill"] = drill
+        result = CdiLoop.run(config, tmp_path / "work", None)
+        run = json.loads((tmp_path / "work" / "evaluation_run.json").read_text(encoding="utf-8"))
+        return result, run["metrics"]["stages"]
+
+
+class TestACandidateRunThroughTheLoopIsStoppedAtEachStage:
+    def test_a_pack_that_matches_many_benign_units_is_stopped_at_the_pretest(
+        self, tmp_path: Path
+    ) -> None:
+        result, stages = StagedKit.run(tmp_path, matching=40, drill=StagedKit.drill(tmp_path))
+        assert stages["stopped_at"] == "pretest" and stages["passed"] == []
+        assert result["gates"]["stages"]["result"] == "fail"
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_the_gate_refuses_is_stopped_at_the_gate(self, tmp_path: Path) -> None:
+        result, stages = StagedKit.run(tmp_path, listed=None, drill=StagedKit.drill(tmp_path))
+        assert stages["stopped_at"] == "gate"
+        assert "reach" in stages["reason"]
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_that_blocks_too_much_in_shadow_is_stopped_there(self, tmp_path: Path) -> None:
+        result, stages = StagedKit.run(
+            tmp_path, drill=StagedKit.drill(tmp_path), shadow={"blocked": 50, "units": 1000}
+        )
+        assert (stages["stopped_at"], stages["passed"]) == ("shadow", ["pretest", "gate"])
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_the_devices_would_roll_back_is_stopped_at_the_rollback(
+        self, tmp_path: Path
+    ) -> None:
+        result, stages = StagedKit.run(
+            tmp_path,
+            drill=StagedKit.drill(tmp_path),
+            shadow={"blocked": 2, "units": 1000},
+            rollback={"blocked": 30, "units": 1000},
+        )
+        assert (stages["stopped_at"], stages["passed"]) == (
+            "rollback",
+            ["pretest", "gate", "shadow"],
+        )
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_with_no_drill_on_record_is_stopped_at_the_drill(self, tmp_path: Path) -> None:
+        result, stages = StagedKit.run(tmp_path)
+        assert (stages["stopped_at"], stages["passed"]) == ("drill", ["pretest", "gate"])
+        assert "no kill-switch drill" in stages["reason"]
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_with_a_stale_drill_is_stopped_at_the_drill(self, tmp_path: Path) -> None:
+        _, stages = StagedKit.run(tmp_path, drill=StagedKit.drill(tmp_path, days_ago=90))
+        assert stages["stopped_at"] == "drill" and "days old" in stages["reason"]
+
+    def test_a_pack_with_a_slow_drill_is_stopped_at_the_drill(self, tmp_path: Path) -> None:
+        _, stages = StagedKit.run(tmp_path, drill=StagedKit.drill(tmp_path, applied=7200))
+        assert stages["stopped_at"] == "drill" and "took" in stages["reason"]
+
+    def test_a_clean_pack_with_a_fresh_fast_drill_passes_every_stage_and_is_handed_off(
+        self, tmp_path: Path
+    ) -> None:
+        result, stages = StagedKit.run(
+            tmp_path,
+            drill=StagedKit.drill(tmp_path),
+            shadow={"blocked": 2, "units": 1000},
+            rollback={"blocked": 1, "units": 1000},
+        )
+        assert stages["stopped_at"] is None
+        assert stages["passed"] == ["pretest", "gate", "shadow", "rollback", "drill"]
+        assert result["gates"]["stages"]["result"] == "pass"
+        assert result["outcome"] == "shadow"
+        assert (tmp_path / "work" / "promotion" / "decision.json").is_file()

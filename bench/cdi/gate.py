@@ -96,7 +96,7 @@ class Gate:
     @staticmethod
     def blocked(row: dict[str, Any] | None) -> bool:
         """What a user sees: the default gate's exit status. A failed scan is not a block."""
-        return bool(row) and row.get("exit") == 1
+        return row is not None and row.get("exit") == 1
 
     @staticmethod
     def incomplete(row: dict[str, Any] | None) -> bool:
@@ -110,7 +110,7 @@ class Gate:
     def malware_class_block(row: dict[str, Any] | None) -> bool:
         """A benign unit blocked for malware, not only for a leaked secret or a policy finding (SECRET.*
         and policy-only blocks are reported apart)."""
-        if not Gate.blocked(row):
+        if row is None or not Gate.blocked(row):
             return False
         findings = row.get("findings") or []
         serious = [f for f in findings if len(f) > 1 and f[1] in ("high", "critical")]
@@ -136,6 +136,30 @@ class Gate:
     @staticmethod
     def file_digest(path: str) -> str:
         return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+    @staticmethod
+    def stages(
+        given: dict[str, Any], gates: dict[str, tuple[str, str]], metrics: dict[str, Any]
+    ) -> tuple[str, str]:
+        """The stages a candidate passes in order (`bench/cdi/stages.py`): the pre-test and, if the loop has them, the shadow and
+        rollback rates, the gates above as the gate stage, and the latest kill-switch drill. The first stage that stops it is
+        recorded in the metrics and fails this gate."""
+        from datetime import datetime
+
+        from bench.cdi.stages import Stages
+
+        failing = [f"{name}: {v[1]}" for name, v in gates.items() if v[0] == "fail"]
+        now = datetime.fromisoformat(given["now"]) if given.get("now") else None
+        record = Stages.run(
+            {k: (int(v[0]), int(v[1])) for k, v in (given.get("rates") or {}).items()},
+            given.get("drill"),
+            now,
+            {"gate": "; ".join(failing) or None},
+        )
+        metrics["stages"] = record
+        if record["stopped_at"] is None:
+            return "pass", "passed " + ", ".join(record["passed"])
+        return "fail", f"stopped at {record['stopped_at']}: {record['reason']}"
 
     @staticmethod
     def evaluate(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -316,6 +340,8 @@ class Gate:
                 gates["claim"] = ("fail", "; ".join(refused.reasons))
         if spec.get("slices"):
             gates["slices"] = Gate.slices(spec, metrics)
+        if spec.get("stages") is not None:
+            gates["stages"] = Gate.stages(spec["stages"], gates, metrics)
         outcome = "reject" if any(v[0] == "fail" for v in gates.values()) else "shadow"
         run = {
             "schema_version": SCHEMA_VERSION,
