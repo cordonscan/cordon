@@ -163,7 +163,7 @@ class TestTheSeed:
         self, tmp_path: Path
     ) -> None:
         log = tmp_path / "log.jsonl"
-        assert SealLog.seed(log, SEED) == 11
+        assert SealLog.seed(log, SEED) == 15
         assert SealLog.verify(log) == []
 
     def test_it_holds_the_two_looks_the_document_records_and_no_other(self, tmp_path: Path) -> None:
@@ -178,6 +178,19 @@ class TestTheSeed:
         log = tmp_path / "log.jsonl"
         SealLog.seed(log, SEED)
         assert SealLog.overdue(log, NOW) == []
+
+    def test_the_sets_the_document_names_without_a_date_are_in_it_sealed_at_the_seed_date(
+        self, tmp_path: Path
+    ) -> None:
+        log = tmp_path / "log.jsonl"
+        SealLog.seed(log, SEED)
+        status = SealLog.status(log, NOW)
+        for name in ("pypi-half-b", "pypi-held-out", "g6-800", "skills-held-half"):
+            assert status[name] == {
+                "looks": 0,
+                "last_sealed": "2026-12-09T00:00:00+00:00",
+                "overdue": False,
+            }
 
     def test_it_is_seeded_once_a_log_with_entries_is_refused(self, tmp_path: Path) -> None:
         log = LogKit.sealed(tmp_path)

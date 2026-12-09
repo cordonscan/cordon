@@ -369,6 +369,8 @@ class TimedKit:
         stated_load: bool = True,
         candidate_exit: int = 0,
         feedback: Path | None = None,
+        split: str = "work",
+        seal_log: dict | None = None,
     ) -> dict:
         monkeypatch.setenv("CANDIDATE_EXIT", str(candidate_exit))
         monkeypatch.setenv("BASE_SECONDS", str(base))
@@ -393,7 +395,7 @@ class TimedKit:
                     "name": "benign",
                     "kind": "benign",
                     "area": "actions",
-                    "split": "work",
+                    "split": split,
                     "off": str(off),
                 }
             ],
@@ -402,6 +404,8 @@ class TimedKit:
             config.update({"memory_mib": 4096, "cpu_limit": 2})
         if feedback is not None:
             config["feedback"] = str(feedback)
+        if seal_log is not None:
+            config["seal_log"] = seal_log
         config["scanner_tree"] = str(Declared.tree(tmp_path))
         config["harness"] = Declared.of(config, pack)
         return CdiLoop.run(config, tmp_path / "work", None)
@@ -491,6 +495,49 @@ class TestAPackOverTheScannersTimeBudgetIsRejected:
             "fail",
             f"the scanner would not run this pack: {reason}",
         )
+
+
+class TestTheSealLogIsInTheLoop:
+    """LL-91: a set the loop scores with split `held` is scored only with its look in the seal log, passed through the config."""
+
+    @staticmethod
+    def log(tmp_path: Path, run: str) -> dict:
+        from bench.cdi.seal_log import SealLog
+
+        path = tmp_path / "seal-log.jsonl"
+        for kind, ref in (("seal", "seal-1"), ("look", run)):
+            SealLog.append(
+                path,
+                kind=kind,
+                set_name="benign",
+                at=datetime.now().astimezone().isoformat(),
+                who="test",
+                why="a test entry",
+                ref=ref,
+            )
+        return {"path": str(path), "run": run}
+
+    def test_a_held_set_with_its_look_recorded_for_the_run_passes_the_gate(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        log = self.log(tmp_path, "run-1")
+        gate = TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0, split="held", seal_log=log)["gates"][
+            "sealed_looks"
+        ]
+        assert gate["result"] == "pass" and "benign 1" in gate["reason"]
+
+    def test_a_held_set_with_no_seal_log_in_the_config_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result = TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0, split="held")
+        assert result["gates"]["sealed_looks"]["result"] == "fail"
+        assert result["outcome"] == "reject"
+
+    def test_a_work_set_needs_no_seal_log(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gate = TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0)["gates"]["sealed_looks"]
+        assert gate["result"] == "not_applicable"
 
 
 class TestTheFeedbackIsInTheLoop:
