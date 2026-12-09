@@ -36,7 +36,7 @@ from typing import Any
 from bench.cdi.discover import Discovery, UnitText
 from bench.cdi.feedback import Feedback
 from bench.cdi.gate import Gate
-from bench.cdi.harness import SideEnvironment
+from bench.cdi.harness import BadDeclaration, EditedTree, PairRun, Row, SideEnvironment, TreeDigest
 from bench.cdi.timing import Timing, TimingRefused
 
 
@@ -188,6 +188,33 @@ class CdiLoop:
             pack_id=config["pack_id"],
             reference=config["reference"],
             paths=config.get("paths", []),
+        )
+
+    @staticmethod
+    def actual_trees(config: dict[str, Any], pack: Path) -> dict[str, str]:
+        """The digest of each side's files as they are now: the scanner's code (`config["scanner_tree"]`, by default the installed
+        package) for the base, and that code with the pack for the candidate: the two sides differ by the pack alone."""
+        import cordon_scanner
+
+        tree = Path(config.get("scanner_tree") or Path(cordon_scanner.__file__).parent)
+        base = TreeDigest.of_directory(tree)
+        return {
+            "base": base,
+            "candidate": hashlib.sha256((base + Gate.file_digest(str(pack))).encode()).hexdigest(),
+        }
+
+    @staticmethod
+    def paired_trees(config: dict[str, Any], pack: Path) -> dict[str, Any]:
+        """The pair record of a run that may begin (`bench/cdi/harness.py`): each side declared in the config (`harness`: `base` and
+        `candidate`, each `{side, commit, tree_digest}`) with the digest of its files, checked again now. Raises `BadDeclaration` for
+        a run that declared nothing or the same tree twice, and `EditedTree` for a side whose files are not the ones declared."""
+        declared = config.get("harness")
+        if not isinstance(declared, dict) or not {"base", "candidate"} <= set(declared):
+            raise BadDeclaration(
+                "the two sides of the run were not declared (config `harness`: base and candidate)"
+            )
+        return PairRun.start(
+            declared["base"], declared["candidate"], CdiLoop.actual_trees(config, pack)
         )
 
     @staticmethod
@@ -353,6 +380,15 @@ class CdiLoop:
             return {"outcome": "no_candidate", "discovery": report}
         pack = work / f"rulepack-{config['pack_id'].replace('.', '-')}.yaml"
         pack.write_text(pack_text, encoding="utf-8")
+        try:
+            pair = CdiLoop.paired_trees(config, pack)
+        except (BadDeclaration, EditedTree) as refusal:
+            return {
+                "outcome": "refused",
+                "reason": str(refusal),
+                "acquisition": acquisition,
+                "feedback_written": 0,
+            }
 
         sets, rescanned, timings = [], {}, {}
         for entry in config["sets"]:
@@ -414,6 +450,20 @@ class CdiLoop:
             (bundle / "decision.json").write_text(
                 json.dumps(decision, sort_keys=True), encoding="utf-8"
             )
+        (work / "pair_record.json").write_text(
+            json.dumps(
+                Row.seal(
+                    {
+                        "pair": pair,
+                        "run_id": run["run_id"],
+                        "evaluation_run_sha256": decision["evaluation_run_sha256"],
+                    }
+                ),
+                indent=1,
+                sort_keys=True,
+            ),
+            encoding="utf-8",
+        )
         written = CdiLoop.told(config, root, pack, run, decision)
         if config.get("feedback"):
             (Path(config["feedback"]) / "watermark").write_text(str(watermark), encoding="utf-8")

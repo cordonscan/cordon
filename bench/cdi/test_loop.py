@@ -11,9 +11,30 @@ import pytest
 from bench.cdi.discover import Discovery
 from bench.cdi.feedback import ACQUIRE, Feedback
 from bench.cdi.gate import Gate
+from bench.cdi.harness import EditedRow, PairRun, Row
 from bench.cdi.loop import CdiLoop, PackMatch
 
 SHARED = "run: send-marker --to collector.invalid --token placeholder-value"
+
+
+class Declared:
+    """What a person who froze the run declares: each side's commit and the digest of its files."""
+
+    @staticmethod
+    def tree(tmp_path: Path) -> Path:
+        """A small stand-in for the scanner's code: digesting the whole package for every run would take seconds each."""
+        root = tmp_path / "frozen-scanner"
+        root.mkdir(exist_ok=True)
+        (root / "engine.py").write_text("RULES = 1\n", encoding="utf-8")
+        return root
+
+    @staticmethod
+    def of(config: dict, pack: Path) -> dict:
+        digests = CdiLoop.actual_trees(config, pack)
+        return {
+            "base": PairRun.declare("base", "a" * 40, digests["base"]),
+            "candidate": PairRun.declare("candidate", "b" * 40, digests["candidate"]),
+        }
 
 
 class LoopKit:
@@ -79,6 +100,8 @@ class TestTheLoop:
                 }
             ],
         }
+        config["scanner_tree"] = str(Declared.tree(tmp_path))
+        config["harness"] = Declared.of(config, pack)
         result = CdiLoop.run(config, tmp_path / "work", None)
         report = json.loads(
             (tmp_path / "work" / "discovery_report.json").read_text(encoding="utf-8")
@@ -217,6 +240,8 @@ class StagedKit:
             ]
         if drill is not None:
             config["drill"] = drill
+        config["scanner_tree"] = str(Declared.tree(tmp_path))
+        config["harness"] = Declared.of(config, pack)
         result = CdiLoop.run(config, tmp_path / "work", None)
         run = json.loads((tmp_path / "work" / "evaluation_run.json").read_text(encoding="utf-8"))
         return result, run["metrics"]["stages"]
@@ -377,6 +402,8 @@ class TimedKit:
             config.update({"memory_mib": 4096, "cpu_limit": 2})
         if feedback is not None:
             config["feedback"] = str(feedback)
+        config["scanner_tree"] = str(Declared.tree(tmp_path))
+        config["harness"] = Declared.of(config, pack)
         return CdiLoop.run(config, tmp_path / "work", None)
 
 
@@ -487,3 +514,95 @@ class TestTheFeedbackIsInTheLoop:
         result, _ = StagedKit.run(tmp_path, drill=StagedKit.drill(tmp_path), extra_miss=True)
         assert result["acquisition"] == {} and result["feedback_written"] == 0
         assert not (tmp_path / "log").exists()
+
+
+class TestThePairIsDeclaredAndCheckedBeforeAnyScan:
+    """LL-106: `CdiLoop.run` refuses a run whose sides were not declared, or whose files are not the ones declared, before it scans anything."""
+
+    @staticmethod
+    def config(tmp_path: Path, scanner_tree: Path) -> tuple[dict, Path]:
+        pack = LoopKit.pack(tmp_path)
+        LoopKit.unit(tmp_path / "s", "quiet", "run: echo nothing to see in this step")
+        off = tmp_path / "off.jsonl"
+        off.write_text(
+            json.dumps({"file": "quiet", "exit": 0, "seconds": 1.0}) + "\n", encoding="utf-8"
+        )
+        config = {
+            "root": str(tmp_path / "s"),
+            "tools": str(tmp_path / "no-tools"),
+            "pack": str(pack),
+            "pack_id": "cdi.t",
+            "scanner_tree": str(scanner_tree),
+            "sets": [
+                {
+                    "name": "benign",
+                    "kind": "benign",
+                    "area": "actions",
+                    "split": "work",
+                    "off": str(off),
+                }
+            ],
+        }
+        return config, pack
+
+    @staticmethod
+    def tree(root: Path) -> Path:
+        root.mkdir()
+        (root / "engine.py").write_text("RULES = 1\n", encoding="utf-8")
+        return root
+
+    def test_a_run_on_the_declared_untouched_trees_goes_ahead_and_leaves_a_sealed_pair_record(
+        self, tmp_path: Path
+    ) -> None:
+        config, pack = self.config(tmp_path, self.tree(tmp_path / "scanner"))
+        config["harness"] = Declared.of(config, pack)
+        result = CdiLoop.run(config, tmp_path / "work", None)
+        assert result["outcome"] != "refused"
+        record = Row.read(
+            json.loads((tmp_path / "work" / "pair_record.json").read_text(encoding="utf-8"))
+        )
+        assert record["harness"] == "1" and record["pair"]["base"]["commit"] == "a" * 40
+        assert record["pair"]["candidate"]["tree_digest"] != record["pair"]["base"]["tree_digest"]
+
+    def test_a_run_that_declared_nothing_is_refused_and_scans_nothing(self, tmp_path: Path) -> None:
+        config, _ = self.config(tmp_path, self.tree(tmp_path / "scanner"))
+        result = CdiLoop.run(config, tmp_path / "work", None)
+        assert result["outcome"] == "refused" and "not declared" in result["reason"]
+        assert not (tmp_path / "work" / "evaluation_run.json").exists()
+
+    def test_a_scanner_tree_edited_after_it_was_declared_is_refused_by_name(
+        self, tmp_path: Path
+    ) -> None:
+        tree = self.tree(tmp_path / "scanner")
+        config, pack = self.config(tmp_path, tree)
+        config["harness"] = Declared.of(config, pack)
+        (tree / "engine.py").write_text("RULES = 2\n", encoding="utf-8")
+        result = CdiLoop.run(config, tmp_path / "work", None)
+        assert result["outcome"] == "refused" and "base tree was edited" in result["reason"]
+        assert not (tmp_path / "work" / "evaluation_run.json").exists()
+
+    def test_a_pack_edited_after_it_was_declared_is_refused_by_name(self, tmp_path: Path) -> None:
+        config, pack = self.config(tmp_path, self.tree(tmp_path / "scanner"))
+        config["harness"] = Declared.of(config, pack)
+        pack.write_text(pack.read_text(encoding="utf-8") + "# changed\n", encoding="utf-8")
+        result = CdiLoop.run(config, tmp_path / "work", None)
+        assert result["outcome"] == "refused" and "candidate tree was edited" in result["reason"]
+
+    def test_one_tree_declared_for_both_sides_is_refused(self, tmp_path: Path) -> None:
+        config, pack = self.config(tmp_path, self.tree(tmp_path / "scanner"))
+        declared = Declared.of(config, pack)
+        declared["candidate"] = PairRun.declare(
+            "candidate", "b" * 40, declared["base"]["tree_digest"]
+        )
+        config["harness"] = declared
+        result = CdiLoop.run(config, tmp_path / "work", None)
+        assert result["outcome"] == "refused"
+
+    def test_the_pair_record_cannot_be_edited_afterwards(self, tmp_path: Path) -> None:
+        config, pack = self.config(tmp_path, self.tree(tmp_path / "scanner"))
+        config["harness"] = Declared.of(config, pack)
+        CdiLoop.run(config, tmp_path / "work", None)
+        row = json.loads((tmp_path / "work" / "pair_record.json").read_text(encoding="utf-8"))
+        row["run_id"] = "someone-elses-run"
+        with pytest.raises(EditedRow):
+            Row.read(row)
