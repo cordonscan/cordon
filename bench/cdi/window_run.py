@@ -19,12 +19,14 @@ unit name, an attack-class name or a label. Where the units are mounted and wher
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
 from typing import Any
 
 from bench.cdi.baselines import PairBaseline, Release
+from bench.cdi.gate import Gate
 from bench.cdi.window import FrozenWindow, RescoreRefused, WindowReport, WindowUnit
 
 
@@ -74,6 +76,7 @@ class WindowRun:
         *,
         head: str,
         facts_version: str,
+        ecosystem: str,
         starts_on: str,
         ends_on: str,
         never_captured: int = 0,
@@ -88,10 +91,12 @@ class WindowRun:
             units, starts_on, ends_on, never_captured=never_captured, train_classes=train_classes
         )
         counted = WindowRun.counted
-        return {
+        record = {
+            "schema_version": "1.0.0",
             "kind": "WindowRun",
             "head": head,
             "facts_version": facts_version,
+            "ecosystem": ecosystem,
             "starts_on": starts_on,
             "ends_on": ends_on,
             "units": len(units),
@@ -106,6 +111,7 @@ class WindowRun:
             "within_7d": counted(report["time_to_catch"]["within_7d"]),
             "uncaught_at_end_of_watch": counted(report["time_to_catch"]["uncaught"]),
             "median_hours_to_catch": report["time_to_catch"]["median_hours"],
+            "p90_hours_to_catch": report["time_to_catch"]["p90_hours"],
             "watched": report["time_to_catch"]["watched"],
             "first_of_family_recall": counted(report["first_of_family_recall"]),
             "sibling_recall": counted(report["sibling_recall"]),
@@ -120,6 +126,17 @@ class WindowRun:
             "release_recall": WindowRun.release_recall(releases) if releases is not None else None,
             "frozen": FrozenWindow.freeze(units, head, facts_version),
         }
+        record["record_digest"] = WindowRun.digest(record)
+        return record
+
+    @staticmethod
+    def digest(record: dict[str, Any]) -> str:
+        """The sha256 of the record without its own digest and its signature, over sorted keys and no whitespace: what a
+        reader of the record checks it by."""
+        body = {k: v for k, v in record.items() if k not in ("record_digest", "signature")}
+        return hashlib.sha256(
+            json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
 
     @staticmethod
     def main(argv: list[str] | None = None) -> int:
@@ -136,6 +153,9 @@ class WindowRun:
         parser.add_argument(
             "--facts-version", required=True, help="the facts version that scored it"
         )
+        parser.add_argument(
+            "--ecosystem", required=True, help="the ecosystem the window's units are of"
+        )
         parser.add_argument("--starts-on", required=True)
         parser.add_argument("--ends-on", required=True)
         parser.add_argument("--never-captured", type=int, default=0)
@@ -143,6 +163,11 @@ class WindowRun:
             "--train-classes", help="a JSON list of the attack classes the training set holds"
         )
         parser.add_argument("--frozen", help="the record an earlier run of this window wrote")
+        parser.add_argument(
+            "--sign-key",
+            help="a file holding the loop publisher's Ed25519 seed (hex): the record is signed as a gate decision is; "
+            "the platform takes no record that is not",
+        )
         parser.add_argument(
             "--releases",
             help="a .jsonl file of package versions, for the recall against each one's baseline",
@@ -163,6 +188,7 @@ class WindowRun:
                 WindowRun.read(args.units),
                 head=args.head,
                 facts_version=args.facts_version,
+                ecosystem=args.ecosystem,
                 starts_on=args.starts_on,
                 ends_on=args.ends_on,
                 never_captured=args.never_captured,
@@ -173,6 +199,8 @@ class WindowRun:
         except RescoreRefused:
             print(json.dumps({"kind": "WindowRun", "refused": "rescore"}, sort_keys=True))
             return 2
+        if args.sign_key:
+            record = Gate.sign(record, Path(args.sign_key).read_text(encoding="utf-8"))
         out = Path(args.out)
         out.mkdir(parents=True, exist_ok=True)
         (out / "window_run.json").write_text(

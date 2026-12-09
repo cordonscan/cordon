@@ -17,6 +17,12 @@ search covers each unit in full, and the report says how many units it rescanned
 A miss list must come from a dev split. Held-out and sealed sets are measured here, never learned from.
 A config may name a `pack` instead (one a person wrote): it skips discovery and is measured the same.
 
+A config must declare its two sides (`harness`: `base` and `candidate`, each `{side, commit, tree_digest}`, the digest of the scanner's files
+and of those files with the pack; `bench/cdi/harness.py`, `TreeDigest`). The run re-digests them before it scans anything and is refused
+when they were not declared or are not the files declared. Optional keys: `feedback` (a folder), `drill` (the latest kill-switch drill
+record), `shadow` and `rollback` (each `{blocked, units}`), `memory_mib` and `cpu_limit` (the load both sides ran at), `max_sum_ratio`,
+`timeout_seconds`, `misses` (the units the pack was made from, for the adversarial check) and `scanner_tree`.
+
 Reach: the pack's patterns are also searched, exhaustively, in a fixed benign listing of every area
 (`reach`). A match in an area none of the measured benign sets covers is a block the gate never saw,
 and the gate rejects it.
@@ -430,6 +436,8 @@ class CdiLoop:
                 "reach": reach,
                 "requires_reach": True,
                 "adversarial": CdiLoop.adversarial(config, pack, root),
+                "pack_time": {"pack": str(pack)},
+                "seal_log": config.get("seal_log"),
                 "timing": {"sets": timings, "max_ratio": float(config.get("max_sum_ratio", 1.1))},
                 "stages": CdiLoop.stages(config, reach),
             }

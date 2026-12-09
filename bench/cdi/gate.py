@@ -38,6 +38,7 @@ import json
 import math
 import sys
 from collections.abc import Collection
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,7 @@ from bench.cdi.claims import ClaimRefused, Claims
 from bench.cdi.lineage import Lineage
 from bench.cdi.preregistration import Preregistration
 from bench.cdi.rule_prefixes import RulePrefixes
+from bench.cdi.seal_log import SealLog
 
 SCHEMA_VERSION = "1.0.0"
 DEFAULT_POLICY: dict[str, Any] = {
@@ -169,6 +171,54 @@ class Gate:
             "pass",
             f"candidate over base, ratio of the sums of scan times {worst:.2f} on {len(records)} sets",
         )
+
+    HELD_SPLITS = ("held", "sealed")
+
+    @staticmethod
+    def sealed_looks(
+        sets: list[dict[str, Any]],
+        given: dict[str, Any] | None,
+        metrics: dict[str, Any],
+        now: Any = None,
+    ) -> tuple[str, str]:
+        """A held or sealed set is scored only with its look in the seal log (`bench/cdi/seal_log.py`): the log's chain holds, no
+        set it names is overdue for a re-seal, and each held or sealed set the run scores has a look recorded for this run. The
+        number of looks at each set is stated with the result."""
+        when = datetime.fromisoformat(now) if isinstance(now, str) else (now or datetime.now(UTC))
+        held = sorted({str(s["name"]) for s in sets if s.get("split") in Gate.HELD_SPLITS})
+        if not held:
+            return "not_applicable", "no held or sealed set is scored"
+        path, run = (given or {}).get("path"), (given or {}).get("run")
+        if not path or not run:
+            return (
+                "fail",
+                f"{', '.join(held)} scored with no seal log and no run named: every look is counted",
+            )
+        problems = SealLog.verify(path)
+        if problems:
+            return "fail", f"the seal log's chain is broken: {problems[0]}"
+        unlogged = [name for name in held if not SealLog.looked_for(path, name, str(run))]
+        late = [name for name in SealLog.overdue(path, when) if name in held]
+        metrics["sealed_looks"] = {name: SealLog.looks(path, name) for name in held}
+        if unlogged:
+            return "fail", f"no look is recorded for run {run} at: {', '.join(unlogged)}"
+        if late:
+            return "fail", f"not re-sealed within {SealLog.RESEAL_DAYS} days: {', '.join(late)}"
+        counts = ", ".join(f"{name} {n}" for name, n in sorted(metrics["sealed_looks"].items()))
+        return "pass", f"looks recorded; looks so far: {counts}"
+
+    @staticmethod
+    def pack_time(given: dict[str, Any], metrics: dict[str, Any]) -> tuple[str, str]:
+        """The candidate pack, run over the scanner's calibration corpus by the scanner's own `PackTime.problem`: a pack the scanner
+        would refuse to run for time is rejected here, with the scanner's reason, before it is ever delivered."""
+        from cordon_scanner.rules.loader import RuleLoader
+        from cordon_scanner.rules.pack_time import PackTime
+
+        why = PackTime.problem(RuleLoader().load_file(given["pack"]))
+        metrics["pack_time"] = {"pack": Path(given["pack"]).name, "over_budget": why is not None}
+        if why is not None:
+            return "fail", f"the scanner would not run this pack: {why}"
+        return "pass", "its rules fit the scanner's time budget on the calibration corpus"
 
     @staticmethod
     def stages(
@@ -375,6 +425,11 @@ class Gate:
             gates["slices"] = Gate.slices(spec, metrics)
         if spec.get("timing") is not None:
             gates["timing"] = Gate.timing(spec["timing"], policy, metrics)
+        gates["sealed_looks"] = Gate.sealed_looks(
+            spec["sets"], spec.get("seal_log"), metrics, spec.get("now")
+        )
+        if spec.get("pack_time") is not None:
+            gates["pack_time"] = Gate.pack_time(spec["pack_time"], metrics)
         if spec.get("adversarial") is not None:
             verdict = spec["adversarial"]
             metrics["adversarial"] = verdict

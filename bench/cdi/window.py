@@ -132,23 +132,35 @@ class TimeToCatch:
             if (u.hours_to_catch is not None and u.hours_to_catch <= hours)
             or (max(u.watched_hours or 0.0, u.hours_to_catch or 0.0) >= hours)
         ]
-        caught = sum(1 for u in eligible if u.hours_to_catch is not None and u.hours_to_catch <= hours)
+        caught = sum(
+            1 for u in eligible if u.hours_to_catch is not None and u.hours_to_catch <= hours
+        )
         return WindowReport.figure(caught, len(eligible))
 
     @staticmethod
     def median(units: list[WindowUnit]) -> float | None:
         """The Kaplan-Meier median hours to catch: the first time at which the share still uncaught is at or below a half,
         a unit uncaught at the end of its watch leaving the risk set there. None when it never gets that low."""
+        return TimeToCatch.quantile(units, 0.5)
+
+    @staticmethod
+    def quantile(units: list[WindowUnit], share: float) -> float | None:
+        """The Kaplan-Meier time by which `share` of the units are caught: the first time the share still uncaught is at or below
+        `1 - share`, a unit uncaught at the end of its watch leaving the risk set there. None when it never gets that low."""
         events = sorted(
             [(u.hours_to_catch, True) for u in units if u.hours_to_catch is not None]
-            + [(u.watched_hours, False) for u in units if u.hours_to_catch is None and u.watched_hours is not None],
+            + [
+                (u.watched_hours, False)
+                for u in units
+                if u.hours_to_catch is None and u.watched_hours is not None
+            ],
             key=lambda e: (e[0], not e[1]),
         )
         at_risk, survival = len(events), 1.0
         for hours, caught in events:
             if caught:
                 survival *= 1 - 1 / at_risk
-                if survival <= 0.5:
+                if survival <= 1 - share + 1e-12:
                     return float(hours)
             at_risk -= 1
         return None
@@ -162,6 +174,7 @@ class TimeToCatch:
             "within_7d": cls.within(measured, cls.WEEK),
             "uncaught": WindowReport.figure(uncaught, len(measured)),
             "median_hours": cls.median(measured),
+            "p90_hours": cls.quantile(measured, 0.9),
             "watched": len(measured),
         }
 
@@ -208,7 +221,11 @@ class WindowReport:
         content = [u for u in confirmed if u.content_caught]
         advisory = [u for u in confirmed if u.caught_by == ADVISORY]
         machine = [u for u in content if u.machine_made]
-        unmeasured = [u for u in content if u.caught_by == CONTENT_LEARNED and u.caught_without_machine is None]
+        unmeasured = [
+            u
+            for u in content
+            if u.caught_by == CONTENT_LEARNED and u.caught_without_machine is None
+        ]
         firsts = [u for u in confirmed if u.first_of_family is True]
         siblings = [u for u in confirmed if u.first_of_family is False]
         delays = [u.label_delay_days for u in units if u.label_delay_days is not None]
