@@ -7,15 +7,28 @@ of filler text, so a checker that stops matching fails too."""
 
 from __future__ import annotations
 
-import re
+import importlib.util
 import subprocess
+from types import ModuleType
 
 from support import ROOT
 
 
+class Checker:
+    @staticmethod
+    def module() -> ModuleType:
+        path = ROOT / "scripts" / "release" / "scan_image_for_keys.py"
+        spec = importlib.util.spec_from_file_location("scan_image_for_keys", path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+
 class PrivateKeys:
-    BODY = rb"(?:[A-Za-z0-9+/=]{40,}\r?\n){2,}"
-    BLOCK = re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----\r?\n" + BODY)
+    """The checker is the one the image scan uses (`scripts/release/scan_image_for_keys.py`)."""
+
+    BLOCK = Checker.module().PrivateKeyBlock.PATTERN
 
     @staticmethod
     def tracked() -> list[str]:
