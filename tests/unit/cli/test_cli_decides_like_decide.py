@@ -158,6 +158,42 @@ class TestTheFailureLevelAndAnIncompleteScan:
         assert code == 0 and not decision.blocked, (code, decision.state)  # type: ignore[attr-defined]
 
 
+class TestTheCommandAsksDecide:
+    """The exit code is the decision's: a decision forced to the other state moves it, so `PolicyGate` is not the authority."""
+
+    @staticmethod
+    def forced(monkeypatch: pytest.MonkeyPatch, state: str) -> list[str]:
+        from cordon_scanner.decide import points as points_module
+
+        asked: list[str] = []
+        real = points_module.Decider.decide
+
+        def decide(artifact, context, policy, evidence, clock):  # type: ignore[no-untyped-def]
+            asked.append(context.point)
+            return replace(real(artifact, context, policy, evidence, clock), state=state)
+
+        monkeypatch.setattr(points_module.Decider, "decide", staticmethod(decide))
+        return asked
+
+    def run(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str) -> int:
+        root = Fixture.package(tmp_path / "pkg", body)
+        monkeypatch.chdir(tmp_path)
+        return CommandLine.main(["scan", str(root), "--offline", "--no-color", "--quiet"])
+
+    def test_a_dropper_the_decision_allows_exits_clean_and_is_asked_at_the_cli_point(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked = self.forced(monkeypatch, "ALLOW")
+        assert self.run(tmp_path, monkeypatch, HOSTILE) == 0
+        assert asked == ["cli"]
+
+    def test_a_clean_package_the_decision_blocks_exits_non_zero(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.forced(monkeypatch, "BLOCK")
+        assert self.run(tmp_path, monkeypatch, FIXTURES["clean"]) != 0
+
+
 class TestPreCommitNeedsNoNetwork:
     @staticmethod
     def repo(root: Path, body: str) -> None:

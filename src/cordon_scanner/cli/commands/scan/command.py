@@ -379,13 +379,13 @@ class ScanCommand:
     ) -> int:
         """The verdict, the reports, the audit record, the notifications and the upload, and the
         exit code the pipeline sees."""
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.decided_verdict import DecidedVerdict
         from cordon_scanner.report.base import ReportOptions
 
         formats = args.format or ["text"]
         # The verdict first: it is a pure function of the result, and the text view prints what
         # fails the gate in full and the rest as one line (`ReportOptions.blocking`).
-        verdict = PolicyGate.evaluate(result, config.policy)
+        verdict = DecidedVerdict.of(result, config.policy, "cli")
         opts = ReportOptions(
             color=ScanOutput.use_color(args.no_color),
             verbose=args.verbose,
