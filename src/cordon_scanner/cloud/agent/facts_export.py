@@ -28,6 +28,8 @@ PATH: Final = "/v1/devices/facts-counts"
 SILVER_PATH: Final = "/v1/devices/facts-silver"
 MAX_HOSTS: Final = 50
 """The most host hashes one record carries."""
+MAX_RELEASES: Final = 200
+"""The most release hashes one record carries."""
 MAX_BATCH: Final = 500
 AUDIT_KIND: Final = "facts-audit"
 HOST_FLOOR: Final = 5
@@ -121,6 +123,16 @@ class FactsExport:
         return hmac.new(bytes.fromhex(key_hex), normal.encode(), hashlib.sha256).hexdigest()[:32]
 
     @staticmethod
+    def release_hash(key_hex: str, ecosystem: str, name: str, version: str) -> str:
+        """The hash of a public release under an epoch's key: HMAC-SHA256 of `release:<ecosystem>:<name>@<version>` with the
+        ecosystem and name lower-case, cut to 128 bits. The name is the one the ecosystem's own adapter gave the dependency, and
+        the platform makes the same of a release it knows, to count how many organisations scanned it: a name the registry
+        spells another way is not found, which counts fewer, never more. The text starts with a word no host can start with, so
+        a release and a host never share a hash."""
+        text = f"release:{ecosystem.strip().lower()}:{name.strip().lower()}@{version.strip()}"
+        return hmac.new(bytes.fromhex(key_hex), text.encode(), hashlib.sha256).hexdigest()[:32]
+
+    @staticmethod
     def silver(
         result: ScanResult,
         organisations: Mapping[str, int] | None = None,
@@ -148,7 +160,13 @@ class FactsExport:
         hashed = {host: FactsExport.host_hash(host_key, host) for host in reached[:MAX_HOSTS]}
         listed = organisations or {}
         revealed = sorted(h for h, digest in hashed.items() if listed.get(digest, 0) >= HOST_FLOOR)
+        releases = {
+            FactsExport.release_hash(host_key, d.ecosystem, d.name, d.version)
+            for d in result.dependencies
+            if d.version and not d.local and d.ecosystem and d.name
+        }
         record["epoch"] = epoch
+        record["release_hashes"] = sorted(releases)[:MAX_RELEASES]
         record["host_hashes"] = sorted(set(hashed.values()))
         record["hosts"] = revealed
         record["hosts_dropped"] = len(reached) - len(revealed)
