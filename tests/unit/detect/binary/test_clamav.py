@@ -240,12 +240,21 @@ class TestConnectionEdges:
             clamav.Clamd.connect(str(tmp_path / "absent.sock"))
 
     def test_a_reply_past_its_bound_is_cut(self) -> None:
+        """The reader stops at its bound and closes; the rest of the send is refused, not left waiting
+        (a small socket buffer, as on macOS, would otherwise hold the sender forever)."""
         left, right = socket.socketpair()
+
+        def send() -> None:
+            with contextlib.suppress(OSError):
+                right.sendall(b"x" * (1 << 17))
+
         with left, right:
-            sender = threading.Thread(target=lambda: right.sendall(b"x" * (1 << 17)))
+            sender = threading.Thread(target=send, daemon=True)
             sender.start()
             reply = clamav.Clamd._reply(left)
-            sender.join()
+            left.close()
+            sender.join(timeout=30)
+            assert not sender.is_alive()
         assert (1 << 16) < len(reply) <= (1 << 16) + 4096
 
     def test_a_reply_that_ends_without_its_terminator(self) -> None:
