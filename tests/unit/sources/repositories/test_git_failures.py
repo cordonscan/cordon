@@ -198,9 +198,19 @@ class TestReadsWhenTheBatchCannotAnswer:
         self, tmp_path
     ) -> None:
         root = self.staged(tmp_path)
-        # A commit made where the name is allowed (Linux), as a clone on Windows holds it: git for Windows refuses
-        # to write such a path itself unless its NTFS protection is off for this one command.
-        Repo.run(root, "-c", "core.protectNTFS=false", "commit", "-q", "-m", "one")
+        # A commit made where the name is allowed (Linux), as a clone on Windows holds it. Git for Windows refuses
+        # to commit such a path through the porcelain, so the commit is written from the index with the plumbing,
+        # which records the tree as staged without checking names against the file system.
+        git_path = shutil.which("git")
+        assert git_path is not None
+
+        def plumb(*args: str) -> str:
+            return subprocess.run(
+                [git_path, *args], cwd=root, check=True, capture_output=True, text=True
+            ).stdout.strip()
+
+        commit = plumb("commit-tree", plumb("write-tree"), "-m", "one")
+        plumb("update-ref", "HEAD", commit)
         git = GitRepository(root)
         assert git.blob_at("HEAD", self.NAME) == b"const staged = 1;\n"
         assert git.blob_at("HEAD", "not\nthere.js") is None
