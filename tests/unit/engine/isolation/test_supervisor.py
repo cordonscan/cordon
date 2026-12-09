@@ -41,6 +41,16 @@ class Workloads:
         time.sleep(600)
 
     @staticmethod
+    def setup_that_hangs_beside_a_helper_thread() -> None:
+        import threading
+
+        def helper_thread_that_waits() -> None:
+            time.sleep(600)
+
+        threading.Thread(target=helper_thread_that_waits, daemon=True).start()
+        time.sleep(600)
+
+    @staticmethod
     def setup_that_is_slow() -> None:
         time.sleep(3.5)
 
@@ -262,6 +272,17 @@ class TestTheSupervisor:
                 [Unit(0, ("echo", 1), 1)]
             )
         assert "setup_that_hangs" in str(raised.value)
+
+    def test_a_worker_that_never_starts_reports_every_threads_stack(self, monkeypatch) -> None:
+        """Not only the thread that hung: a helper thread's stack is in the error too."""
+        monkeypatch.setattr(Worker, "START_BACKSTOP", 8.0)
+        with pytest.raises(IsolationUnavailable) as raised:
+            Harness.supervisor(
+                Bounds(), workers=1, setup="setup_that_hangs_beside_a_helper_thread"
+            ).run([Unit(0, ("echo", 1), 1)])
+        said = str(raised.value)
+        assert "setup_that_hangs_beside_a_helper_thread" in said
+        assert "helper_thread_that_waits" in said
 
     def test_a_worker_that_starts_leaves_no_stack_file(self, tmp_path, monkeypatch) -> None:
         monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
