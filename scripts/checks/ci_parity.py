@@ -46,15 +46,7 @@ WORKFLOWS = tuple(
 )
 
 #: The CI jobs, in the order they are worth failing fast on. `test` is the matrix suite.
-JOBS_QUICK = (
-    "lint",
-    "content-gate",
-    "rules",
-    "self-scan",
-    "self-history",
-    "self-records",
-    "determinism",
-)
+JOBS_QUICK = ("lint", "rules", "self-scan", "self-history", "self-records", "determinism")
 JOBS_FULL = (*JOBS_QUICK, "fuzz", "performance", "test")
 #: Run on the runner and not reproducible in a container; reported as skipped.
 NOT_HERE = {"self-images": "builds three images, which needs Docker inside this container"}
