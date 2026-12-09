@@ -64,6 +64,7 @@ class Units:
             units,
             head="abc1234",
             facts_version="f1",
+            ecosystem="npm",
             starts_on="2026-11-01",
             ends_on="2026-11-07",
             **more,
@@ -138,6 +139,7 @@ class TestAFrozenWindow:
                 units,
                 head="later",
                 facts_version="f1",
+                ecosystem="npm",
                 starts_on="a",
                 ends_on="b",
                 frozen=first["frozen"],
@@ -159,6 +161,8 @@ class TestWhatLeavesTheProcess:
                 "abc1234",
                 "--facts-version",
                 "f1",
+                "--ecosystem",
+                "npm",
                 "--starts-on",
                 "2026-11-01",
                 "--ends-on",
@@ -182,6 +186,8 @@ class TestWhatLeavesTheProcess:
             str(tmp_path / "o"),
             "--facts-version",
             "f1",
+            "--ecosystem",
+            "npm",
             "--starts-on",
             "a",
             "--ends-on",
@@ -196,6 +202,59 @@ class TestWhatLeavesTheProcess:
             "kind": "WindowRun",
             "refused": "rescore",
         }
+
+
+class TestTheRecordABackendReads:
+    """LL-95: the record names its ecosystem and carries a digest of itself, so a reader can file it and check it, and the time to
+    catch has its 90th percentile beside the median."""
+
+    def test_it_names_its_ecosystem_and_its_schema_version(self, tmp_path: Path) -> None:
+        record = Units.measure(where=tmp_path / "w.jsonl")
+        assert (record["ecosystem"], record["schema_version"], record["kind"]) == (
+            "npm",
+            "1.0.0",
+            "WindowRun",
+        )
+
+    def test_its_digest_is_the_digest_of_the_rest_of_it(self, tmp_path: Path) -> None:
+        record = Units.measure(where=tmp_path / "w.jsonl")
+        assert (
+            record["record_digest"] == WindowRun.digest(record)
+            and len(record["record_digest"]) == 64
+        )
+
+    def test_a_changed_figure_no_longer_matches_its_digest(self, tmp_path: Path) -> None:
+        record = Units.measure(where=tmp_path / "w.jsonl")
+        record["units"] += 1
+        assert record["record_digest"] != WindowRun.digest(record)
+
+    def test_the_90th_percentile_is_where_nine_in_ten_are_caught_and_none_when_they_are_not(
+        self,
+    ) -> None:
+        from bench.cdi.window import TimeToCatch, WindowUnit
+
+        def unit(name: str, caught: float | None) -> WindowUnit:
+            return WindowUnit(
+                name,
+                frozenset({"upstream"}),
+                "content_human",
+                hours_to_catch=caught,
+                watched_hours=100.0,
+            )
+
+        every_hour = [unit(f"u{n}", float(n)) for n in range(1, 11)]
+        assert (
+            TimeToCatch.quantile(every_hour, 0.5) == 5.0
+            and TimeToCatch.quantile(every_hour, 0.9) == 9.0
+        )
+        half_missing = [unit(f"c{n}", float(n)) for n in range(1, 6)] + [
+            unit(f"x{n}", None) for n in range(5)
+        ]
+        assert TimeToCatch.quantile(half_missing, 0.9) is None
+
+    def test_the_record_carries_it(self, tmp_path: Path) -> None:
+        record = Units.measure(where=tmp_path / "w.jsonl")
+        assert "p90_hours_to_catch" in record
 
 
 class TestTheMachineShareAndTheTimeToCatch:
@@ -258,6 +317,8 @@ class TestTheRecallAgainstEachVersionsBaseline:
             "abc1234",
             "--facts-version",
             "f1",
+            "--ecosystem",
+            "npm",
             "--starts-on",
             "2026-11-01",
             "--ends-on",
