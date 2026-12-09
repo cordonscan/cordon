@@ -17,7 +17,7 @@ import pytest
 from cordon_scanner.cloud.agent.device_intel import REVOKED_ECOSYSTEM, DeviceIntel
 from cordon_scanner.intel.advisories import shipped
 from cordon_scanner.intel.base import PackageArchive
-from kits.feedkit import FeedKit, SignedFeed
+from kits.feedkit import ISSUED, FeedKit, SignedFeed
 from unit.cli.test_agent_hook_command import Registry, Run
 from unit.cli.test_cli_decides_like_decide import HOSTILE
 from unit.contracts.test_agent_hook import World
@@ -140,6 +140,63 @@ class TestIntelligenceAtTheDevice(TheFeed):
     def test_a_feed_that_says_nothing_changes_nothing(self, tmp_path: Path) -> None:
         store = Installed.store(tmp_path)
         assert Installed.ask(store)["permissionDecision"] == "allow"
+
+
+class TestWhenCordonFirstKnew(TheFeed):
+    """A record with no date of its own is dated by the issue time of the signed feed that first carried it, never by a made-up date."""
+
+    def test_a_record_with_no_date_gets_the_issue_time_of_the_feed_that_carried_it(
+        self, tmp_path: Path
+    ) -> None:
+        self.publish(npm={"upsert": [self.record()], "withdraw": []})
+        [match] = DeviceIntel.match(Installed.artifact(DIGEST))
+        assert match.first_seen == ISSUED and not match.first_seen.startswith("1970")
+
+    def test_a_record_with_its_own_date_keeps_it(self, tmp_path: Path) -> None:
+        self.publish(
+            npm={"upsert": [self.record(published="2026-11-01T00:00:00Z")], "withdraw": []}
+        )
+        [match] = DeviceIntel.match(Installed.artifact(DIGEST))
+        assert match.first_seen == "2026-11-01T00:00:00Z"
+
+    def test_a_record_that_was_never_stamped_is_dated_by_the_feed_the_device_last_verified(
+        self, tmp_path: Path
+    ) -> None:
+        self.publish(npm={"upsert": [self.record()], "withdraw": []})
+        match = DeviceIntel.mapped({"id": "MAL-9"}, "feed:digest")
+        assert match.first_seen == ISSUED
+
+    def test_a_date_the_record_carries_as_first_seen_is_kept_too(self, tmp_path: Path) -> None:
+        self.publish(
+            npm={"upsert": [self.record(first_seen="2026-10-01T00:00:00Z")], "withdraw": []}
+        )
+        [match] = DeviceIntel.match(Installed.artifact(DIGEST))
+        assert match.first_seen == "2026-10-01T00:00:00Z"
+
+    def test_with_no_feed_state_there_is_no_date_to_make_up(self, tmp_path: Path) -> None:
+        with pytest.raises(OSError, match="no issue time"):
+            DeviceIntel.mapped({"id": "MAL-9"}, "feed:digest")
+
+    def test_a_later_feed_upserting_it_again_does_not_move_the_date(self, tmp_path: Path) -> None:
+        site = SignedFeed()
+        site.publish(1, full=(1, FeedKit.full_bundle({"npm": []})))
+        site.client().update()
+        site.publish(
+            2, deltas={2: FeedKit.delta(2, {"npm": {"upsert": [self.record()], "withdraw": []}})}
+        )
+        site.client().update()
+        site.publish(
+            3,
+            deltas={
+                3: FeedKit.delta(
+                    3, {"npm": {"upsert": [self.record(summary="s2")], "withdraw": []}}
+                )
+            },
+            issued="2027-02-20T08:00:00Z",
+        )
+        site.client().update()
+        [match] = DeviceIntel.match(Installed.artifact(DIGEST))
+        assert match.first_seen == ISSUED
 
 
 class TestAFeedThatCannotBeReadIsNotAFeedThatSaysNothing(TheFeed):
