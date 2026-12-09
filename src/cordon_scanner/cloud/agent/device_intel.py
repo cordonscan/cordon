@@ -13,6 +13,7 @@ that is not withdrawn is revoked. A feed that cannot be read says nothing here, 
 
 from __future__ import annotations
 
+import json
 import re
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
@@ -20,6 +21,7 @@ from cordon_scanner.decide.decision.evidence import ArtifactRef, IntelMatch
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
 REVOKED_ECOSYSTEM: Final = "revoked"
 UNKNOWN_TIME: Final = "1970-01-01T00:00:00Z"
@@ -38,10 +40,26 @@ class DeviceIntel:
         """The confirmed malicious records in force for one ecosystem: withdrawn ones are left out."""
         from cordon_scanner.intel.registry import FeedStore
 
+        cls.readable(FeedStore.overlay_path(ecosystem))
         upserts, _ = FeedStore.read_overlay(
             ecosystem
         )  # a withdrawal has already removed its record
         return [r for r in upserts if r.get("malicious")]
+
+    @staticmethod
+    def readable(path: Path) -> None:
+        """An overlay file that is there must be this install's own and whole; otherwise the feed is not read and the source fails
+        (`FeedStore.read_overlay` would answer with nothing, which is not the same as the feed saying nothing)."""
+        from cordon_scanner.intel.registry import FeedStore
+
+        if not path.exists():
+            return
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as problem:
+            raise OSError(f"the feed overlay {path.name} cannot be read") from problem
+        if not FeedStore.seal_holds("feed-overlay", document):
+            raise OSError(f"the feed overlay {path.name} is not this install's own")
 
     @classmethod
     def match(cls, artifact: ArtifactRef) -> tuple[IntelMatch, ...]:
@@ -96,6 +114,7 @@ class DeviceIntel:
     def records_of_revoked(cls) -> list[dict[str, Any]]:
         from cordon_scanner.intel.registry import FeedStore
 
+        cls.readable(FeedStore.overlay_path(REVOKED_ECOSYSTEM))
         upserts, _ = FeedStore.read_overlay(REVOKED_ECOSYSTEM)
         return list(upserts)
 

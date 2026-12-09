@@ -142,6 +142,69 @@ class TestIntelligenceAtTheDevice(TheFeed):
         assert Installed.ask(store)["permissionDecision"] == "allow"
 
 
+class TestAFeedThatCannotBeReadIsNotAFeedThatSaysNothing(TheFeed):
+    """Fail closed: a corrupt overlay is missing evidence (the policy's shortfall level decides), never "no intelligence"."""
+
+    @staticmethod
+    def corrupt() -> None:
+        from cordon_scanner.intel.malware.feed import FeedStore
+
+        FeedStore.overlay_path("npm").write_text("{ torn", encoding="utf-8")
+
+    def test_a_corrupt_overlay_makes_the_source_fail_not_answer_with_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        self.publish(npm={"upsert": [self.record()], "withdraw": []})
+        self.corrupt()
+        with pytest.raises(OSError, match="cannot be read"):
+            DeviceIntel.match(Installed.artifact(DIGEST))
+
+    def test_a_policy_that_blocks_on_missing_evidence_denies_the_install(
+        self, tmp_path: Path
+    ) -> None:
+        from kits.bundle_kit import Platform
+        from unit.cloud.agent.test_device_signing import Device, Issuer
+
+        store = Device.pulled(tmp_path, Issuer(Platform(), on_incomplete={"*": "block"}))
+        self.publish(npm={"upsert": [self.record(versions=["9.9.9"])], "withdraw": []})
+        self.corrupt()
+        answer = Installed.ask(store)
+        assert answer["permissionDecision"] == "deny", answer
+        assert "required evidence is missing: intel" in answer["permissionDecisionReason"]
+
+    def test_a_corrupt_revocation_list_is_missing_evidence_too(self, tmp_path: Path) -> None:
+        from cordon_scanner.intel.malware.feed import FeedStore
+        from kits.bundle_kit import Platform
+        from unit.cloud.agent.test_device_signing import Device, Issuer
+
+        store = Device.pulled(tmp_path, Issuer(Platform(), on_incomplete={"*": "block"}))
+        revoked = {
+            "id": "REV-1",
+            "name": "x@1",
+            "ecosystem": REVOKED_ECOSYSTEM,
+            "digests": ["0" * 64],
+        }
+        self.publish(
+            npm={"upsert": [self.record(versions=["9.9.9"])], "withdraw": []},
+            **{REVOKED_ECOSYSTEM: {"upsert": [revoked], "withdraw": []}},
+        )
+        FeedStore.overlay_path(REVOKED_ECOSYSTEM).write_text("{ torn", encoding="utf-8")
+        answer = Installed.ask(store)
+        assert answer["permissionDecision"] == "deny", answer
+        assert "missing: revocation" in answer["permissionDecisionReason"]
+
+    def test_an_overlay_that_is_not_this_installs_own_is_refused(self, tmp_path: Path) -> None:
+        from cordon_scanner.intel.malware.feed import FeedStore
+
+        self.publish(npm={"upsert": [self.record()], "withdraw": []})
+        path = FeedStore.overlay_path("npm")
+        document = json.loads(path.read_text(encoding="utf-8"))
+        document["upsert"] = {}
+        path.write_text(json.dumps(document), encoding="utf-8")
+        with pytest.raises(OSError, match="not this install's own"):
+            DeviceIntel.match(Installed.artifact(DIGEST))
+
+
 class TestRevokedDigestsAtTheDevice(TheFeed):
     def test_a_revoked_digest_is_denied_by_name_even_with_nothing_else_against_it(
         self, tmp_path: Path

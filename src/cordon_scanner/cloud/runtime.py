@@ -116,7 +116,10 @@ class Gatherer:
                 evidence = self._missing(evidence, "revocation")
         if sources.intel is not None:
             ran.append("intel")
-            evidence = replace(evidence, intel=self._try(sources.intel, artifact) or ())
+            matches = self._try(sources.intel, artifact)
+            if matches is None:
+                evidence = self._missing(evidence, "intel")
+            evidence = replace(evidence, intel=matches or ())
             if evidence.known_malware():
                 return Gathered(evidence, (*ran, "stopped:known_malware"), None)
         policy = self._local.policy
