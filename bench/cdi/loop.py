@@ -35,6 +35,7 @@ from typing import Any
 from bench.cdi.discover import Discovery, UnitText
 from bench.cdi.gate import Gate
 from bench.cdi.harness import SideEnvironment
+from bench.cdi.timing import Timing, TimingRefused
 
 
 class PackMatch:
@@ -188,6 +189,40 @@ class CdiLoop:
         )
 
     @staticmethod
+    def timing(before: Path, after: Path, config: dict[str, Any], workers: int) -> dict[str, Any]:
+        """The timing record (`bench/cdi/timing.py`) of one set's paired rescan: the times the scan itself took, base against
+        candidate, at the load both sides ran at (half the workers each, and the `memory_mib` and `cpu_limit` the config states). A
+        refusal (a load not stated, a time that is not positive) is carried as `refused` and fails the gate; `{}` when no unit was
+        rescanned."""
+
+        def seconds(path: Path) -> dict[str, float]:
+            rows = [
+                json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line
+            ]
+            return {row["file"]: float(row.get("seconds") or 0) for row in rows}
+
+        base, candidate = seconds(before), seconds(after)
+        if not base and not candidate:
+            return {}
+        load = {
+            "workers": max(1, workers // 2),
+            "memory_mib": config.get("memory_mib"),
+            "cpu_limit": config.get("cpu_limit"),
+        }
+        try:
+            record = Timing.record(
+                base,
+                candidate,
+                timeout_seconds=float(config.get("timeout_seconds", 300)),
+                source="scan",
+                load_base=load,
+                load_candidate=load,
+            )
+        except TimingRefused as refusal:
+            return {"refused": str(refusal)}
+        return {"record": record}
+
+    @staticmethod
     def adversarial(config: dict[str, Any], pack: Path, root: Path) -> dict[str, Any]:
         """The adversarial check (`bench/cdi/mutations.py`) on the texts the pack was made from: every text file of each miss unit named
         in the config (`misses`, a list of units under `root`) is rewritten in memory by the four transforms, and the pack's own patterns
@@ -253,7 +288,7 @@ class CdiLoop:
         pack = work / f"rulepack-{config['pack_id'].replace('.', '-')}.yaml"
         pack.write_text(pack_text, encoding="utf-8")
 
-        sets, rescanned = [], {}
+        sets, rescanned, timings = [], {}, {}
         for entry in config["sets"]:
             units = [
                 json.loads(line)["file"]
@@ -271,6 +306,7 @@ class CdiLoop:
             before = work / f"{entry['name']}.before.jsonl"
             after = work / f"{entry['name']}.after.jsonl"
             CdiLoop.paired(tools, root, listed_units, pack, before, after, workers)
+            timings[entry["name"]] = CdiLoop.timing(before, after, config, workers)
             off = work / f"{entry['name']}.off.jsonl"
             on = work / f"{entry['name']}.on.jsonl"
             CdiLoop.merged(Path(entry["off"]), before, off, prefix)
@@ -292,6 +328,7 @@ class CdiLoop:
                 "reach": reach,
                 "requires_reach": True,
                 "adversarial": CdiLoop.adversarial(config, pack, root),
+                "timing": {"sets": timings, "max_ratio": float(config.get("max_sum_ratio", 1.1))},
                 "stages": CdiLoop.stages(config, reach),
             }
         )

@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
 from bench.cdi.discover import Discovery
 from bench.cdi.loop import CdiLoop, PackMatch
 
@@ -307,3 +308,98 @@ class TestTheAdversarialGateIsInTheLoop:
         files = [p for p in (tmp_path / "m").rglob("*") if p.is_file()]
         assert len(files) == 3
         assert {p.read_text(encoding="utf-8") for p in files} == {SHARED + "\n"}
+
+
+class TimedKit:
+    """A paired rescan through `CdiLoop.run` with a stand-in for the rescan tool whose scan times the test sets."""
+
+    TOOL = (
+        "import json, os, sys\n"
+        "listing, out = sys.argv[1], sys.argv[2]\n"
+        "side = 'CANDIDATE' if 'EXTRA_RULES' in os.environ else 'BASE'\n"
+        "seconds = float(os.environ[side + '_SECONDS'])\n"
+        "rows = [{'file': u, 'exit': 0, 'seconds': seconds, 'content_complete': True, 'findings': []}\n"
+        "        for u in open(listing).read().split()]\n"
+        "open(out, 'w').write(''.join(json.dumps(r) + '\\n' for r in rows))\n"
+    )
+
+    @staticmethod
+    def run(
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        base: float,
+        candidate: float,
+        *,
+        stated_load: bool = True,
+    ) -> dict:
+        monkeypatch.setenv("BASE_SECONDS", str(base))
+        monkeypatch.setenv("CANDIDATE_SECONDS", str(candidate))
+        pack = LoopKit.pack(tmp_path)
+        LoopKit.unit(tmp_path / "s", "hit", SHARED)
+        (tmp_path / "tools").mkdir()
+        (tmp_path / "tools" / "rescan_sample.py").write_text(TimedKit.TOOL, encoding="utf-8")
+        off = tmp_path / "off.jsonl"
+        off.write_text(
+            json.dumps({"file": "hit", "exit": 0, "seconds": 1.0}) + "\n", encoding="utf-8"
+        )
+        config: dict = {
+            "root": str(tmp_path / "s"),
+            "tools": str(tmp_path / "tools"),
+            "pack": str(pack),
+            "pack_id": "cdi.t",
+            "workers": 2,
+            "timeout_seconds": 300,
+            "sets": [
+                {
+                    "name": "benign",
+                    "kind": "benign",
+                    "area": "actions",
+                    "split": "work",
+                    "off": str(off),
+                }
+            ],
+        }
+        if stated_load:
+            config.update({"memory_mib": 4096, "cpu_limit": 2})
+        return CdiLoop.run(config, tmp_path / "work", None)
+
+
+class TestTheScanTimeIsInTheLoop:
+    """LL-103: `CdiLoop.run` times the paired rescan from the scans themselves, at equal load, and gates the ratio of the sums."""
+
+    def test_a_candidate_that_makes_scans_twice_as_slow_fails_the_timing_gate(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result = TimedKit.run(tmp_path, monkeypatch, 1.0, 2.0)
+        gate = result["gates"]["timing"]
+        assert gate["result"] == "fail" and "2.00 times as long" in gate["reason"]
+        assert result["outcome"] == "reject"
+
+    def test_a_candidate_as_fast_as_the_base_passes_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gate = TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0)["gates"]["timing"]
+        assert gate["result"] == "pass" and "1.00" in gate["reason"]
+
+    def test_a_candidate_inside_the_allowed_ratio_passes_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert TimedKit.run(tmp_path, monkeypatch, 1.0, 1.05)["gates"]["timing"]["result"] == "pass"
+
+    def test_a_run_that_does_not_state_its_load_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gate = TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0, stated_load=False)["gates"]["timing"]
+        assert gate["result"] == "fail" and "equal load" in gate["reason"]
+
+    def test_a_candidate_that_times_a_unit_out_fails_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gate = TimedKit.run(tmp_path, monkeypatch, 1.0, 400.0)["gates"]["timing"]
+        assert gate["result"] == "fail" and "hit the timeout" in gate["reason"]
+
+    def test_a_scan_time_that_is_not_a_positive_number_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gate = TimedKit.run(tmp_path, monkeypatch, 0.0, 1.0)["gates"]["timing"]
+        assert gate["result"] == "fail" and "positive" in gate["reason"]

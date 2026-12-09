@@ -138,6 +138,39 @@ class Gate:
         return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
     @staticmethod
+    def timing(
+        given: dict[str, Any], policy: dict[str, Any], metrics: dict[str, Any]
+    ) -> tuple[str, str]:
+        """The timing records of the paired rescans (`bench/cdi/timing.py`, built by the loop): the candidate's total scan time over the
+        base's, on the units both ran, may not exceed `max_ratio`, and it may not time out more units than the base. A set whose record
+        was refused (not at equal load, not measured by the scan) fails: a time that cannot be compared is not a pass."""
+        records = {name: v for name, v in given.get("sets", {}).items() if v}
+        metrics["timing"] = records
+        if not records:
+            return "not_applicable", "no unit was rescanned, so there is nothing to time"
+        problems: list[str] = []
+        worst = 0.0
+        for name, entry in sorted(records.items()):
+            if "refused" in entry:
+                problems.append(f"{name}: {entry['refused']}")
+                continue
+            record = entry["record"]
+            worst = max(worst, record["ratio_of_sums"])
+            if record["ratio_of_sums"] > given["max_ratio"]:
+                problems.append(
+                    f"{name}: scans took {record['ratio_of_sums']:.2f} times as long, over {given['max_ratio']:.2f}"
+                )
+            extra = record["candidate"]["timeouts"] - record["base"]["timeouts"]
+            if extra > policy["new_timeouts_max"]:
+                problems.append(f"{name}: {extra} more units hit the timeout")
+        if problems:
+            return "fail", "; ".join(problems)
+        return (
+            "pass",
+            f"candidate over base, ratio of the sums of scan times {worst:.2f} on {len(records)} sets",
+        )
+
+    @staticmethod
     def stages(
         given: dict[str, Any], gates: dict[str, tuple[str, str]], metrics: dict[str, Any]
     ) -> tuple[str, str]:
@@ -340,6 +373,8 @@ class Gate:
                 gates["claim"] = ("fail", "; ".join(refused.reasons))
         if spec.get("slices"):
             gates["slices"] = Gate.slices(spec, metrics)
+        if spec.get("timing") is not None:
+            gates["timing"] = Gate.timing(spec["timing"], policy, metrics)
         if spec.get("adversarial") is not None:
             verdict = spec["adversarial"]
             metrics["adversarial"] = verdict
