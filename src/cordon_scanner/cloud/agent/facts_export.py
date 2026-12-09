@@ -7,6 +7,8 @@ path, digest, host or code. `silver` is refused until a per-organisation consent
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import urllib.parse
 from collections import Counter
@@ -23,6 +25,9 @@ if TYPE_CHECKING:
 
 KIND: Final = "facts-counts"
 PATH: Final = "/v1/devices/facts-counts"
+SILVER_PATH: Final = "/v1/devices/facts-silver"
+MAX_HOSTS: Final = 50
+"""The most host hashes one record carries."""
 MAX_BATCH: Final = 500
 AUDIT_KIND: Final = "facts-audit"
 HOST_FLOOR: Final = 5
@@ -109,18 +114,44 @@ class FactsExport:
         }
 
     @staticmethod
-    def silver(
-        result: ScanResult, organisations: Mapping[str, int] | None = None
-    ) -> dict[str, Any]:
-        """The counts record plus the hosts the scan reached that at least `HOST_FLOOR` organisations report.
+    def host_hash(key_hex: str, host: str) -> str:
+        """The hash of a host under an epoch's key: HMAC-SHA256 of the lower-case host without a trailing dot, cut to 128
+        bits. The platform computes the same to check a host it is told against the hash that was reported."""
+        normal = host.strip().lower().rstrip(".")
+        return hmac.new(bytes.fromhex(key_hex), normal.encode(), hashlib.sha256).hexdigest()[:32]
 
-        `organisations` is the delivered list of hosts with the number of organisations reporting each; a host
-        not on it, or on it below the floor, is dropped, and with no list no host is kept."""
+    @staticmethod
+    def silver(
+        result: ScanResult,
+        organisations: Mapping[str, int] | None = None,
+        *,
+        epoch: int = 0,
+        host_key: str = "",
+    ) -> dict[str, Any]:
+        """The counts record plus the hosts the scan reached, as hashes, and the names of those the delivered list lets it reveal.
+
+        `host_hashes` holds the hash (under the epoch's key from the organisation's signed bundle) of every host the scan reached
+        that is not a public registry, at most `MAX_HOSTS`. `hosts` holds the name of a host only when its hash is on
+        `organisations`, the delivered list of hashes with the number of organisations that reported each, at or over the floor of
+        five; every other host stays a hash. With no key there is nothing to hash with and the record is the counts alone."""
         record = FactsExport.counts(result)
-        seen = organisations or {}
-        reached = {h for hosts, _ in (result.destinations or {}).values() for h in hosts}
-        record["hosts"] = sorted(h for h in reached if seen.get(h, 0) >= HOST_FLOOR)
-        record["hosts_dropped"] = len(reached) - len(record["hosts"])
+        if not host_key or not epoch:
+            return record
+        reached = sorted(
+            {
+                h
+                for hosts, _ in (result.destinations or {}).values()
+                for h in hosts
+                if h not in PUBLIC_HOSTS
+            }
+        )
+        hashed = {host: FactsExport.host_hash(host_key, host) for host in reached[:MAX_HOSTS]}
+        listed = organisations or {}
+        revealed = sorted(h for h, digest in hashed.items() if listed.get(digest, 0) >= HOST_FLOOR)
+        record["epoch"] = epoch
+        record["host_hashes"] = sorted(set(hashed.values()))
+        record["hosts"] = revealed
+        record["hosts_dropped"] = len(reached) - len(revealed)
         return record
 
     @staticmethod
@@ -131,17 +162,25 @@ class FactsExport:
         ecosystem and verdict) smaller than `floor`."""
         problems = [
             f"a record carries {key!r}"
-            for key in sorted({k for r in records for k in r} & FORBIDDEN_KEYS)
+            for key in sorted(
+                {k for r in records for k in r if not (k == "hosts" and "host_hashes" in r)}
+                & FORBIDDEN_KEYS
+            )
         ]
-        groups = Counter(
-            (r.get("ecosystem"), tuple(sorted(r.get("verdicts", {})))) for r in records
-        )
+        groups = Counter(FactsExport.group(r) for r in records)
         problems += [
             f"{n} scans share {g[0]}/{'+'.join(g[1])}, fewer than {floor}"
             for g, n in sorted(groups.items(), key=str)
             if n < floor
         ]
         return problems
+
+    @staticmethod
+    def group(record: Mapping[str, Any]) -> tuple[Any, ...]:
+        """The group a record is counted in for the floor: where it goes (counts or silver, the platform takes each apart), its
+        ecosystem and its verdict."""
+        route = "silver" if "host_hashes" in record else "counts"
+        return (route, record.get("ecosystem"), tuple(sorted(record.get("verdicts", {}))))
 
     @classmethod
     def release(cls, store: LocalStore, floor: int = ANONYMITY_FLOOR) -> list[dict[str, Any]]:
@@ -159,13 +198,10 @@ class FactsExport:
         """The queued counts records that may leave this machine and those held back: a record leaves only in a group (same ecosystem
         and verdict) of `floor` or more queued records, so a rare combination never travels alone."""
         queued = [(item, json.loads(item.body)) for item in store.pending() if item.kind == KIND]
-        groups = Counter(
-            (r.get("ecosystem"), tuple(sorted(r.get("verdicts", {})))) for _item, r in queued
-        )
+        groups = Counter(cls.group(r) for _item, r in queued)
         out: tuple[list[Pending], list[Pending]] = ([], [])
         for item, record in queued:
-            key = (record.get("ecosystem"), tuple(sorted(record.get("verdicts", {}))))
-            out[0 if groups[key] >= floor else 1].append(item)
+            out[0 if groups[cls.group(record)] >= floor else 1].append(item)
         return out
 
     @classmethod
@@ -191,26 +227,31 @@ class FactsExport:
         if items and not device_token:
             raise CloudError("CORDON_DEVICE_TOKEN is not set; the MDM profile supplies it")
         sent = refused = 0
-        for start in range(0, len(items), MAX_BATCH):
-            batch = items[start : start + MAX_BATCH]
-            response = CloudTransport.request(
-                "POST",
-                f"{CloudEndpoint.base_url(url)}{PATH}",
-                json_body={"records": [json.loads(item.body) for item in batch]},
-                token=device_token,
-                transport=transport,
-            )
-            if response.status not in (200, 201, 202):
-                raise CloudError(
-                    f"the platform did not take the counts ({CloudTransport.error_text(response)})"
+        routes: dict[str, list[Pending]] = {PATH: [], SILVER_PATH: []}
+        for item in items:
+            silver = "host_hashes" in json.loads(item.body)
+            routes[SILVER_PATH if silver else PATH].append(item)
+        for path, queued in routes.items():
+            for start in range(0, len(queued), MAX_BATCH):
+                batch = queued[start : start + MAX_BATCH]
+                response = CloudTransport.request(
+                    "POST",
+                    f"{CloudEndpoint.base_url(url)}{path}",
+                    json_body={"records": [json.loads(item.body) for item in batch]},
+                    token=device_token,
+                    transport=transport,
                 )
-            data = response.body.get("data", response.body)
-            for item, result in zip(batch, data.get("results", []), strict=False):
-                if result.get("status") in ("stored", "duplicate"):
-                    store.discard(item)
-                    sent += 1
-                else:
-                    refused += 1
+                if response.status not in (200, 201, 202):
+                    raise CloudError(
+                        f"the platform did not take the counts ({CloudTransport.error_text(response)})"
+                    )
+                data = response.body.get("data", response.body)
+                for item, result in zip(batch, data.get("results", []), strict=False):
+                    if result.get("status") in ("stored", "duplicate"):
+                        store.discard(item)
+                        sent += 1
+                    else:
+                        refused += 1
         return {"sent": sent, "held": len(held), "refused": refused}
 
     @classmethod
@@ -222,6 +263,8 @@ class FactsExport:
         *,
         consent: bool | None = None,
         organisations: Mapping[str, int] | None = None,
+        epoch: int = 0,
+        host_key: str = "",
     ) -> bool:
         """Queue the record the mode asks for; whether anything was queued. A scan that is not public-origin queues its counts and no host. `silver` needs consent and then
         carries the hosts at or above the floor, with one audit record of how many hosts were kept and dropped."""
@@ -229,15 +272,20 @@ class FactsExport:
             return False
         if mode == "silver" and not (cls.consent() if consent is None else consent):
             return False
-        # A scan that is not public-origin sends its counts like any other but no host: the delivered list of hosts is not offered to it.
-        hosts_known = organisations if cls.public_origin(result) else {}
-        record = cls.silver(result, hosts_known) if mode == "silver" else cls.counts(result)
+        # A scan that is not public-origin sends its counts like any other but no host, not even a hash of one.
+        silver = mode == "silver" and cls.public_origin(result)
+        record = (
+            cls.silver(result, organisations, epoch=epoch, host_key=host_key)
+            if silver
+            else cls.counts(result)
+        )
         queued = store.enqueue(
             KIND, json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
         )
-        if queued and mode == "silver":
+        if queued and "host_hashes" in record:
             audit = {
                 "hosts_sent": len(record["hosts"]),
+                "hosts_hashed": len(record["host_hashes"]),
                 "hosts_dropped": record["hosts_dropped"],
                 "floor": HOST_FLOOR,
             }

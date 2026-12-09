@@ -113,13 +113,18 @@ class ScanCommand:
         from cordon_scanner.cloud.agent.facts_export import FactsExport
         from cordon_scanner.cloud.auth import CloudAuth
         from cordon_scanner.cloud.local_store import LocalStore
+        from cordon_scanner.intel.malware.host_list import HostListState
 
         try:
+            epoch = int(getattr(bundle, "facts_epoch", 0) or 0)
             FactsExport.queue(
                 config.facts_export,
                 LocalStore(CloudAuth.config_dir() / "facts"),
                 result,
                 consent=bool(getattr(bundle, "facts_silver", False)),
+                organisations=HostListState.load(epoch) if epoch else None,
+                epoch=epoch,
+                host_key=str(getattr(bundle, "facts_host_key", "") or ""),
             )
         except OSError as problem:
             print(f"facts export: nothing was queued: {problem}", file=sys.stderr)
