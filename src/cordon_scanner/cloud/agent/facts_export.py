@@ -8,7 +8,6 @@ path, digest, host or code. `silver` is refused until a per-organisation consent
 from __future__ import annotations
 
 import json
-import re
 import urllib.parse
 from collections import Counter
 from typing import TYPE_CHECKING, Any, ClassVar, Final
@@ -67,10 +66,22 @@ class FactsExport:
         organisation's own registry (a private index, a firewall-served mirror) is not public-origin: no host leaves the machine with its
         counts, and the registry itself is never named. A project that names no source is public-origin (it installs from the default registries)."""
         for _path, _ecosystem, source in result.sources:
-            for url in re.findall(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"]+", source):
-                if (urllib.parse.urlsplit(url).hostname or "").lower() not in PUBLIC_HOSTS:
+            for word in source.split():
+                host = FactsExport.url_host(word)
+                if host is not None and host not in PUBLIC_HOSTS:
                     return False
         return True
+
+    @staticmethod
+    def url_host(word: str) -> str | None:
+        """The host of the URL a word of a source line holds (`--index-url=https://h/x`, `"https://h"`), lowercased; None when it holds none."""
+        at = word.find("://")
+        if at <= 0:
+            return None
+        first = at
+        while first > 0 and (word[first - 1].isalnum() or word[first - 1] in "+.-"):
+            first -= 1
+        return (urllib.parse.urlsplit(word[first:].strip("'\"")).hostname or "").lower()
 
     @classmethod
     def mode_of(cls, value: str) -> str:

@@ -1771,6 +1771,7 @@
     "test_layout.py": "detect/binary/modules",
     "test_lazy_starts.py": "detect/binary/rule_engine",
     "test_ld_scripts.py": "detect/binary",
+    "test_learned_review.py": "rules/learned",
     "test_learned_view.py": "rules",
     "test_learned_wording.py": "report",
     "test_learning_controls.py": "repository/release",
