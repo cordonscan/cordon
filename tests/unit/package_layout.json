@@ -1806,6 +1806,7 @@
     "test_load_reach_edges.py": "analysis/python/flows",
     "test_loader_refusals.py": "rules",
     "test_local_runtime.py": "cloud",
+    "test_runtime_stdlib_only.py": "cloud/runtime",
     "test_local_store.py": "cloud",
     "test_lockfile_guard_tools.py": "cli/install",
     "test_lockfile_parsers.py": "ecosystems",
