@@ -255,6 +255,9 @@ class TestTheRecordABackendReads:
     SEED = "11" * 32
 
     def signed(self, tmp_path: Path) -> dict[str, Any]:
+        # Signing is done where the loop publishes, which has the pinned `cryptography`; a runner without it (a Python
+        # the wheel is not built for yet) skips the signed cases, and the unsigned ones still run.
+        pytest.importorskip("cryptography")
         Units.write(tmp_path / "w.jsonl", Units.window())
         (tmp_path / "key").write_text(self.SEED, encoding="utf-8")
         code = WindowRun.main(
