@@ -139,10 +139,12 @@ class FeedKit:
 
     @staticmethod
     def full_bundle(
-        records: dict[str, list[dict[str, Any]]], built_at: str = "2027-01-01T00:00:00Z"
+        records: dict[str, list[dict[str, Any]]],
+        built_at: str = "2027-01-01T00:00:00Z",
+        extra: dict[str, bytes] | None = None,
     ) -> bytes:
-        """A full bundle in the shape the advisory loader reads, with its digest manifest."""
-        files: dict[str, bytes] = {}
+        """A full bundle in the shape the advisory loader reads, with its digest manifest; `extra` adds files beside it."""
+        files: dict[str, bytes] = dict(extra or {})
         for ecosystem, rows in records.items():
             files[f"advisories-{ecosystem}.json.gz"] = gzip.compress(
                 json.dumps(rows).encode(), mtime=0
