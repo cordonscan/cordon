@@ -2216,6 +2216,7 @@
     "test_secret_transcripts.py": "detect/secrets",
     "test_secrets_assembled.py": "detect/secrets",
     "test_segmented_parse.py": "analysis/shared",
+    "test_segmented_parse_memory.py": "analysis/shared",
     "test_segmented_parse_edges.py": "analysis/shared/edges",
     "test_self_publish_reach.py": "detect/code",
     "test_self_scan_scope.py": "repository",
