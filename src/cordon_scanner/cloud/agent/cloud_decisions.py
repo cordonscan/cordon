@@ -49,16 +49,16 @@ class CloudDecisions:
         now: datetime,
         ask: CloudAsk,
         decision_delegation: object = None,
-    ) -> Callable[[ArtifactRef], Decision | None]:
+    ) -> CloudSource:
         """A decision source for the runtime: the verified platform decision for an artifact, or None.
 
         Under a root the customer holds, `decision_delegation` is the one the policy key signed (kept by the bundle puller): a decision
         verifies through it. Without one, a decision key the root did not name itself is not trusted."""
         root, delegation, tenant = pins
 
-        def decide(artifact: ArtifactRef) -> Decision | None:
+        def decide(artifact: ArtifactRef) -> tuple[Decision | None, dict[str, Any] | None]:
             if artifact.digest is None:
-                return None
+                return None, None
             try:
                 response = CloudTransport.request(
                     "POST",
@@ -68,7 +68,8 @@ class CloudDecisions:
                     transport=ask.transport,
                 )
                 if response.status != 200:
-                    return None
+                    return None, None
+                contest = CloudContests.kept(cls.row(response.body, artifact).get("contest"))
                 statement = DecisionEnvelope.verify(
                     cls.envelope(response.body, artifact),
                     root_public=root,
@@ -77,12 +78,12 @@ class CloudDecisions:
                     now=now,
                     decision_delegation=decision_delegation,
                 )
-                return cls.decision(statement, artifact)
+                return cls.decision(statement, artifact), contest
             except (CloudError, BundleError, DecisionError, ValueError, KeyError, TypeError):
                 # S2: an answer the device cannot trust is no answer; the local decision stands.
-                return None
+                return None, None
 
-        return decide
+        return CloudSource(decide)
 
     @classmethod
     def question(cls, artifact: ArtifactRef, ask: CloudAsk) -> dict[str, Any]:
@@ -101,6 +102,20 @@ class CloudDecisions:
             },
             "mode": "cached_only",
         }
+
+    @staticmethod
+    def row(body: dict[str, Any], artifact: ArtifactRef) -> dict[str, Any]:
+        """The platform's answer to the one artifact asked about (`data.decisions[0]`)."""
+        data = body.get("data")
+        answers = data.get("decisions") if isinstance(data, dict) else body.get("decisions")
+        if (
+            not isinstance(answers, list)
+            or len(answers) != 1
+            or answers[0].get("digest") != artifact.digest
+        ):
+            raise ValueError("the answer is not about the artifact asked")
+        row: dict[str, Any] = answers[0]
+        return row
 
     @staticmethod
     def envelope(body: dict[str, Any], artifact: ArtifactRef) -> object:
@@ -130,4 +145,71 @@ class CloudDecisions:
         return Decision.from_json(statement["predicate"])
 
 
-__all__ = ["CloudAsk", "CloudDecisions"]
+class CloudContests:
+    """What the platform said beside a refusal it answered: how the person stopped can contest it (an allowed version to
+    use instead, an exception, a false-positive report, the appeal). It is not part of the signed decision and decides
+    nothing; the hook only repeats it, cut to its known fields and each field short."""
+
+    TEXT: ClassVar[int] = 200
+    LINKS: ClassVar[tuple[str, ...]] = ("exception", "false_positive", "appeal")
+
+    @classmethod
+    def kept(cls, raw: Any) -> dict[str, Any] | None:
+        if not isinstance(raw, dict):
+            return None
+        kept: dict[str, Any] = {"alternative": None}
+        alternative = raw.get("alternative")
+        if isinstance(alternative, dict) and isinstance(alternative.get("version"), str):
+            runs_in = alternative.get("runs_in")
+            kept["alternative"] = {
+                "version": alternative["version"][: cls.TEXT],
+                "runs_in": runs_in if isinstance(runs_in, int) and runs_in >= 0 else 0,
+            }
+        for key in cls.LINKS:
+            link = raw.get(key)
+            if not isinstance(link, dict):
+                return None
+            kept[key] = {
+                "path": str(link.get("path", ""))[: cls.TEXT],
+                "label": str(link.get("label", ""))[: cls.TEXT],
+            }
+        return kept
+
+    @classmethod
+    def sentence(cls, contest: dict[str, Any]) -> str:
+        """The four ways as one sentence for an agent to show: the version to use instead, then each path's label."""
+        alternative = contest.get("alternative")
+        parts = [
+            f"use version {alternative['version']}, already run in {alternative['runs_in']} repositories"
+            if alternative
+            else "no other version is in use here"
+        ]
+        parts += [
+            str(contest[key]["label"]) for key in cls.LINKS if contest.get(key, {}).get("label")
+        ]
+        return "To contest it: " + "; ".join(parts) + "."
+
+
+class CloudSource:
+    """The runtime's cloud source (`Sources.cloud`): asks the platform for an artifact's decision, and keeps, for this
+    source's life (one hook run), what the platform said beside each refusal (`contest_of`)."""
+
+    LIMIT: ClassVar[int] = 64
+
+    def __init__(
+        self, decide: Callable[[ArtifactRef], tuple[Decision | None, dict[str, Any] | None]]
+    ) -> None:
+        self._decide = decide
+        self._contests: dict[str, dict[str, Any]] = {}
+
+    def __call__(self, artifact: ArtifactRef) -> Decision | None:
+        decision, contest = self._decide(artifact)
+        if contest is not None and artifact.digest and len(self._contests) < self.LIMIT:
+            self._contests[str(artifact.digest)] = contest
+        return decision
+
+    def contest_of(self, digest: str | None) -> dict[str, Any] | None:
+        return self._contests.get(digest) if digest else None
+
+
+__all__ = ["CloudAsk", "CloudContests", "CloudDecisions", "CloudSource"]

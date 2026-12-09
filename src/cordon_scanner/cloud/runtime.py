@@ -104,6 +104,10 @@ class Gatherer:
     def __init__(self, sources: Sources, local: LocalRuntime) -> None:
         self._sources, self._local = sources, local
 
+    @property
+    def cloud(self) -> Callable[[ArtifactRef], Decision | None] | None:
+        return self._sources.cloud
+
     def gather(self, artifact: ArtifactRef, *, online: bool) -> Gathered:
         sources, ran = self._sources, []
         evidence = EvidenceSet()
@@ -191,6 +195,11 @@ class CordonRuntime:
     @property
     def policy(self) -> CompiledPolicy:
         return self._local.policy
+
+    @property
+    def cloud(self) -> Callable[[ArtifactRef], Decision | None] | None:
+        """The cloud source this runtime asks (`Sources.cloud`), or None."""
+        return self._gatherer.cloud
 
     def run(
         self,

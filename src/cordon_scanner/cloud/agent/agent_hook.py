@@ -273,6 +273,17 @@ class AgentHook:
                 if changed
                 else ""
             )
+        if retry_online:
+            from cordon_scanner.cloud.agent.cloud_decisions import CloudContests, CloudSource
+
+            source = runtime.cloud
+            contest = (
+                source.contest_of(outcome.resolution.digest)
+                if isinstance(source, CloudSource)
+                else None
+            )
+            if contest is not None:
+                message += " " + CloudContests.sentence(contest)
         if call.what == "add_mcp" or decision.state == "REVIEW":
             request = ApprovalRequests.create(store, outcome, call, clock, approver)
             message += (

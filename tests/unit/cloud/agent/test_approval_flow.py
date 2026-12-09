@@ -187,8 +187,11 @@ class Flow:
         policy: Any = None,
         extra_subjects: tuple[dict[str, Any], ...] = (),
         extra_first: bool = False,
+        approve: bool = True,
+        contest: dict[str, Any] | None = None,
     ) -> tuple[int, dict[str, Any]]:
-        """The platform's recorded answer once the approver has approved the digest: the decision it makes, signed."""
+        """The platform's recorded answer once the approver has approved the digest: the decision it makes, signed.
+        With `approve` False, the answer before any approval (the policy's REVIEW), and `contest` beside it."""
         call = AgentCalls.of(
             {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": ADD}}
         )
@@ -207,7 +210,9 @@ class Flow:
                     expires_at=(NOW + timedelta(days=30)).isoformat(),
                     digests=(str(artifact.digest),),
                 ),
-            ),
+            )
+            if approve
+            else (),
         )
         decision: Decision = PointRuntime.ask(
             "agent_hook",
@@ -229,6 +234,7 @@ class Flow:
             "reasons": list(decision.reason_codes),
             "decision_id": "dec-1",
             "envelope": envelope,
+            **({"contest": contest} if contest is not None else {}),
         }
         return 200, {
             "status": True,
@@ -270,6 +276,48 @@ class TestTheAgentAddsAnMcpServer(Fixtures):
         flow.hook(retry_online=True)
         flow.hook(retry_online=True)
         assert len(flow.requests()) == 1
+
+
+class TestARefusalSaysHowToContestIt(Fixtures):
+    CONTEST: ClassVar[dict[str, Any]] = {
+        "alternative": {"version": "1.4.0", "runs_in": 3},
+        "exception": {"path": "/exceptions", "label": "Ask for an exception"},
+        "false_positive": {
+            "path": "",
+            "label": "Not available: reports are for learned-detector findings.",
+        },
+        "appeal": {
+            "path": "",
+            "label": "Only a verdict from the shared intelligence can be appealed.",
+        },
+    }
+
+    def test_the_denial_repeats_the_four_ways_the_platform_gave_beside_its_refusal(
+        self, flow: Flow
+    ) -> None:
+        flow.answer = flow.approved(approve=False, contest=self.CONTEST)
+        permission, reason = flow.hook(retry_online=True)
+        assert permission == "deny"
+        assert (
+            "To contest it: use version 1.4.0, already run in 3 repositories; Ask for an exception"
+            in reason
+        )
+        assert "shared intelligence can be appealed" in reason
+
+    def test_an_answer_without_them_adds_nothing(self, flow: Flow) -> None:
+        flow.answer = flow.approved(approve=False)
+        _, reason = flow.hook(retry_online=True)
+        assert "To contest it" not in reason
+
+    def test_only_the_known_fields_are_kept_short_and_a_malformed_section_is_dropped(self) -> None:
+        from cordon_scanner.cloud.agent.cloud_decisions import CloudContests
+
+        kept = CloudContests.kept(
+            {**self.CONTEST, "alternative": {"version": "9" * 500, "runs_in": -1}}
+        )
+        assert kept is not None and kept["alternative"] == {"version": "9" * 200, "runs_in": 0}
+        assert CloudContests.kept({**self.CONTEST, "appeal": "not a link"}) is None
+        assert CloudContests.kept("not a mapping") is None
 
 
 class TestTheApprovalArrives(Fixtures):
