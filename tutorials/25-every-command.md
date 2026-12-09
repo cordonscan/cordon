@@ -99,6 +99,15 @@ Scan a directory, file or archive.
 │ --no-cache                ignore and do not write the incremental cache    │
 │ --cache-dir PATH          where to keep the incremental cache              │
 │ --jobs, -j N              worker processes (0 or unset means automatic)    │
+│ --facts-export {off,counts,silver}                                         │
+│                           what this scan queues about itself for the       │
+│                           control plane (`cloud/agent/facts_export.py`):   │
+│                           off (the default) queues nothing; counts queues  │
+│                           one record of counts and rule ids, never a name, │
+│                           path, host or code, and leaves the machine only  │
+│                           in groups of five or more scans; silver also     │
+│                           waits for the organisation's consent. A scan of  │
+│                           a project on a private registry sends no host    │
 │ --offline                 forbid all network access, including the signed  │
 │                           intel feed (air-gapped use; CORDON_OFFLINE=1     │
 │                           does the same). The intel's age is still         │

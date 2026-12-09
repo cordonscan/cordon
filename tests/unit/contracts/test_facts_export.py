@@ -284,3 +284,88 @@ class TestAScanThatIsNotPublicOriginSendsNoHostOrName:
         assert FactsExport.queue("silver", store, result, consent=True, organisations=seen)
         (record,) = Scan.pending(store)
         assert record["hosts"] == [common] and record["hosts_dropped"] == 1
+
+
+class TestTheScanCommandQueuesIt:
+    """LL-49, LL-86, LL-148b: `scan --facts-export` is what queues the record, after the scan, in the device's store (`<config dir>/facts`)."""
+
+    @staticmethod
+    def project(root: Path, requirements: str | None = None) -> Path:
+        root.mkdir()
+        (root / "package.json").write_text(
+            json.dumps({"name": SECRET_NAME, "version": "1.0.0", "main": "index.js"}),
+            encoding="utf-8",
+        )
+        (root / "index.js").write_text("module.exports = 1;\n", encoding="utf-8")
+        if requirements is not None:
+            (root / "requirements.txt").write_text(requirements, encoding="utf-8")
+        return root
+
+    @staticmethod
+    def scan(root: Path, config_dir: Path, monkeypatch: pytest.MonkeyPatch, *flags: str) -> int:
+        from cordon_scanner.cli.main import CommandLine
+
+        monkeypatch.setenv("CORDON_CONFIG_DIR", str(config_dir))
+        return CommandLine.main(["scan", str(root), "--offline", "--no-cache", "--quiet", *flags])
+
+    @staticmethod
+    def queued(config_dir: Path) -> list[dict[str, Any]]:
+        folder = config_dir / "facts"
+        return Scan.pending(LocalStore(folder)) if folder.is_dir() else []
+
+    def test_a_default_scan_queues_nothing_and_makes_no_store(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.scan(self.project(tmp_path / "p"), tmp_path / "cfg", monkeypatch)
+        assert not (tmp_path / "cfg" / "facts").exists()
+
+    def test_counts_queues_one_record_of_counts_and_rule_ids_only(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.scan(
+            self.project(tmp_path / "p"), tmp_path / "cfg", monkeypatch, "--facts-export", "counts"
+        )
+        (record,) = self.queued(tmp_path / "cfg")
+        assert set(record) == {"scanner", "ecosystem", "files_scanned", "verdicts", "rules"}
+        raw = json.dumps(record)
+        assert SECRET_NAME not in raw and str(tmp_path) not in raw
+
+    def test_the_same_scan_twice_is_one_record(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        root = self.project(tmp_path / "p")
+        for _ in range(2):
+            self.scan(root, tmp_path / "cfg", monkeypatch, "--facts-export", "counts")
+        assert len(self.queued(tmp_path / "cfg")) == 1
+
+    def test_silver_without_the_organisations_consent_queues_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.scan(
+            self.project(tmp_path / "p"), tmp_path / "cfg", monkeypatch, "--facts-export", "silver"
+        )
+        assert self.queued(tmp_path / "cfg") == []
+
+    def test_a_project_on_a_private_registry_queues_its_counts_and_never_names_the_registry(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        root = self.project(
+            tmp_path / "p",
+            "--index-url https://pypi.internal.acme.example/simple\nrequests==2.0.0\n",
+        )
+        self.scan(root, tmp_path / "cfg", monkeypatch, "--facts-export", "counts")
+        (record,) = self.queued(tmp_path / "cfg")
+        assert "hosts" not in record
+        assert "acme" not in json.dumps(record)
+
+    def test_a_store_that_cannot_be_written_is_said_and_does_not_change_the_scans_exit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        root = self.project(tmp_path / "p")
+        plain = self.scan(root, tmp_path / "cfg0", monkeypatch)
+        (tmp_path / "blocked").write_text(
+            "a file where the config folder should be", encoding="utf-8"
+        )
+        refused = self.scan(root, tmp_path / "blocked", monkeypatch, "--facts-export", "counts")
+        assert refused == plain
+        assert "facts export: nothing was queued" in capsys.readouterr().err
