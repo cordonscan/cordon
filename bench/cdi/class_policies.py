@@ -38,7 +38,9 @@ class ClassPolicies:
     def policy(cls, detector_class: str, area: str) -> dict[str, Any]:
         """The policy of a pair: the values of `gate-policy/2` under the pair's own id."""
         if detector_class not in CLASSES or area not in AREAS:
-            raise UnknownPair(f"no policy is registered for class {detector_class!r} in area {area!r}")
+            raise UnknownPair(
+                f"no policy is registered for class {detector_class!r} in area {area!r}"
+            )
         from bench.cdi.gate import DEFAULT_POLICY
 
         return {**DEFAULT_POLICY, "policy_id": cls.policy_id(detector_class, area)}
