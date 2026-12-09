@@ -1152,6 +1152,7 @@
     "test_agent_hijack.py": "detect/code/capability",
     "test_agent_hook.py": "contracts",
     "test_agent_hook_command.py": "cli",
+    "test_agent_hook_process_p95.py": "cli",
     "test_agent_hook_formats.py": "cli",
     "test_agent_hook_overhead.py": "contracts",
     "test_agent_install_commands.py": "ecosystems/specs",
