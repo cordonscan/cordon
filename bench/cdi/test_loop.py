@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -144,9 +145,27 @@ class StagedKit:
         matching: int = 0,
         listed: int | None = 1000,
         drill: str | None = None,
+        misses: bool = True,
+        quoted: bool = False,
         **stage_rates: dict[str, int],
     ) -> tuple[dict, dict]:
         pack = LoopKit.pack(tmp_path)
+        miss_units = [str(tmp_path / "m" / f"m{i}") for i in range(3)]
+        if quoted:
+            # a pack whose catch is a quoted literal: the same literal spelled with escapes is not caught
+            text = pack.read_text(encoding="utf-8")
+            text = re.sub(
+                r"- 'run:.*'\n    tests", "- '\"collector\\\\.invalid\"'\n    tests", text
+            )
+            text = text.replace(
+                "- 'run: send-marker --to collector.invalid --token placeholder-value'",
+                "- 'x = \"collector.invalid\"'",
+            )
+            pack.write_text(text, encoding="utf-8")
+            miss_units = []
+            for i in range(3):
+                LoopKit.unit(tmp_path / "q", f"q{i}", 'host = "collector.invalid"')
+                miss_units.append(str(tmp_path / "q" / f"q{i}"))
         LoopKit.unit(tmp_path / "s", "quiet", "run: echo nothing to see in this step")
         off = tmp_path / "off.jsonl"
         off.write_text(
@@ -169,6 +188,10 @@ class StagedKit:
             ],
             **stage_rates,
         }
+        if misses:
+            listing_of_misses = tmp_path / "misses.txt"
+            listing_of_misses.write_text("\n".join(miss_units) + "\n", encoding="utf-8")
+            config["misses"] = str(listing_of_misses)
         if listed is not None:
             names = []
             for i in range(listed):
@@ -252,5 +275,35 @@ class TestACandidateRunThroughTheLoopIsStoppedAtEachStage:
         assert stages["stopped_at"] is None
         assert stages["passed"] == ["pretest", "gate", "shadow", "rollback", "drill"]
         assert result["gates"]["stages"]["result"] == "pass"
+        assert result["gates"]["adversarial"]["result"] == "pass"
         assert result["outcome"] == "shadow"
         assert (tmp_path / "work" / "promotion" / "decision.json").is_file()
+
+
+class TestTheAdversarialGateIsInTheLoop:
+    """SI-G5: `CdiLoop.run` rewrites the texts a pack was made from, in memory, and rejects a pack that loses its catch."""
+
+    def test_a_pack_whose_quoted_literal_a_re_encoding_hides_is_rejected(
+        self, tmp_path: Path
+    ) -> None:
+        result, _ = StagedKit.run(tmp_path, quoted=True, drill=StagedKit.drill(tmp_path))
+        gate = result["gates"]["adversarial"]
+        assert gate["result"] == "fail" and "reencode" in gate["reason"]
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_given_no_miss_text_to_rewrite_is_rejected(self, tmp_path: Path) -> None:
+        result, _ = StagedKit.run(tmp_path, misses=False, drill=StagedKit.drill(tmp_path))
+        gate = result["gates"]["adversarial"]
+        assert gate["result"] == "fail" and "no miss units" in gate["reason"]
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_that_keeps_its_catch_under_every_transform_passes(self, tmp_path: Path) -> None:
+        result, _ = StagedKit.run(tmp_path, drill=StagedKit.drill(tmp_path))
+        assert result["gates"]["adversarial"]["result"] == "pass"
+        assert "3 texts" in result["gates"]["adversarial"]["reason"]
+
+    def test_nothing_is_written_to_the_miss_units(self, tmp_path: Path) -> None:
+        StagedKit.run(tmp_path, drill=StagedKit.drill(tmp_path))
+        files = [p for p in (tmp_path / "m").rglob("*") if p.is_file()]
+        assert len(files) == 3
+        assert {p.read_text(encoding="utf-8") for p in files} == {SHARED + "\n"}

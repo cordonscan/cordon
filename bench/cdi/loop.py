@@ -188,6 +188,30 @@ class CdiLoop:
         )
 
     @staticmethod
+    def adversarial(config: dict[str, Any], pack: Path, root: Path) -> dict[str, Any]:
+        """The adversarial check (`bench/cdi/mutations.py`) on the texts the pack was made from: every text file of each miss unit named
+        in the config (`misses`, a list of units under `root`) is rewritten in memory by the four transforms, and the pack's own patterns
+        are run on the rewrite. A pack that loses more than a fifth of its catch under any transform is rejected, as is one that has no
+        miss text to rewrite: a catch that was never tried against a rewrite has not been shown to hold."""
+        from bench.cdi.mutations import AdversarialGate
+
+        if not config.get("misses"):
+            return {
+                "accepted": False,
+                "caught": 0,
+                "reasons": ["no miss units were given to rewrite"],
+            }
+        regexes = [regex for regex, _include, _exclude in PackMatch.patterns(pack)]
+        texts = [
+            blob.decode("utf-8", "replace")
+            for unit in Path(config["misses"]).read_text(encoding="utf-8").split()
+            for _name, blob in UnitText.files(str(root / unit))
+        ]
+        return AdversarialGate.check(
+            lambda text: any(regex.search(text.encode("utf-8")) for regex in regexes), texts
+        )
+
+    @staticmethod
     def stages(config: dict[str, Any], reach: dict[str, Any]) -> dict[str, Any]:
         """What the stages (`bench/cdi/stages.py`) are given for this candidate: the pre-test rate (the pack's exhaustive match over
         the benign listings of every area), the shadow and rollback rates when the config carries them (`shadow` and `rollback`, each
@@ -267,6 +291,7 @@ class CdiLoop:
                 "sets": sets,
                 "reach": reach,
                 "requires_reach": True,
+                "adversarial": CdiLoop.adversarial(config, pack, root),
                 "stages": CdiLoop.stages(config, reach),
             }
         )

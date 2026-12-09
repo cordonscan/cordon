@@ -340,6 +340,14 @@ class Gate:
                 gates["claim"] = ("fail", "; ".join(refused.reasons))
         if spec.get("slices"):
             gates["slices"] = Gate.slices(spec, metrics)
+        if spec.get("adversarial") is not None:
+            verdict = spec["adversarial"]
+            metrics["adversarial"] = verdict
+            gates["adversarial"] = (
+                "pass" if verdict.get("accepted") else "fail",
+                "; ".join(verdict.get("reasons") or [])
+                or f"keeps its catch under every transform over {verdict.get('caught', 0)} texts",
+            )
         if spec.get("stages") is not None:
             gates["stages"] = Gate.stages(spec["stages"], gates, metrics)
         outcome = "reject" if any(v[0] == "fail" for v in gates.values()) else "shadow"
