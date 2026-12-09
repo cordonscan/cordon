@@ -393,6 +393,14 @@ class DeviceInventory:
         return json.dumps({"mcpServers": servers}).encode()
 
     @staticmethod
+    def with_digest(entry: dict[str, Any]) -> dict[str, Any]:
+        """`entry` and its `digest` (BP-11-2): the sha256 of the entry as it is reported, in canonical form. It is made from what leaves the
+        machine and nothing else, so it cannot carry a value the report withholds, and one MCP config or extension is one occurrence."""
+        from cordon_scanner.contracts.digests import ArtifactDigests
+
+        return {**entry, "digest": ArtifactDigests.of_bytes(ArtifactDigests.canonical_json(entry))}
+
+    @staticmethod
     def collect(
         home: Path | None = None,
         collection: Mapping[str, str] | None = None,
@@ -424,9 +432,9 @@ class DeviceInventory:
             "read": sorted(read),
             "inventory": {
                 "tools": sorted(tools),
-                "mcp_servers": mcp,
+                "mcp_servers": [DeviceInventory.with_digest(entry) for entry in mcp],
                 "extensions": extensions,
-                "installed_extensions": installed,
+                "installed_extensions": [DeviceInventory.with_digest(e) for e in installed],
                 "registries": registries,
                 "hooks": DeviceInventory._hooks(home, tools),
             },
