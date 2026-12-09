@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from bench.cdi.baselines import PairBaseline, Release
+from bench.cdi.gate import Gate
 from bench.cdi.window import FrozenWindow, RescoreRefused, WindowReport, WindowUnit
 
 
@@ -130,9 +131,9 @@ class WindowRun:
 
     @staticmethod
     def digest(record: dict[str, Any]) -> str:
-        """The sha256 of the record without its own digest, over sorted keys and no whitespace: what a reader of the record
-        checks it by."""
-        body = {k: v for k, v in record.items() if k != "record_digest"}
+        """The sha256 of the record without its own digest and its signature, over sorted keys and no whitespace: what a
+        reader of the record checks it by."""
+        body = {k: v for k, v in record.items() if k not in ("record_digest", "signature")}
         return hashlib.sha256(
             json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
@@ -162,6 +163,11 @@ class WindowRun:
             "--train-classes", help="a JSON list of the attack classes the training set holds"
         )
         parser.add_argument("--frozen", help="the record an earlier run of this window wrote")
+        parser.add_argument(
+            "--sign-key",
+            help="a file holding the loop publisher's Ed25519 seed (hex): the record is signed as a gate decision is; "
+            "the platform takes no record that is not",
+        )
         parser.add_argument(
             "--releases",
             help="a .jsonl file of package versions, for the recall against each one's baseline",
@@ -193,6 +199,8 @@ class WindowRun:
         except RescoreRefused:
             print(json.dumps({"kind": "WindowRun", "refused": "rescore"}, sort_keys=True))
             return 2
+        if args.sign_key:
+            record = Gate.sign(record, Path(args.sign_key).read_text(encoding="utf-8"))
         out = Path(args.out)
         out.mkdir(parents=True, exist_ok=True)
         (out / "window_run.json").write_text(

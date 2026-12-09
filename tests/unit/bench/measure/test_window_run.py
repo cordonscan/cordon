@@ -252,6 +252,57 @@ class TestTheRecordABackendReads:
         ]
         assert TimeToCatch.quantile(half_missing, 0.9) is None
 
+    SEED = "11" * 32
+
+    def signed(self, tmp_path: Path) -> dict[str, Any]:
+        Units.write(tmp_path / "w.jsonl", Units.window())
+        (tmp_path / "key").write_text(self.SEED, encoding="utf-8")
+        code = WindowRun.main(
+            [
+                "--units",
+                str(tmp_path / "w.jsonl"),
+                "--out",
+                str(tmp_path / "o"),
+                "--head",
+                "abc1234",
+                "--facts-version",
+                "f1",
+                "--ecosystem",
+                "npm",
+                "--starts-on",
+                "2026-11-01",
+                "--ends-on",
+                "2026-11-07",
+                "--sign-key",
+                str(tmp_path / "key"),
+            ]
+        )
+        assert code == 0
+        return json.loads((tmp_path / "o" / "window_run.json").read_text(encoding="utf-8"))
+
+    def test_signed_with_a_key_it_is_a_gate_decisions_signature_over_the_record(
+        self, tmp_path: Path
+    ) -> None:
+        from bench.cdi.gate import Gate
+
+        record = self.signed(tmp_path)
+        assert Gate.trusted_decision(record, [record["signature"]["public"]])
+        assert not Gate.trusted_decision(record, ["00" * 32])
+
+    def test_the_signature_is_not_part_of_the_digest_it_covers(self, tmp_path: Path) -> None:
+        record = self.signed(tmp_path)
+        assert record["record_digest"] == WindowRun.digest(record)
+
+    def test_a_signed_record_that_was_changed_no_longer_verifies(self, tmp_path: Path) -> None:
+        from bench.cdi.gate import Gate
+
+        record = self.signed(tmp_path)
+        record["units"] += 1
+        assert not Gate.trusted_decision(record, [record["signature"]["public"]])
+
+    def test_without_a_key_the_record_carries_no_signature(self, tmp_path: Path) -> None:
+        assert "signature" not in Units.measure(where=tmp_path / "w.jsonl")
+
     def test_the_record_carries_it(self, tmp_path: Path) -> None:
         record = Units.measure(where=tmp_path / "w.jsonl")
         assert "p90_hours_to_catch" in record
