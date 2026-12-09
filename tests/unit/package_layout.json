@@ -2008,6 +2008,7 @@
     "test_policy_parser_edges.py": "foundation/config",
     "test_policy_pins.py": "engine",
     "test_policy_pull.py": "cli",
+    "test_precommit_hook_end_to_end.py": "cli",
     "test_polyglot_noise.py": "detect/binary",
     "test_portability.py": "repository",
     "test_pr_comment.py": "cloud/agent",
