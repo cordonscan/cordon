@@ -116,6 +116,15 @@ class Sources:
         return Found(label, pattern, frozenset(modes or {"search"}), bool(used))
 
     @staticmethod
+    def compiled(value: object) -> AnyPattern | None:
+        """The compiled pattern a value is or holds: a wrapper that runs one (a `ProsePattern` runs it
+        on the text and on a folded copy) scales as that pattern does, so it is checked as one."""
+        if isinstance(value, re.Pattern):
+            return value
+        inner = getattr(value, "compiled", None)
+        return inner if isinstance(inner, re.Pattern) else None
+
+    @staticmethod
     def defines(text: str, name: str) -> bool:
         return re.search(rf"^{re.escape(name)}\s*(?::[^=\n]*)?=", text, re.M) is not None
 
@@ -129,14 +138,15 @@ class Sources:
             module = importlib.import_module(info.name)
             short = info.name.removeprefix("cordon_scanner.")
             text = Sources.texts().get(short, "")
-            for name, value in vars(module).items():
-                if isinstance(value, re.Pattern) and Sources.defines(text, name):
+            for name, held in vars(module).items():
+                value = Sources.compiled(held)
+                if value is not None and Sources.defines(text, name):
                     out.append(Sources.found(short, "", name, value))
             for owner, cls in inspect.getmembers(module, inspect.isclass):
                 if cls.__module__ != info.name:
                     continue
-                for name, value in vars(cls).items():
-                    if isinstance(value, re.Pattern):
+                for name, held in vars(cls).items():
+                    if (value := Sources.compiled(held)) is not None:
                         out.append(Sources.found(short, owner, name, value))
         out.extend(Sources.inline())
         out.extend(Sources.rules())

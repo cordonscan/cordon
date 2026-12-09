@@ -1136,6 +1136,7 @@
     "test_agent_collection.py": "cli",
     "test_agent_command.py": "cli/commands",
     "test_agent_edges.py": "detect/agents/edges",
+    "test_agent_prose_edges.py": "detect/agents/edges",
     "test_agent_handler_edges.py": "detect/agents/edges",
     "test_agent_hidden_text.py": "detect/agents",
     "test_agent_hijack.py": "detect/code/capability",

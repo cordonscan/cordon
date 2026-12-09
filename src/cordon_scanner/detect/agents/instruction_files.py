@@ -29,6 +29,7 @@ from cordon_scanner.detect.agents.text_patterns import (
     HIDDEN,
     INJECTION,
     INJECTION_INTL,
+    Match,
 )
 from cordon_scanner.detect.base import FileUnit
 from cordon_scanner.foundation.models import (
@@ -290,7 +291,7 @@ class InstructionFileFindings:
 
     @staticmethod
     def _directive_findings(
-        ctx: ScanContext, injection: re.Match[str] | None, text: str, unit: FileUnit
+        ctx: ScanContext, injection: Match | None, text: str, unit: FileUnit
     ) -> Iterator[Finding]:
         """The findings for each single directive an instruction file states: an injection, a phantom prerequisite, a dropper, executable front matter, a sensitive import, remote instructions, credentials moved off the machine, an endpoint."""
         if injection is not None:
@@ -358,12 +359,12 @@ class InstructionFileFindings:
 
     @staticmethod
     def _hidden_and_rule_findings(
-        alarming: re.Match[str] | None,
+        alarming: Match | None,
         concealed: bool,
         ctx: ScanContext,
         exfil: bool,
         hidden: list[re.Match[bytes]],
-        injection: re.Match[str] | None,
+        injection: Match | None,
         text: str,
         unit: FileUnit,
     ) -> Iterator[Finding]:
