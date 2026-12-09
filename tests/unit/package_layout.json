@@ -1332,6 +1332,7 @@
     "test_content_boundaries.py": "foundation",
     "test_content_byte_offset.py": "foundation",
     "test_content_gate.py": "bench",
+    "test_content_gate_record.py": "bench/gates",
     "test_content_language.py": "analysis/shared",
     "test_content_memo.py": "analysis/shared",
     "test_content_placement.py": "foundation",
