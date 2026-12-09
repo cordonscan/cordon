@@ -7,7 +7,9 @@ Scanning is not done here: both sides of every set are scanned the way every A/B
 the two `scans.jsonl` per set. That keeps the decision reproducible from archived files alone
 (CDI §9.12).
 
-The spec names the candidate, the policy and every set:
+The spec names the candidate, the policy and every set. A candidate may instead name its `pair`
+(`{"class": "content", "area": "npm"}`): the policy is then that pair's own registered one
+(`class_policies.py`), and a pair that is not listed is refused.
 
     {"candidate_id": "...", "policy": {...} | "path/to/policy.json",
      "sets": [{"name": "pypi-halfA", "kind": "malware", "area": "pypi", "split": "dev",
@@ -247,6 +249,11 @@ class Gate:
     @staticmethod
     def evaluate(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         policy = spec.get("policy") or DEFAULT_POLICY
+        pair = spec.get("pair")
+        if pair is not None:
+            from bench.cdi.class_policies import ClassPolicies
+
+            policy = ClassPolicies.policy(str(pair.get("class")), str(pair.get("area")))
         if isinstance(policy, str):
             policy = json.loads(Path(policy).read_text(encoding="utf-8"))
         policy = {**DEFAULT_POLICY, **policy}
