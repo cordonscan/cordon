@@ -867,6 +867,7 @@
     "intel/malware/atr_prefilter": "intel/malware/atr_prefilter",
     "intel/malware/campaign": "intel/malware/campaign",
     "intel/malware/campaign_feed": "intel/malware/campaign_feed",
+    "intel/malware/feed_overlays": "intel/malware/feed_overlays",
     "intel/malware/datadog_malware": "intel/malware/datadog_malware",
     "intel/malware/feed": "intel/malware/feed",
     "intel/malware/feed_lock": "intel/malware/feed_lock",
