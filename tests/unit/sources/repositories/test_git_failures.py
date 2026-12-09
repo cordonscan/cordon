@@ -198,7 +198,9 @@ class TestReadsWhenTheBatchCannotAnswer:
         self, tmp_path
     ) -> None:
         root = self.staged(tmp_path)
-        Repo.run(root, "commit", "-q", "-m", "one")
+        # A commit made where the name is allowed (Linux), as a clone on Windows holds it: git for Windows refuses
+        # to write such a path itself unless its NTFS protection is off for this one command.
+        Repo.run(root, "-c", "core.protectNTFS=false", "commit", "-q", "-m", "one")
         git = GitRepository(root)
         assert git.blob_at("HEAD", self.NAME) == b"const staged = 1;\n"
         assert git.blob_at("HEAD", "not\nthere.js") is None

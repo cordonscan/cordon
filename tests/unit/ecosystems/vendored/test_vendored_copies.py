@@ -291,5 +291,8 @@ class TestWhatCannotBeReadIsSaid:
 
     def test_a_copy_read_whole_is_compared(self, tmp_path: Path) -> None:
         self.tree(tmp_path, {"index.js": b"x"})
-        (found,) = VendoredCopies.of_directory(tmp_path, {})
+        # Git's record of each file's mode, as the caller passes it: where the platform keeps no execute bit (Windows)
+        # it is the only mode there is, and elsewhere it is not read.
+        recorded = {"vendor/left-pad/package.json": "644", "vendor/left-pad/index.js": "644"}
+        (found,) = VendoredCopies.of_directory(tmp_path, {}, recorded)
         assert found.state == "unknown"  # read whole, no reference given
