@@ -60,7 +60,8 @@ class FactsExport:
 
     @staticmethod
     def consent() -> bool:
-        """Whether an organisation has consented to more than counts. There is no consent record yet, so no."""
+        """Whether a scan with no organisation bundle in hand has consented to more than counts: no. The consent is the signed
+        policy bundle's (`PolicyBundle.facts_silver`), which a scan with a bundle passes to `queue` itself."""
         return False
 
     @staticmethod

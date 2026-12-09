@@ -100,12 +100,13 @@ class ScanCommand:
         result = cls._scan(args, target, config, selected, source, progress)
         result = ScanSuppression.apply_baseline(args, result)
         result = ScanSuppression.apply_vex(args, result)
-        cls._queue_facts(config, result)
+        cls._queue_facts(config, result, cloud_bundle)
         return cls._finish(args, target, result, config, audit, notify, cloud_bundle)
 
     @staticmethod
-    def _queue_facts(config: Any, result: Any) -> None:
-        """Queue what `--facts-export` asks for, after the scan and never before it (`FactsExport.queue`): nothing by default. A store
+    def _queue_facts(config: Any, result: Any, bundle: Any = None) -> None:
+        """Queue what `--facts-export` asks for, after the scan and never before it (`FactsExport.queue`): nothing by default. `silver`
+        goes only with the consent of the organisation's signed policy bundle (`facts.silver`); a scan with no bundle has none. A store
         that cannot be written is said on stderr; the scan's own outcome is not changed by it."""
         if config.facts_export == "off":
             return
@@ -115,7 +116,10 @@ class ScanCommand:
 
         try:
             FactsExport.queue(
-                config.facts_export, LocalStore(CloudAuth.config_dir() / "facts"), result
+                config.facts_export,
+                LocalStore(CloudAuth.config_dir() / "facts"),
+                result,
+                consent=bool(getattr(bundle, "facts_silver", False)),
             )
         except OSError as problem:
             print(f"facts export: nothing was queued: {problem}", file=sys.stderr)

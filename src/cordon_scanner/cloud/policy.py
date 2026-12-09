@@ -61,6 +61,9 @@ class PolicyBundle:
     gates: tuple[tuple[str, str], ...] = ()
     """Each repository's gate mode, `(key, mode)`: `observe` or `warn` record a failing verdict
     without failing the build; `block`, or a repository not listed, fails it as the policy says."""
+    facts_silver: bool = False
+    """Whether the organisation agreed its scanners may name the hosts of a public-origin scan (`facts.silver`): only a
+    bundle that says `true` does. A bundle without the section, or with anything else in it, is a refusal to share."""
 
     def gate_mode(self, key: str) -> str:
         """The gate mode for a repository key (`github.com/owner/repo`); `block` when not listed."""
@@ -153,7 +156,13 @@ class CloudPolicy:
                 for name, mode in sorted((body.get("gates") or {}).items())
                 if str(mode) in GATE_MODES
             ),
+            facts_silver=CloudPolicy._silver_consent(body.get("facts")),
         )
+
+    @staticmethod
+    def _silver_consent(section: object) -> bool:
+        """True only for `{"silver": true}`: a missing, mistyped or unknown-valued section is no consent."""
+        return isinstance(section, dict) and section.get("silver") is True
 
     @staticmethod
     def _cached(credentials: Credentials) -> tuple[dict[str, Any], PolicyBundle] | None:

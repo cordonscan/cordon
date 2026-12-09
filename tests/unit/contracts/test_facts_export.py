@@ -373,6 +373,68 @@ class TestTheScanCommandQueuesIt:
         assert refused == plain
         assert "facts export: nothing was queued" in capsys.readouterr().err
 
+    def test_silver_with_the_bundles_consent_queues_the_silver_record_and_an_audit_of_its_hosts(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.with_bundle(monkeypatch, silver=True)
+        self.scan(
+            self.project(tmp_path / "p"),
+            tmp_path / "cfg",
+            monkeypatch,
+            "--cloud-policy",
+            "--facts-export",
+            "silver",
+        )
+        (record,) = self.queued(tmp_path / "cfg")
+        assert "hosts" in record and record["hosts"] == []
+        assert SECRET_NAME not in json.dumps(record)
+
+    def test_silver_with_a_bundle_that_does_not_consent_queues_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.with_bundle(monkeypatch, silver=False)
+        self.scan(
+            self.project(tmp_path / "p"),
+            tmp_path / "cfg",
+            monkeypatch,
+            "--cloud-policy",
+            "--facts-export",
+            "silver",
+        )
+        assert self.queued(tmp_path / "cfg") == []
+
+    def test_counts_need_no_hosts_consent_with_a_bundle_that_gives_none(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.with_bundle(monkeypatch, silver=False)
+        self.scan(
+            self.project(tmp_path / "p"),
+            tmp_path / "cfg",
+            monkeypatch,
+            "--cloud-policy",
+            "--facts-export",
+            "counts",
+        )
+        (record,) = self.queued(tmp_path / "cfg")
+        assert "hosts" not in record
+
+    @staticmethod
+    def with_bundle(monkeypatch: pytest.MonkeyPatch, *, silver: bool) -> None:
+        from types import SimpleNamespace
+
+        from cordon_scanner.cli.commands.scan.organisation_policy import OrganisationPolicy
+
+        bundle = SimpleNamespace(
+            version=1,
+            source="fetched",
+            key_id="k",
+            suppressions=(),
+            gates=(),
+            facts_silver=silver,
+            gate_mode=lambda key: "block",
+        )
+        monkeypatch.setattr(OrganisationPolicy, "fetch", staticmethod(lambda args: (bundle, None)))
+
 
 class Platform:
     """A stand-in for `POST /v1/devices/facts-counts` on a loopback port: it records what it was sent and answers as the platform does."""

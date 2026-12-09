@@ -1287,6 +1287,7 @@
     "test_closure_edges.py": "engine/closure",
     "test_closure_order.py": "engine",
     "test_cloud.py": "cloud",
+    "test_policy_facts_consent.py": "cloud/auth",
     "test_cloud_edges.py": "cloud/edges",
     "test_cloud_leak.py": "analysis/python/implants",
     "test_cloud_runner_edges.py": "cloud/edges",
