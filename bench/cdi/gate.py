@@ -96,7 +96,7 @@ class Gate:
     @staticmethod
     def blocked(row: dict[str, Any] | None) -> bool:
         """What a user sees: the default gate's exit status. A failed scan is not a block."""
-        return bool(row) and row.get("exit") == 1
+        return row is not None and row.get("exit") == 1
 
     @staticmethod
     def incomplete(row: dict[str, Any] | None) -> bool:
@@ -110,7 +110,7 @@ class Gate:
     def malware_class_block(row: dict[str, Any] | None) -> bool:
         """A benign unit blocked for malware, not only for a leaked secret or a policy finding (SECRET.*
         and policy-only blocks are reported apart)."""
-        if not Gate.blocked(row):
+        if row is None or not Gate.blocked(row):
             return False
         findings = row.get("findings") or []
         serious = [f for f in findings if len(f) > 1 and f[1] in ("high", "critical")]
@@ -136,6 +136,63 @@ class Gate:
     @staticmethod
     def file_digest(path: str) -> str:
         return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+    @staticmethod
+    def timing(
+        given: dict[str, Any], policy: dict[str, Any], metrics: dict[str, Any]
+    ) -> tuple[str, str]:
+        """The timing records of the paired rescans (`bench/cdi/timing.py`, built by the loop): the candidate's total scan time over the
+        base's, on the units both ran, may not exceed `max_ratio`, and it may not time out more units than the base. A set whose record
+        was refused (not at equal load, not measured by the scan) fails: a time that cannot be compared is not a pass."""
+        records = {name: v for name, v in given.get("sets", {}).items() if v}
+        metrics["timing"] = records
+        if not records:
+            return "not_applicable", "no unit was rescanned, so there is nothing to time"
+        problems: list[str] = []
+        worst = 0.0
+        for name, entry in sorted(records.items()):
+            if "refused" in entry:
+                problems.append(f"{name}: {entry['refused']}")
+                continue
+            record = entry["record"]
+            worst = max(worst, record["ratio_of_sums"])
+            if record["ratio_of_sums"] > given["max_ratio"]:
+                problems.append(
+                    f"{name}: scans took {record['ratio_of_sums']:.2f} times as long, over {given['max_ratio']:.2f}"
+                )
+            extra = record["candidate"]["timeouts"] - record["base"]["timeouts"]
+            if extra > policy["new_timeouts_max"]:
+                problems.append(f"{name}: {extra} more units hit the timeout")
+        if problems:
+            return "fail", "; ".join(problems)
+        return (
+            "pass",
+            f"candidate over base, ratio of the sums of scan times {worst:.2f} on {len(records)} sets",
+        )
+
+    @staticmethod
+    def stages(
+        given: dict[str, Any], gates: dict[str, tuple[str, str]], metrics: dict[str, Any]
+    ) -> tuple[str, str]:
+        """The stages a candidate passes in order (`bench/cdi/stages.py`): the pre-test and, if the loop has them, the shadow and
+        rollback rates, the gates above as the gate stage, and the latest kill-switch drill. The first stage that stops it is
+        recorded in the metrics and fails this gate."""
+        from datetime import datetime
+
+        from bench.cdi.stages import Stages
+
+        failing = [f"{name}: {v[1]}" for name, v in gates.items() if v[0] == "fail"]
+        now = datetime.fromisoformat(given["now"]) if given.get("now") else None
+        record = Stages.run(
+            {k: (int(v[0]), int(v[1])) for k, v in (given.get("rates") or {}).items()},
+            given.get("drill"),
+            now,
+            {"gate": "; ".join(failing) or None},
+        )
+        metrics["stages"] = record
+        if record["stopped_at"] is None:
+            return "pass", "passed " + ", ".join(record["passed"])
+        return "fail", f"stopped at {record['stopped_at']}: {record['reason']}"
 
     @staticmethod
     def evaluate(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -316,6 +373,18 @@ class Gate:
                 gates["claim"] = ("fail", "; ".join(refused.reasons))
         if spec.get("slices"):
             gates["slices"] = Gate.slices(spec, metrics)
+        if spec.get("timing") is not None:
+            gates["timing"] = Gate.timing(spec["timing"], policy, metrics)
+        if spec.get("adversarial") is not None:
+            verdict = spec["adversarial"]
+            metrics["adversarial"] = verdict
+            gates["adversarial"] = (
+                "pass" if verdict.get("accepted") else "fail",
+                "; ".join(verdict.get("reasons") or [])
+                or f"keeps its catch under every transform over {verdict.get('caught', 0)} texts",
+            )
+        if spec.get("stages") is not None:
+            gates["stages"] = Gate.stages(spec["stages"], gates, metrics)
         outcome = "reject" if any(v[0] == "fail" for v in gates.values()) else "shadow"
         run = {
             "schema_version": SCHEMA_VERSION,

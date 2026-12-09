@@ -713,6 +713,7 @@ class ArchiveStages:
         image: Any,
         units: list[FileUnit],
         dependencies: tuple[Dependency, ...],
+        target: str = "archive",
     ) -> tuple[tuple[Dependency, ...], dict[str, Any]]:
         """The ceilings that need every finding, the image's and the graph's, and the package verdict."""
         acc.findings[:] = Ceilings.graded_by_what_it_does(acc.findings, ctx)
@@ -771,7 +772,7 @@ class ArchiveStages:
         if not read:
             acc.incomplete(FileReach.gap())
         acc.findings.extend(
-            PackageRules.decide(self.engine.rules, acc.findings, ctx, acc.facts, acc.reach)
+            PackageRules.decide(self.engine.rules, acc.findings, ctx, acc.facts, acc.reach, target)
         )
         dependencies = self.engine.detection.annotated(dependencies, acc.findings, ctx, units)
         return dependencies, verdict

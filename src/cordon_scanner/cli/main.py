@@ -36,6 +36,7 @@ from cordon_scanner.cli.commands.bundle import BundleCommand
 from cordon_scanner.cli.commands.config import ConfigCommand
 from cordon_scanner.cli.commands.decision.decide import DecideCommand
 from cordon_scanner.cli.commands.decision.pr_comment import PrCommentCommand
+from cordon_scanner.cli.commands.facts.command import FactsCommand
 from cordon_scanner.cli.commands.guard import GuardCommand
 from cordon_scanner.cli.commands.integrate.command import IntegrateCommand
 from cordon_scanner.cli.commands.intel import IntelCommand
@@ -138,6 +139,7 @@ class CommandLine:
             "advisories": AdvisoriesCommand.run,
             "intel": IntelCommand.run,
             "notify": NotifyCommand.run,
+            "facts": FactsCommand.run,
             "login": LoginCommand.run,
             "logout": LogoutCommand.run,
             "runner": RunnerCommand.run,

@@ -28,6 +28,7 @@ facts the registry records (times, the publishing account) and weighed after the
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import urllib.parse
@@ -119,12 +120,35 @@ class RegistryRecord:
     """PyPI project roles (owners and maintainers) where the JSON API lists them."""
     withdrawn: str = ""
     """The registry's own word for this release being withdrawn (`yanked`, `retracted`, `deprecated`, `unlisted`, `archived`), or ""."""
+    publisher_hash: str = ""
+    """The publisher's identity as a salted 16-hex digest, never the name: npm's `_npmUser`, or the trusted publisher a PyPI release's attestation
+    names; "" (absent) where the registry states neither."""
     publisher_kind: str = ""
     """What `publisher` is: `account`, `namespace`, `committer` (a git-hosted registry), `none`; "" for a record stored before this field."""
 
     ECOSYSTEMS_READ: ClassVar[frozenset[str]] = ECOSYSTEMS
 
     # -- reading a registry document (pure; no network) ----------------------------------
+
+    @staticmethod
+    def _identity_hash(ecosystem: str, *parts: Any) -> str:
+        """Sixteen hex digits of sha256("cordon-publisher:" + ecosystem + ":" + parts); "" when there is nothing to hash."""
+        text = "\x1f".join(str(p) for p in parts if p)
+        if not text:
+            return ""
+        return hashlib.sha256(f"cordon-publisher:{ecosystem}:{text}".encode()).hexdigest()[:16]
+
+    @staticmethod
+    def _attested_publisher(document: dict[str, Any], version: str) -> dict[str, Any]:
+        """The trusted publisher a file of `version` names in its attestation (kind, repository, workflow); {} when none does."""
+        files = RegistryRecord._mapping(document.get("releases")).get(version)
+        for upload in files if isinstance(files, list) else ():
+            bundles = upload.get("attestation_bundles") if isinstance(upload, dict) else None
+            for bundle in bundles if isinstance(bundles, list) else ():
+                publisher = bundle.get("publisher") if isinstance(bundle, dict) else None
+                if isinstance(publisher, dict) and publisher.get("kind"):
+                    return publisher
+        return {}
 
     @staticmethod
     def _when(value: Any) -> datetime | None:
@@ -207,6 +231,7 @@ class RegistryRecord:
             prior_24h=sum(1 for when, _ in earlier if released - when <= timedelta(hours=24)),
             previous_version=previous,
             publisher=publisher(this),
+            publisher_hash=cls._identity_hash("npm", publisher(this)),
             prior_publishers=tuple(
                 sorted({p for _, v in earlier if (p := publisher(versions.get(v)))})
             ),
@@ -267,6 +292,14 @@ class RegistryRecord:
             prior_24h=sum(1 for when, _ in earlier if released - when <= timedelta(hours=24)),
             previous_version=earlier[-1][1] if earlier else "",
             maintainers=len(roles),
+            publisher_hash=cls._identity_hash(
+                "pypi",
+                *(
+                    (attested.get(k) for k in ("kind", "repository", "workflow"))
+                    if (attested := cls._attested_publisher(document, version))
+                    else ()
+                ),
+            ),
             has_repository=current
             and bool(info.get("home_page") or (isinstance(project_urls, dict) and project_urls)),
             has_readme=current and len(str(info.get("description") or "").strip()) > 40,

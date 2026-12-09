@@ -1,13 +1,17 @@
 """Report one captured window: what the scanner's content caught of the units labelled by upstream evidence or two readers (LL-89, LL-92, LL-93, LL-96).
 
     python -m bench.cdi.window_run --units PATH --out DIR --head SHA --facts-version V --starts-on D --ends-on D
-                                   [--never-captured N] [--train-classes PATH] [--frozen PATH]
+                                   [--never-captured N] [--train-classes PATH] [--frozen PATH] [--releases PATH]
 
 `PATH` is a file of JSON lines, or a directory of them, each line one release captured in the window (`bench.cdi.window.WindowUnit`: unit,
 labelled_by (a list of upstream, readers or teacher), caught_by (content_human, content_learned, advisory or none), and optionally
 attack_class, first_of_family and label_delay_days). `--train-classes` is a JSON list of the attack classes the training set holds; without
 it no class is flagged. `--frozen` is the record an earlier run of this window wrote: when its head or facts version is not the one given
 now, the run is refused (a later head scores the next window).
+
+`--releases` is a file of JSON lines, one version of a package each (`bench.cdi.baselines.Release`: package, version, order, label, established,
+caught): the record then carries the recall on the first malicious version of each package and on the later ones, apart, each against its last
+established-clean version (`PairBaseline.recall`), and how many malicious versions have no such baseline.
 
 Only counts leave this process: the printed line and `DIR/window_run.json` hold numbers, the dates, the head and the facts version, never a
 unit name, an attack-class name or a label. Where the units are mounted and where `DIR` lives is the caller's."""
@@ -20,6 +24,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from bench.cdi.baselines import PairBaseline, Release
 from bench.cdi.window import FrozenWindow, RescoreRefused, WindowReport, WindowUnit
 
 
@@ -40,6 +45,23 @@ class WindowRun:
         return units
 
     @staticmethod
+    def releases(path: str) -> list[Release]:
+        """The versions in `path` (a `.jsonl` file): one JSON object a line, the fields of `Release`."""
+        with Path(path).open(encoding="utf-8") as handle:
+            return [Release(**json.loads(line)) for line in handle if line.strip()]
+
+    @staticmethod
+    def release_recall(releases: list[Release]) -> dict[str, Any]:
+        """The recall on malicious versions told as `PairBaseline` tells it: the first of each package apart from the later ones, each
+        against its last established-clean version, as counts and bounds; the versions with no baseline counted on their own."""
+        told = PairBaseline.recall(releases)
+        return {
+            "first_malicious": WindowRun.counted(told["first_malicious"]),
+            "later_malicious": WindowRun.counted(told["later_malicious"]),
+            "without_baseline": told["without_baseline"],
+        }
+
+    @staticmethod
     def counted(figure: dict[str, Any] | None) -> dict[str, Any] | None:
         """A figure as counts and bounds, or None when nothing was counted."""
         if figure is None:
@@ -57,6 +79,7 @@ class WindowRun:
         never_captured: int = 0,
         train_classes: frozenset[str] | None = None,
         frozen: dict[str, Any] | None = None,
+        releases: list[Release] | None = None,
     ) -> dict[str, Any]:
         """The record of one window. `RescoreRefused` when `frozen` was made by another head or facts version."""
         if frozen is not None:
@@ -94,6 +117,7 @@ class WindowRun:
             "label_delay_n": (report["label_delay_days"] or {}).get("n", 0),
             "classes": len(report["by_class"]),
             "new_classes": len(report["new_classes"]),
+            "release_recall": WindowRun.release_recall(releases) if releases is not None else None,
             "frozen": FrozenWindow.freeze(units, head, facts_version),
         }
 
@@ -119,6 +143,10 @@ class WindowRun:
             "--train-classes", help="a JSON list of the attack classes the training set holds"
         )
         parser.add_argument("--frozen", help="the record an earlier run of this window wrote")
+        parser.add_argument(
+            "--releases",
+            help="a .jsonl file of package versions, for the recall against each one's baseline",
+        )
         args = parser.parse_args(argv)
         train = (
             frozenset(json.loads(Path(args.train_classes).read_text(encoding="utf-8")))
@@ -140,6 +168,7 @@ class WindowRun:
                 never_captured=args.never_captured,
                 train_classes=train,
                 frozen=frozen,
+                releases=WindowRun.releases(args.releases) if args.releases else None,
             )
         except RescoreRefused:
             print(json.dumps({"kind": "WindowRun", "refused": "rescore"}, sort_keys=True))

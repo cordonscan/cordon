@@ -49,6 +49,8 @@ class Accumulator:
     """Archives already reported as read in part (`OPERATIONAL.ARCHIVE.REJECTED`), which the
     truncation notice would only repeat."""
     files_scanned: int = 0
+    sbom_ingested: bool = False
+    """The scan ingested an SBOM (set where the context is built): its target is an `sbom`, not a `source` tree."""
     extensions: dict[str, int] = field(default_factory=dict)
     """Every scanned file counted under its extension (`FileExtension.of`: empty for none, `other` for an odd one). Read by the facts
     export (`package.extensions`), which classes it against its closed list; the keys are bounded by `MAX_EXTENSIONS`."""

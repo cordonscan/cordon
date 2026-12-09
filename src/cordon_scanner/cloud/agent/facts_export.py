@@ -8,6 +8,7 @@ path, digest, host or code. `silver` is refused until a per-organisation consent
 from __future__ import annotations
 
 import json
+import urllib.parse
 from collections import Counter
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
@@ -16,15 +17,39 @@ from cordon_scanner.version import __version__
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from cordon_scanner.cloud.local_store import LocalStore
+    from cordon_scanner.cloud.local_store import LocalStore, Pending
+    from cordon_scanner.cloud.transport import Transport
     from cordon_scanner.foundation.results import ScanResult
 
 KIND: Final = "facts-counts"
+PATH: Final = "/v1/devices/facts-counts"
+MAX_BATCH: Final = 500
 AUDIT_KIND: Final = "facts-audit"
 HOST_FLOOR: Final = 5
 """A host leaves a machine only when this many organisations report it."""
 ANONYMITY_FLOOR: Final = 5
 """A counts record leaves a machine only when this many scans share its ecosystem and verdict."""
+PUBLIC_HOSTS: Final = frozenset(
+    {
+        "pypi.org",
+        "files.pythonhosted.org",
+        "registry.npmjs.org",
+        "registry.yarnpkg.com",
+        "repo.maven.apache.org",
+        "repo1.maven.org",
+        "rubygems.org",
+        "crates.io",
+        "index.crates.io",
+        "static.crates.io",
+        "api.nuget.org",
+        "proxy.golang.org",
+        "repo.packagist.org",
+        "packagist.org",
+        "hex.pm",
+        "pub.dev",
+    }
+)
+"""The public registries a scan may name as a package source and still be a public-origin scan."""
 FORBIDDEN_KEYS: Final = frozenset(
     {"path", "paths", "path_digest", "config_hash", "rulepack_hash", "pack_hash", "hosts", "names"}
 )
@@ -37,6 +62,29 @@ class FactsExport:
     def consent() -> bool:
         """Whether an organisation has consented to more than counts. There is no consent record yet, so no."""
         return False
+
+    @staticmethod
+    def public_origin(result: ScanResult) -> bool:
+        """Whether every package source the scan's manifests name is a public registry. A scan of a project that installs from an
+        organisation's own registry (a private index, a firewall-served mirror) is not public-origin: no host leaves the machine with its
+        counts, and the registry itself is never named. A project that names no source is public-origin (it installs from the default registries)."""
+        for _path, _ecosystem, source in result.sources:
+            for word in source.split():
+                host = FactsExport.url_host(word)
+                if host is not None and host not in PUBLIC_HOSTS:
+                    return False
+        return True
+
+    @staticmethod
+    def url_host(word: str) -> str | None:
+        """The host of the URL a word of a source line holds (`--index-url=https://h/x`, `"https://h"`), lowercased; None when it holds none."""
+        at = word.find("://")
+        if at <= 0:
+            return None
+        first = at
+        while first > 0 and (word[first - 1].isalnum() or word[first - 1] in "+.-"):
+            first -= 1
+        return (urllib.parse.urlsplit(word[first:].strip("'\"")).hostname or "").lower()
 
     @classmethod
     def mode_of(cls, value: str) -> str:
@@ -104,6 +152,67 @@ class FactsExport:
         return records
 
     @classmethod
+    def releasable(
+        cls, store: LocalStore, floor: int = ANONYMITY_FLOOR
+    ) -> tuple[list[Pending], list[Pending]]:
+        """The queued counts records that may leave this machine and those held back: a record leaves only in a group (same ecosystem
+        and verdict) of `floor` or more queued records, so a rare combination never travels alone."""
+        queued = [(item, json.loads(item.body)) for item in store.pending() if item.kind == KIND]
+        groups = Counter(
+            (r.get("ecosystem"), tuple(sorted(r.get("verdicts", {})))) for _item, r in queued
+        )
+        out: tuple[list[Pending], list[Pending]] = ([], [])
+        for item, record in queued:
+            key = (record.get("ecosystem"), tuple(sorted(record.get("verdicts", {}))))
+            out[0 if groups[key] >= floor else 1].append(item)
+        return out
+
+    @classmethod
+    def send(
+        cls,
+        store: LocalStore,
+        *,
+        url: str | None = None,
+        token: str | None = None,
+        transport: Transport | None = None,
+    ) -> dict[str, int]:
+        """Upload what `releasable` allows, in batches, to `POST /v1/devices/facts-counts`, and take each record the platform stored or
+        already held out of the queue; `{"sent", "held", "refused"}`. Raises, leaving everything queued, when the platform does not
+        take a batch (no consent on its side, a server error): nothing is dropped unsent. It is called by `facts send`, never by a
+        scan."""
+        import os
+
+        from cordon_scanner.cloud import CloudEndpoint, CloudError
+        from cordon_scanner.cloud.transport import CloudTransport
+
+        items, held = cls.releasable(store)
+        device_token = token or os.environ.get("CORDON_DEVICE_TOKEN", "")
+        if items and not device_token:
+            raise CloudError("CORDON_DEVICE_TOKEN is not set; the MDM profile supplies it")
+        sent = refused = 0
+        for start in range(0, len(items), MAX_BATCH):
+            batch = items[start : start + MAX_BATCH]
+            response = CloudTransport.request(
+                "POST",
+                f"{CloudEndpoint.base_url(url)}{PATH}",
+                json_body={"records": [json.loads(item.body) for item in batch]},
+                token=device_token,
+                transport=transport,
+            )
+            if response.status not in (200, 201, 202):
+                raise CloudError(
+                    f"the platform did not take the counts ({CloudTransport.error_text(response)})"
+                )
+            data = response.body.get("data", response.body)
+            for item, result in zip(batch, data.get("results", []), strict=False):
+                if result.get("status") in ("stored", "duplicate"):
+                    store.discard(item)
+                    sent += 1
+                else:
+                    refused += 1
+        return {"sent": sent, "held": len(held), "refused": refused}
+
+    @classmethod
     def queue(
         cls,
         mode: str,
@@ -113,13 +222,15 @@ class FactsExport:
         consent: bool | None = None,
         organisations: Mapping[str, int] | None = None,
     ) -> bool:
-        """Queue the record the mode asks for; whether anything was queued. `silver` needs consent and then
+        """Queue the record the mode asks for; whether anything was queued. A scan that is not public-origin queues its counts and no host. `silver` needs consent and then
         carries the hosts at or above the floor, with one audit record of how many hosts were kept and dropped."""
         if cls.mode_of(mode) == "off":
             return False
         if mode == "silver" and not (cls.consent() if consent is None else consent):
             return False
-        record = cls.silver(result, organisations) if mode == "silver" else cls.counts(result)
+        # A scan that is not public-origin sends its counts like any other but no host: the delivered list of hosts is not offered to it.
+        hosts_known = organisations if cls.public_origin(result) else {}
+        record = cls.silver(result, hosts_known) if mode == "silver" else cls.counts(result)
         queued = store.enqueue(
             KIND, json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
         )
@@ -135,4 +246,4 @@ class FactsExport:
         return queued
 
 
-__all__ = ["ANONYMITY_FLOOR", "AUDIT_KIND", "HOST_FLOOR", "KIND", "FactsExport"]
+__all__ = ["ANONYMITY_FLOOR", "AUDIT_KIND", "HOST_FLOOR", "KIND", "PUBLIC_HOSTS", "FactsExport"]

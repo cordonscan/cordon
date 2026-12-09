@@ -20,6 +20,11 @@ the report, so a trade can be read rather than counted.
 
     python bench/tools/content_gate.py --kind malware before.jsonl after.jsonl
     python bench/tools/content_gate.py --kind benign before.jsonl after.jsonl --accept trades.tsv
+    python bench/tools/content_gate.py --kind malware before.jsonl after.jsonl --record OUT_DIR [--code REPO_ROOT]
+
+`--record OUT_DIR` writes the counts-only record `<kind>.json` there (committed as `bench/results/content-gate/<kind>.json`), stamped with the
+digest of the detection code of `--code` (the repository the run judged). The merge check (`scripts/checks/content_gate_record.py`, a job of checks.yml and so of the pre-push run) fails when a record is
+missing, was made on other detection code, or did not pass.
 
 Exit 0: passed. 1: an unaccepted LOST, ADDED or BROKE. 2: the inputs cannot be compared.
 """
@@ -184,6 +189,19 @@ class ContentGate:
             "--accept", type=Path, help="unit<TAB>why lines: trades made on purpose"
         )
         parser.add_argument("--json", type=Path, help="write the full report here")
+        parser.add_argument(
+            "--record",
+            type=Path,
+            metavar="OUT_DIR",
+            help="write the counts-only merge record for this kind into OUT_DIR (commit it as bench/results/content-gate/<kind>.json)",
+        )
+        parser.add_argument(
+            "--code",
+            type=Path,
+            metavar="REPO_ROOT",
+            default=Path(__file__).resolve().parents[2],
+            help="the repository whose detection code the record is stamped with (default: this one)",
+        )
         args = parser.parse_args(argv)
         try:
             report = ContentGate.compare(
@@ -197,6 +215,13 @@ class ContentGate:
             return 2
         if args.json is not None:
             args.json.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
+        if args.record is not None:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "checks"))
+            from content_gate_record import ContentGateRecord
+
+            print(
+                f"record: {ContentGateRecord.write(args.kind, report.to_dict(), args.code, args.record)}"
+            )
         print(
             f"{report.kind}: {report.units} units, content-blocked {report.blocked_before} -> "
             f"{report.blocked_after}; lost {len(report.lost)}, added {len(report.added)}, "

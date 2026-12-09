@@ -10,6 +10,7 @@ import json
 import tarfile
 from dataclasses import replace
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -117,6 +118,61 @@ class TestEachTermFiresOnItsFixtureAndNotOnItsControl:
         assert Kit.fired(tmp_path, f"{both}\n        - target: package")
         (tmp_path / "control").mkdir()
         assert not Kit.fired(tmp_path / "control", f"{both}\n        - target: image")
+
+
+class TestTheSameFilesAreJudgedPerKindOfTarget:
+    """LL-105: the same files, scanned once as a source tree (a repository) and once as a published package, give each its own target kind in the
+    facts, and a rule that names the kind fires only for the kind it names."""
+
+    FILES: ClassVar[dict[str, str]] = {
+        "package.json": json.dumps({"name": "terms-demo", "version": "1.0.0", "main": "index.js"}),
+        "index.js": ORPHAN_INDEX,
+        "lib/helper.js": HELPER,
+    }
+
+    @classmethod
+    def scan(cls, root: Path, target: str, *, as_package: bool):
+        pack = root / "pack.yaml"
+        pack.write_text(
+            Kit.rule(f"file: {Kit.BOTH % 'any'}\n        - target: {target}"), encoding="utf-8"
+        )
+        subject = root / "subject"
+        subject.mkdir()
+        if as_package:
+            subject = subject / "terms-demo-1.0.0.tgz"
+            with tarfile.open(subject, "w:gz") as tar:
+                for name, text in cls.FILES.items():
+                    data = text.encode("utf-8")
+                    info = tarfile.TarInfo(f"package/{name}")
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+        else:
+            for name, text in cls.FILES.items():
+                (subject / name).parent.mkdir(parents=True, exist_ok=True)
+                (subject / name).write_text(text, encoding="utf-8")
+        return Scanner(replace(Config.default(), extra_rule_paths=(str(pack),))).scan(subject)
+
+    @staticmethod
+    def fired(result) -> bool:
+        return any(f.rule_id == "LEARNED.TERM.001" for f in result.findings)
+
+    def test_each_kind_of_target_is_recorded_as_its_own(self, tmp_path: Path) -> None:
+        (tmp_path / "a").mkdir()
+        (tmp_path / "b").mkdir()
+        assert self.scan(tmp_path / "a", "source", as_package=False).target_kind == "source"
+        assert self.scan(tmp_path / "b", "package", as_package=True).target_kind == "package"
+
+    @pytest.mark.parametrize(("target", "as_package"), [("source", False), ("package", True)])
+    def test_a_rule_fires_for_the_kind_it_names(
+        self, tmp_path: Path, target: str, as_package: bool
+    ) -> None:
+        assert self.fired(self.scan(tmp_path, target, as_package=as_package))
+
+    @pytest.mark.parametrize(("target", "as_package"), [("package", False), ("source", True)])
+    def test_the_same_rule_does_not_fire_for_the_other_kind(
+        self, tmp_path: Path, target: str, as_package: bool
+    ) -> None:
+        assert not self.fired(self.scan(tmp_path, target, as_package=as_package))
 
 
 class TestAPackThatCarriesCodeOrAnUncomputableTermIsRefused:

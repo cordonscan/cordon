@@ -364,7 +364,14 @@ class ScanStages:
         findings = (
             *findings,
             *gaps,
-            *PackageRules.decide(self.engine.rules, findings, ctx, acc.facts, acc.reach),
+            *PackageRules.decide(
+                self.engine.rules,
+                findings,
+                ctx,
+                acc.facts,
+                acc.reach,
+                "sbom" if acc.sbom_ingested else "source",
+            ),
         )
         dependencies = self.engine.detection.annotated(dependencies, findings, ctx, units)
         return findings, verdict, dependencies

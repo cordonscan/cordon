@@ -553,7 +553,7 @@ class HelpScreen:
         ),
         ("THREAT INTEL", ("advisories", "intel", "bundle", "policy", "decide", "pr-comment")),
         ("AI AGENTS", ("mcp",)),
-        ("CORDON CLOUD", ("login", "logout", "whoami", "runner", "agent")),
+        ("CORDON CLOUD", ("login", "logout", "whoami", "runner", "agent", "facts")),
         ("GENERAL", ("help", "completion")),
     )
     """Every command, once, under what it is for. A test fails if a command is added to the
@@ -618,6 +618,7 @@ class HelpScreen:
         "guard": "git hooks, shims, integrity",
         "verify": "check this install is genuine",
         "notify": "test the notification channels",
+        "facts": "release the queued scan counts",
         "advisories": "the advisory database",
         "intel": "the signed threat-intel feed",
         "bundle": "offline bundle, air-gapped use",
@@ -948,6 +949,7 @@ class GroupHelp:
         "agent": "agent_command",
         "intel": "intel_command",
         "notify": "notify_command",
+        "facts": "facts_command",
         "sbom": "sbom_command",
     }
     """Groups with no sensible default action. Before this, a bare `config`, `report` or

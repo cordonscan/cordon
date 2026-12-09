@@ -99,6 +99,15 @@ Scan a directory, file or archive.
 │ --no-cache                ignore and do not write the incremental cache    │
 │ --cache-dir PATH          where to keep the incremental cache              │
 │ --jobs, -j N              worker processes (0 or unset means automatic)    │
+│ --facts-export {off,counts,silver}                                         │
+│                           what this scan queues about itself for the       │
+│                           control plane (`cloud/agent/facts_export.py`):   │
+│                           off (the default) queues nothing; counts queues  │
+│                           one record of counts and rule ids, never a name, │
+│                           path, host or code, and leaves the machine only  │
+│                           in groups of five or more scans; silver also     │
+│                           waits for the organisation's consent. A scan of  │
+│                           a project on a private registry sends no host    │
 │ --offline                 forbid all network access, including the signed  │
 │                           intel feed (air-gapped use; CORDON_OFFLINE=1     │
 │                           does the same). The intel's age is still         │
@@ -1507,6 +1516,7 @@ Serve Cordon to AI agents over the Model Context Protocol (stdio).
 - `whoami`: the Cordon Cloud sign-in in use
 - `runner`: run Cloud jobs in your network
 - `agent`: AI agents and MCP servers (MDM)
+- `facts`: release the queued scan counts
 
 ## login
 
@@ -1628,6 +1638,31 @@ This machine's AI agents and MCP servers, for an organisation's MDM (read-only, 
 │ --format {claude-code,cursor,gemini-cli}                                   │
 │                           the agent whose hook format to read and answer   │
 │                           (default: claude-code)                           │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+## facts
+
+Scan counts queued by `scan --facts-export`: see them, release them.
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│ facts status                  how many counts are queued and how many      │
+│                               would leave                                  │
+│ facts send                    upload the queued counts that form a group   │
+│                               of five or more scans of one ecosystem and   │
+│                               verdict; the rest stay queued. Needs         │
+│                               CORDON_DEVICE_TOKEN, and the organisation's  │
+│                               agreement on the platform                    │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+### facts send
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│ --url URL                 the platform's address (default:                 │
+│                           CORDON_CLOUD_URL)                                │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 

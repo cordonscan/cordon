@@ -223,3 +223,96 @@ class TestTheMachineShareAndTheTimeToCatch:
             record["uncaught_at_end_of_watch"]["k"],
             record["uncaught_at_end_of_watch"]["n"],
         ) == (2, 3)
+
+
+class TestTheRecallAgainstEachVersionsBaseline:
+    """LL-102: `window_run --releases` tells the recall on the first malicious version of each package and on the later ones apart, each against its
+    last established-clean version, and counts the versions with no such baseline on their own."""
+
+    PACKAGE = "package-secret-name"
+
+    @staticmethod
+    def release(
+        package: str, order: int, label: str, *, established: bool = False, caught: bool = False
+    ) -> dict[str, Any]:
+        return {
+            "package": package,
+            "version": f"{order}.0.0",
+            "order": order,
+            "label": label,
+            "established": established,
+            "caught": caught,
+        }
+
+    @staticmethod
+    def run(
+        tmp_path: Path, releases: list[dict[str, Any]] | None, capsys: pytest.CaptureFixture[str]
+    ) -> tuple[dict[str, Any], str]:
+        Units.write(tmp_path / "w.jsonl", Units.window())
+        args = [
+            "--units",
+            str(tmp_path / "w.jsonl"),
+            "--out",
+            str(tmp_path / "o"),
+            "--head",
+            "abc1234",
+            "--facts-version",
+            "f1",
+            "--starts-on",
+            "2026-11-01",
+            "--ends-on",
+            "2026-11-07",
+        ]
+        if releases is not None:
+            Units.write(tmp_path / "r.jsonl", releases)
+            args += ["--releases", str(tmp_path / "r.jsonl")]
+        assert WindowRun.main(args) == 0
+        printed = capsys.readouterr().out
+        return json.loads((tmp_path / "o" / "window_run.json").read_text(encoding="utf-8")), printed
+
+    def test_the_first_malicious_version_and_the_later_ones_are_told_apart(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        rows = [
+            self.release(self.PACKAGE, 1, "clean", established=True),
+            self.release(self.PACKAGE, 2, "malicious", caught=True),
+            self.release(self.PACKAGE, 3, "malicious", caught=False),
+            self.release(self.PACKAGE, 4, "malicious", caught=True),
+        ]
+        record, _ = self.run(tmp_path, rows, capsys)
+        told = record["release_recall"]
+        assert (told["first_malicious"]["k"], told["first_malicious"]["n"]) == (1, 1)
+        assert (told["later_malicious"]["k"], told["later_malicious"]["n"]) == (1, 2)
+        assert told["without_baseline"] == 0
+
+    def test_a_package_with_no_established_clean_version_has_its_malicious_ones_counted_apart(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        rows = [
+            self.release("orphan", 1, "clean", established=False),
+            self.release("orphan", 2, "malicious", caught=True),
+        ]
+        told = self.run(tmp_path, rows, capsys)[0]["release_recall"]
+        assert told["without_baseline"] == 1
+        assert told["first_malicious"] is None and told["later_malicious"] is None
+
+    def test_without_releases_the_record_says_none_were_given(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert self.run(tmp_path, None, capsys)[0]["release_recall"] is None
+
+    def test_no_package_name_is_printed_or_written(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        rows = [
+            self.release(self.PACKAGE, 1, "clean", established=True),
+            self.release(self.PACKAGE, 2, "malicious"),
+        ]
+        record, printed = self.run(tmp_path, rows, capsys)
+        assert self.PACKAGE not in printed and self.PACKAGE not in json.dumps(record)
+
+    def test_a_label_that_is_not_one_of_the_three_is_refused(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(ValueError, match="a label is one of"):
+            self.run(tmp_path, [self.release(self.PACKAGE, 1, "probably fine")], capsys)

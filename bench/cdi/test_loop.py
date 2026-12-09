@@ -3,12 +3,38 @@
 from __future__ import annotations
 
 import json
+import re
+from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
 from bench.cdi.discover import Discovery
+from bench.cdi.feedback import ACQUIRE, Feedback
+from bench.cdi.gate import Gate
+from bench.cdi.harness import EditedRow, PairRun, Row
 from bench.cdi.loop import CdiLoop, PackMatch
 
 SHARED = "run: send-marker --to collector.invalid --token placeholder-value"
+
+
+class Declared:
+    """What a person who froze the run declares: each side's commit and the digest of its files."""
+
+    @staticmethod
+    def tree(tmp_path: Path) -> Path:
+        """A small stand-in for the scanner's code: digesting the whole package for every run would take seconds each."""
+        root = tmp_path / "frozen-scanner"
+        root.mkdir(exist_ok=True)
+        (root / "engine.py").write_text("RULES = 1\n", encoding="utf-8")
+        return root
+
+    @staticmethod
+    def of(config: dict, pack: Path) -> dict:
+        digests = CdiLoop.actual_trees(config, pack)
+        return {
+            "base": PairRun.declare("base", "a" * 40, digests["base"]),
+            "candidate": PairRun.declare("candidate", "b" * 40, digests["candidate"]),
+        }
 
 
 class LoopKit:
@@ -74,6 +100,8 @@ class TestTheLoop:
                 }
             ],
         }
+        config["scanner_tree"] = str(Declared.tree(tmp_path))
+        config["harness"] = Declared.of(config, pack)
         result = CdiLoop.run(config, tmp_path / "work", None)
         report = json.loads(
             (tmp_path / "work" / "discovery_report.json").read_text(encoding="utf-8")
@@ -119,3 +147,462 @@ class TestTheLoop:
         (tmp_path / "r" / "readme" / "README.md").write_text(SHARED + "\n", encoding="utf-8")
         LoopKit.unit(tmp_path / "r", "wf", SHARED)
         assert PackMatch.units(pack, tmp_path / "r", ["readme", "wf"]) == ["wf"]
+
+
+NOW = "2026-12-08T12:00:00+00:00"
+
+
+class StagedKit:
+    """A candidate run through `CdiLoop.run`, the loop's real entry point, with what each stage is given."""
+
+    @staticmethod
+    def drill(tmp_path: Path, *, days_ago: int = 1, applied: float = 120.0) -> str:
+        at = datetime.fromisoformat(NOW) - timedelta(days=days_ago)
+        path = tmp_path / "drill.json"
+        path.write_text(
+            json.dumps({"at": at.isoformat(), "applied_seconds": applied}), encoding="utf-8"
+        )
+        return str(path)
+
+    @staticmethod
+    def run(
+        tmp_path: Path,
+        *,
+        matching: int = 0,
+        listed: int | None = 1000,
+        drill: str | None = None,
+        misses: bool = True,
+        quoted: bool = False,
+        feedback: Path | None = None,
+        extra_miss: bool = False,
+        **stage_rates: dict[str, int],
+    ) -> tuple[dict, dict]:
+        pack = LoopKit.pack(tmp_path)
+        miss_units = [str(tmp_path / "m" / f"m{i}") for i in range(3)]
+        if quoted:
+            # a pack whose catch is a quoted literal: the same literal spelled with escapes is not caught
+            text = pack.read_text(encoding="utf-8")
+            text = re.sub(
+                r"- 'run:.*'\n    tests", "- '\"collector\\\\.invalid\"'\n    tests", text
+            )
+            text = text.replace(
+                "- 'run: send-marker --to collector.invalid --token placeholder-value'",
+                "- 'x = \"collector.invalid\"'",
+            )
+            pack.write_text(text, encoding="utf-8")
+            miss_units = []
+            for i in range(3):
+                LoopKit.unit(tmp_path / "q", f"q{i}", 'host = "collector.invalid"')
+                miss_units.append(str(tmp_path / "q" / f"q{i}"))
+        LoopKit.unit(tmp_path / "s", "quiet", "run: echo nothing to see in this step")
+        off = tmp_path / "off.jsonl"
+        off.write_text(
+            json.dumps({"file": "quiet", "exit": 0, "seconds": 1.0}) + "\n", encoding="utf-8"
+        )
+        config: dict = {
+            "root": str(tmp_path / "s"),
+            "tools": str(tmp_path / "no-tools"),
+            "pack": str(pack),
+            "pack_id": "cdi.t",
+            "now": NOW,
+            "sets": [
+                {
+                    "name": "benign",
+                    "kind": "benign",
+                    "area": "actions",
+                    "split": "work",
+                    "off": str(off),
+                }
+            ],
+            **stage_rates,
+        }
+        if extra_miss:
+            LoopKit.unit(tmp_path / "m", "m9", "run: echo an unrelated step")
+            miss_units.append(str(tmp_path / "m" / "m9"))
+        if feedback is not None:
+            config["feedback"] = str(feedback)
+        if misses:
+            listing_of_misses = tmp_path / "misses.txt"
+            listing_of_misses.write_text("\n".join(miss_units) + "\n", encoding="utf-8")
+            config["misses"] = str(listing_of_misses)
+        if listed is not None:
+            names = []
+            for i in range(listed):
+                name = f"u{i}"
+                LoopKit.unit(
+                    tmp_path / "r", name, SHARED if i < matching else "run: echo quiet step"
+                )
+                names.append(name)
+            listing = tmp_path / "actions.txt"
+            listing.write_text("\n".join(names) + "\n", encoding="utf-8")
+            config["reach"] = [
+                {"area": "actions", "root": str(tmp_path / "r"), "listing": str(listing)}
+            ]
+        if drill is not None:
+            config["drill"] = drill
+        config["scanner_tree"] = str(Declared.tree(tmp_path))
+        config["harness"] = Declared.of(config, pack)
+        result = CdiLoop.run(config, tmp_path / "work", None)
+        run = json.loads((tmp_path / "work" / "evaluation_run.json").read_text(encoding="utf-8"))
+        return result, run["metrics"]["stages"]
+
+
+class TestACandidateRunThroughTheLoopIsStoppedAtEachStage:
+    def test_a_pack_that_matches_many_benign_units_is_stopped_at_the_pretest(
+        self, tmp_path: Path
+    ) -> None:
+        result, stages = StagedKit.run(tmp_path, matching=40, drill=StagedKit.drill(tmp_path))
+        assert stages["stopped_at"] == "pretest" and stages["passed"] == []
+        assert result["gates"]["stages"]["result"] == "fail"
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_the_gate_refuses_is_stopped_at_the_gate(self, tmp_path: Path) -> None:
+        result, stages = StagedKit.run(tmp_path, listed=None, drill=StagedKit.drill(tmp_path))
+        assert stages["stopped_at"] == "gate"
+        assert "reach" in stages["reason"]
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_that_blocks_too_much_in_shadow_is_stopped_there(self, tmp_path: Path) -> None:
+        result, stages = StagedKit.run(
+            tmp_path, drill=StagedKit.drill(tmp_path), shadow={"blocked": 50, "units": 1000}
+        )
+        assert (stages["stopped_at"], stages["passed"]) == ("shadow", ["pretest", "gate"])
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_the_devices_would_roll_back_is_stopped_at_the_rollback(
+        self, tmp_path: Path
+    ) -> None:
+        result, stages = StagedKit.run(
+            tmp_path,
+            drill=StagedKit.drill(tmp_path),
+            shadow={"blocked": 2, "units": 1000},
+            rollback={"blocked": 30, "units": 1000},
+        )
+        assert (stages["stopped_at"], stages["passed"]) == (
+            "rollback",
+            ["pretest", "gate", "shadow"],
+        )
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_with_no_drill_on_record_is_stopped_at_the_drill(self, tmp_path: Path) -> None:
+        result, stages = StagedKit.run(tmp_path)
+        assert (stages["stopped_at"], stages["passed"]) == ("drill", ["pretest", "gate"])
+        assert "no kill-switch drill" in stages["reason"]
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_with_a_stale_drill_is_stopped_at_the_drill(self, tmp_path: Path) -> None:
+        _, stages = StagedKit.run(tmp_path, drill=StagedKit.drill(tmp_path, days_ago=90))
+        assert stages["stopped_at"] == "drill" and "days old" in stages["reason"]
+
+    def test_a_pack_with_a_slow_drill_is_stopped_at_the_drill(self, tmp_path: Path) -> None:
+        _, stages = StagedKit.run(tmp_path, drill=StagedKit.drill(tmp_path, applied=7200))
+        assert stages["stopped_at"] == "drill" and "took" in stages["reason"]
+
+    def test_a_clean_pack_with_a_fresh_fast_drill_passes_every_stage_and_is_handed_off(
+        self, tmp_path: Path
+    ) -> None:
+        result, stages = StagedKit.run(
+            tmp_path,
+            drill=StagedKit.drill(tmp_path),
+            shadow={"blocked": 2, "units": 1000},
+            rollback={"blocked": 1, "units": 1000},
+        )
+        assert stages["stopped_at"] is None
+        assert stages["passed"] == ["pretest", "gate", "shadow", "rollback", "drill"]
+        assert result["gates"]["stages"]["result"] == "pass"
+        assert result["gates"]["adversarial"]["result"] == "pass"
+        assert result["outcome"] == "shadow"
+        assert (tmp_path / "work" / "promotion" / "decision.json").is_file()
+
+
+class TestTheAdversarialGateIsInTheLoop:
+    """SI-G5: `CdiLoop.run` rewrites the texts a pack was made from, in memory, and rejects a pack that loses its catch."""
+
+    def test_a_pack_whose_quoted_literal_a_re_encoding_hides_is_rejected(
+        self, tmp_path: Path
+    ) -> None:
+        result, _ = StagedKit.run(tmp_path, quoted=True, drill=StagedKit.drill(tmp_path))
+        gate = result["gates"]["adversarial"]
+        assert gate["result"] == "fail" and "reencode" in gate["reason"]
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_given_no_miss_text_to_rewrite_is_rejected(self, tmp_path: Path) -> None:
+        result, _ = StagedKit.run(tmp_path, misses=False, drill=StagedKit.drill(tmp_path))
+        gate = result["gates"]["adversarial"]
+        assert gate["result"] == "fail" and "no miss units" in gate["reason"]
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_that_keeps_its_catch_under_every_transform_passes(self, tmp_path: Path) -> None:
+        result, _ = StagedKit.run(tmp_path, drill=StagedKit.drill(tmp_path))
+        assert result["gates"]["adversarial"]["result"] == "pass"
+        assert "3 texts" in result["gates"]["adversarial"]["reason"]
+
+    def test_nothing_is_written_to_the_miss_units(self, tmp_path: Path) -> None:
+        StagedKit.run(tmp_path, drill=StagedKit.drill(tmp_path))
+        files = [p for p in (tmp_path / "m").rglob("*") if p.is_file()]
+        assert len(files) == 3
+        assert {p.read_text(encoding="utf-8") for p in files} == {SHARED + "\n"}
+
+
+class TimedKit:
+    """A paired rescan through `CdiLoop.run` with a stand-in for the rescan tool whose scan times the test sets."""
+
+    TOOL = (
+        "import json, os, sys\n"
+        "listing, out = sys.argv[1], sys.argv[2]\n"
+        "side = 'CANDIDATE' if 'EXTRA_RULES' in os.environ else 'BASE'\n"
+        "seconds = float(os.environ[side + '_SECONDS'])\n"
+        "code = int(os.environ.get(side + '_EXIT', '0'))\n"
+        "blocks = [['MALWARE.X.001', 'high', 'high', 'malicious', 'a.py', None, 'capability']] if code else []\n"
+        "rows = [{'file': u, 'exit': code, 'seconds': seconds, 'content_complete': True, 'findings': blocks}\n"
+        "        for u in open(listing).read().split()]\n"
+        "open(out, 'w').write(''.join(json.dumps(r) + '\\n' for r in rows))\n"
+    )
+
+    @staticmethod
+    def run(
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        base: float,
+        candidate: float,
+        *,
+        stated_load: bool = True,
+        candidate_exit: int = 0,
+        feedback: Path | None = None,
+    ) -> dict:
+        monkeypatch.setenv("CANDIDATE_EXIT", str(candidate_exit))
+        monkeypatch.setenv("BASE_SECONDS", str(base))
+        monkeypatch.setenv("CANDIDATE_SECONDS", str(candidate))
+        pack = LoopKit.pack(tmp_path)
+        LoopKit.unit(tmp_path / "s", "hit", SHARED)
+        (tmp_path / "tools").mkdir()
+        (tmp_path / "tools" / "rescan_sample.py").write_text(TimedKit.TOOL, encoding="utf-8")
+        off = tmp_path / "off.jsonl"
+        off.write_text(
+            json.dumps({"file": "hit", "exit": 0, "seconds": 1.0}) + "\n", encoding="utf-8"
+        )
+        config: dict = {
+            "root": str(tmp_path / "s"),
+            "tools": str(tmp_path / "tools"),
+            "pack": str(pack),
+            "pack_id": "cdi.t",
+            "workers": 2,
+            "timeout_seconds": 300,
+            "sets": [
+                {
+                    "name": "benign",
+                    "kind": "benign",
+                    "area": "actions",
+                    "split": "work",
+                    "off": str(off),
+                }
+            ],
+        }
+        if stated_load:
+            config.update({"memory_mib": 4096, "cpu_limit": 2})
+        if feedback is not None:
+            config["feedback"] = str(feedback)
+        config["scanner_tree"] = str(Declared.tree(tmp_path))
+        config["harness"] = Declared.of(config, pack)
+        return CdiLoop.run(config, tmp_path / "work", None)
+
+
+class TestTheScanTimeIsInTheLoop:
+    """LL-103: `CdiLoop.run` times the paired rescan from the scans themselves, at equal load, and gates the ratio of the sums."""
+
+    def test_a_candidate_that_makes_scans_twice_as_slow_fails_the_timing_gate(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result = TimedKit.run(tmp_path, monkeypatch, 1.0, 2.0)
+        gate = result["gates"]["timing"]
+        assert gate["result"] == "fail" and "2.00 times as long" in gate["reason"]
+        assert result["outcome"] == "reject"
+
+    def test_a_candidate_as_fast_as_the_base_passes_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gate = TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0)["gates"]["timing"]
+        assert gate["result"] == "pass" and "1.00" in gate["reason"]
+
+    def test_a_candidate_inside_the_allowed_ratio_passes_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert TimedKit.run(tmp_path, monkeypatch, 1.0, 1.05)["gates"]["timing"]["result"] == "pass"
+
+    def test_a_run_that_does_not_state_its_load_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gate = TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0, stated_load=False)["gates"]["timing"]
+        assert gate["result"] == "fail" and "equal load" in gate["reason"]
+
+    def test_a_candidate_that_times_a_unit_out_fails_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gate = TimedKit.run(tmp_path, monkeypatch, 1.0, 400.0)["gates"]["timing"]
+        assert gate["result"] == "fail" and "hit the timeout" in gate["reason"]
+
+    def test_a_scan_time_that_is_not_a_positive_number_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gate = TimedKit.run(tmp_path, monkeypatch, 0.0, 1.0)["gates"]["timing"]
+        assert gate["result"] == "fail" and "positive" in gate["reason"]
+
+
+class TestTheFeedbackIsInTheLoop:
+    """SI-I1: `CdiLoop.run` reads what earlier runs left in the feedback log, once, and leaves what it learned for the next."""
+
+    @staticmethod
+    def kinds(folder: Path) -> list[str]:
+        return sorted(r["kind"] for r in Feedback.records(folder))
+
+    def test_a_handed_off_pack_leaves_a_new_detection_for_each_miss_it_caught_and_a_miss_for_the_rest(
+        self, tmp_path: Path
+    ) -> None:
+        log = tmp_path / "log"
+        result, _ = StagedKit.run(
+            tmp_path,
+            drill=StagedKit.drill(tmp_path),
+            feedback=log,
+            extra_miss=True,
+            shadow={"blocked": 2, "units": 1000},
+            rollback={"blocked": 1, "units": 1000},
+        )
+        assert result["outcome"] == "shadow"
+        assert self.kinds(log) == ["miss", "new_detection", "new_detection", "new_detection"]
+        assert result["feedback_written"] == 4
+
+    def test_a_pack_the_rollback_stage_stops_leaves_a_rollback_with_the_packs_digest(
+        self, tmp_path: Path
+    ) -> None:
+        log = tmp_path / "log"
+        StagedKit.run(
+            tmp_path,
+            drill=StagedKit.drill(tmp_path),
+            feedback=log,
+            shadow={"blocked": 2, "units": 1000},
+            rollback={"blocked": 30, "units": 1000},
+        )
+        (record,) = [r for r in Feedback.records(log) if r["kind"] == "rollback"]
+        assert record["artifact_digest"] == Gate.file_digest(str(tmp_path / "rulepack-cdi-t.yaml"))
+
+    def test_a_pack_that_newly_blocks_a_benign_unit_leaves_a_false_positive(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        log = tmp_path / "log"
+        result = TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0, candidate_exit=1, feedback=log)
+        assert result["outcome"] == "reject"
+        assert [r["kind"] for r in Feedback.records(log) if r["kind"] == "false_positive"] == [
+            "false_positive"
+        ]
+
+    def test_each_record_is_read_by_the_next_run_and_by_no_other(self, tmp_path: Path) -> None:
+        log = tmp_path / "log"
+        drill = StagedKit.drill(tmp_path)
+        first, _ = StagedKit.run(tmp_path / "a", drill=drill, feedback=log, extra_miss=True)
+        assert first["acquisition"] == {}
+        second, _ = StagedKit.run(tmp_path / "b", drill=drill, feedback=log, extra_miss=True)
+        assert set(second["acquisition"]) == {"miss", "new_detection"}
+        assert len(second["acquisition"]["miss"]) == 1
+        assert len(second["acquisition"]["new_detection"]) == 3
+        third, _ = StagedKit.run(tmp_path / "c", drill=drill, feedback=log, extra_miss=True)
+        # the third run reads only what the second wrote: the first run's records were read once, by the second
+        assert len(third["acquisition"]["miss"]) == 1
+        assert len(third["acquisition"]["new_detection"]) == 3
+        assert {e["ask"] for e in third["acquisition"]["miss"]} == {ACQUIRE["miss"]}
+
+    def test_a_run_with_no_feedback_folder_reads_and_writes_nothing(self, tmp_path: Path) -> None:
+        result, _ = StagedKit.run(tmp_path, drill=StagedKit.drill(tmp_path), extra_miss=True)
+        assert result["acquisition"] == {} and result["feedback_written"] == 0
+        assert not (tmp_path / "log").exists()
+
+
+class TestThePairIsDeclaredAndCheckedBeforeAnyScan:
+    """LL-106: `CdiLoop.run` refuses a run whose sides were not declared, or whose files are not the ones declared, before it scans anything."""
+
+    @staticmethod
+    def config(tmp_path: Path, scanner_tree: Path) -> tuple[dict, Path]:
+        pack = LoopKit.pack(tmp_path)
+        LoopKit.unit(tmp_path / "s", "quiet", "run: echo nothing to see in this step")
+        off = tmp_path / "off.jsonl"
+        off.write_text(
+            json.dumps({"file": "quiet", "exit": 0, "seconds": 1.0}) + "\n", encoding="utf-8"
+        )
+        config = {
+            "root": str(tmp_path / "s"),
+            "tools": str(tmp_path / "no-tools"),
+            "pack": str(pack),
+            "pack_id": "cdi.t",
+            "scanner_tree": str(scanner_tree),
+            "sets": [
+                {
+                    "name": "benign",
+                    "kind": "benign",
+                    "area": "actions",
+                    "split": "work",
+                    "off": str(off),
+                }
+            ],
+        }
+        return config, pack
+
+    @staticmethod
+    def tree(root: Path) -> Path:
+        root.mkdir()
+        (root / "engine.py").write_text("RULES = 1\n", encoding="utf-8")
+        return root
+
+    def test_a_run_on_the_declared_untouched_trees_goes_ahead_and_leaves_a_sealed_pair_record(
+        self, tmp_path: Path
+    ) -> None:
+        config, pack = self.config(tmp_path, self.tree(tmp_path / "scanner"))
+        config["harness"] = Declared.of(config, pack)
+        result = CdiLoop.run(config, tmp_path / "work", None)
+        assert result["outcome"] != "refused"
+        record = Row.read(
+            json.loads((tmp_path / "work" / "pair_record.json").read_text(encoding="utf-8"))
+        )
+        assert record["harness"] == "1" and record["pair"]["base"]["commit"] == "a" * 40
+        assert record["pair"]["candidate"]["tree_digest"] != record["pair"]["base"]["tree_digest"]
+
+    def test_a_run_that_declared_nothing_is_refused_and_scans_nothing(self, tmp_path: Path) -> None:
+        config, _ = self.config(tmp_path, self.tree(tmp_path / "scanner"))
+        result = CdiLoop.run(config, tmp_path / "work", None)
+        assert result["outcome"] == "refused" and "not declared" in result["reason"]
+        assert not (tmp_path / "work" / "evaluation_run.json").exists()
+
+    def test_a_scanner_tree_edited_after_it_was_declared_is_refused_by_name(
+        self, tmp_path: Path
+    ) -> None:
+        tree = self.tree(tmp_path / "scanner")
+        config, pack = self.config(tmp_path, tree)
+        config["harness"] = Declared.of(config, pack)
+        (tree / "engine.py").write_text("RULES = 2\n", encoding="utf-8")
+        result = CdiLoop.run(config, tmp_path / "work", None)
+        assert result["outcome"] == "refused" and "base tree was edited" in result["reason"]
+        assert not (tmp_path / "work" / "evaluation_run.json").exists()
+
+    def test_a_pack_edited_after_it_was_declared_is_refused_by_name(self, tmp_path: Path) -> None:
+        config, pack = self.config(tmp_path, self.tree(tmp_path / "scanner"))
+        config["harness"] = Declared.of(config, pack)
+        pack.write_text(pack.read_text(encoding="utf-8") + "# changed\n", encoding="utf-8")
+        result = CdiLoop.run(config, tmp_path / "work", None)
+        assert result["outcome"] == "refused" and "candidate tree was edited" in result["reason"]
+
+    def test_one_tree_declared_for_both_sides_is_refused(self, tmp_path: Path) -> None:
+        config, pack = self.config(tmp_path, self.tree(tmp_path / "scanner"))
+        declared = Declared.of(config, pack)
+        declared["candidate"] = PairRun.declare(
+            "candidate", "b" * 40, declared["base"]["tree_digest"]
+        )
+        config["harness"] = declared
+        result = CdiLoop.run(config, tmp_path / "work", None)
+        assert result["outcome"] == "refused"
+
+    def test_the_pair_record_cannot_be_edited_afterwards(self, tmp_path: Path) -> None:
+        config, pack = self.config(tmp_path, self.tree(tmp_path / "scanner"))
+        config["harness"] = Declared.of(config, pack)
+        CdiLoop.run(config, tmp_path / "work", None)
+        row = json.loads((tmp_path / "work" / "pair_record.json").read_text(encoding="utf-8"))
+        row["run_id"] = "someone-elses-run"
+        with pytest.raises(EditedRow):
+            Row.read(row)

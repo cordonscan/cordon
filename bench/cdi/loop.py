@@ -25,6 +25,7 @@ and the gate rejects it.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -33,7 +34,10 @@ from pathlib import Path
 from typing import Any
 
 from bench.cdi.discover import Discovery, UnitText
+from bench.cdi.feedback import Feedback
 from bench.cdi.gate import Gate
+from bench.cdi.harness import BadDeclaration, EditedTree, PairRun, Row, SideEnvironment, TreeDigest
+from bench.cdi.timing import Timing, TimingRefused
 
 
 class PackMatch:
@@ -102,7 +106,13 @@ class PackMatch:
 class CdiLoop:
     @staticmethod
     def rescan(
-        tools: Path, root: Path, units: list[str], pack: Path | None, out: Path, workers: int
+        tools: Path,
+        root: Path,
+        units: list[str],
+        pack: Path | None,
+        out: Path,
+        workers: int,
+        side_env: dict[str, str] | None = None,
     ) -> None:
         if not units:
             out.write_text("", encoding="utf-8")
@@ -113,7 +123,10 @@ class CdiLoop:
         subprocess.run(
             [sys.executable, str(tools / "rescan_sample.py"), str(listing), str(out), str(workers)],
             cwd=root,
-            env={**os.environ, "EXTRA_RULES": str(pack)} if pack else dict(os.environ),
+            env={
+                **(side_env if side_env is not None else os.environ),
+                **({"EXTRA_RULES": str(pack)} if pack else {}),
+            },
             check=True,
             capture_output=True,
         )
@@ -134,10 +147,14 @@ class CdiLoop:
         from concurrent.futures import ThreadPoolExecutor
 
         half = max(1, workers // 2)
+        run_root = after.parent / f".{after.name}.sides"
+        base_env = SideEnvironment.of(run_root, "base", os.environ)
+        candidate_env = SideEnvironment.of(run_root, "candidate", os.environ)
+        SideEnvironment.checked(run_root, base_env, candidate_env)
         with ThreadPoolExecutor(2) as pool:
             sides = [
-                pool.submit(CdiLoop.rescan, tools, root, units, None, before, half),
-                pool.submit(CdiLoop.rescan, tools, root, units, pack, after, half),
+                pool.submit(CdiLoop.rescan, tools, root, units, None, before, half, base_env),
+                pool.submit(CdiLoop.rescan, tools, root, units, pack, after, half, candidate_env),
             ]
             for side in sides:
                 side.result()
@@ -174,9 +191,183 @@ class CdiLoop:
         )
 
     @staticmethod
+    def actual_trees(config: dict[str, Any], pack: Path) -> dict[str, str]:
+        """The digest of each side's files as they are now: the scanner's code (`config["scanner_tree"]`, by default the installed
+        package) for the base, and that code with the pack for the candidate: the two sides differ by the pack alone."""
+        import cordon_scanner
+
+        tree = Path(config.get("scanner_tree") or Path(cordon_scanner.__file__).parent)
+        base = TreeDigest.of_directory(tree)
+        return {
+            "base": base,
+            "candidate": hashlib.sha256((base + Gate.file_digest(str(pack))).encode()).hexdigest(),
+        }
+
+    @staticmethod
+    def paired_trees(config: dict[str, Any], pack: Path) -> dict[str, Any]:
+        """The pair record of a run that may begin (`bench/cdi/harness.py`): each side declared in the config (`harness`: `base` and
+        `candidate`, each `{side, commit, tree_digest}`) with the digest of its files, checked again now. Raises `BadDeclaration` for
+        a run that declared nothing or the same tree twice, and `EditedTree` for a side whose files are not the ones declared."""
+        declared = config.get("harness")
+        if not isinstance(declared, dict) or not {"base", "candidate"} <= set(declared):
+            raise BadDeclaration(
+                "the two sides of the run were not declared (config `harness`: base and candidate)"
+            )
+        return PairRun.start(
+            declared["base"], declared["candidate"], CdiLoop.actual_trees(config, pack)
+        )
+
+    @staticmethod
+    def heard(config: dict[str, Any]) -> tuple[dict[str, Any], int]:
+        """What earlier runs left in the feedback log (`config["feedback"]`, a folder) that this run has not read, as what to acquire or
+        re-check by kind, and the watermark to keep once this run is done (the last record read, so each record is read by one run)."""
+        if not config.get("feedback"):
+            return {}, -1
+        folder = Path(config["feedback"])
+        mark_file = folder / "watermark"
+        after = int(mark_file.read_text(encoding="utf-8")) if mark_file.is_file() else -1
+        records, mark = Feedback.read(folder, after)
+        return Feedback.acquisition(records), mark
+
+    @staticmethod
+    def digest(path: Path, name: str) -> str:
+        """The sha256 of a unit that is a file; of its name where the unit is a folder (no single artifact to hash)."""
+        if path.is_file():
+            return Gate.file_digest(str(path))
+        return hashlib.sha256(name.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def told(
+        config: dict[str, Any],
+        root: Path,
+        pack: Path,
+        run: dict[str, Any],
+        decision: dict[str, Any],
+    ) -> int:
+        """What this run teaches the next one, appended to the feedback log: a `false_positive` for every benign unit the candidate newly
+        blocked, a `miss` for each miss unit it did not touch, a `new_detection` for each it caught when it was handed off, and a
+        `rollback` for a candidate the device's rollback stage stopped. Returns how many records were written."""
+        if not config.get("feedback"):
+            return 0
+        folder = Path(config["feedback"])
+        written = 0
+        prefixes = {e["name"]: e.get("prefix", "") for e in config["sets"]}
+        for blocked in run.get("new_benign_blocks", []):
+            name, _, unit = blocked.partition(":")
+            path = root / prefixes.get(name, "") / unit
+            Feedback.add(
+                folder,
+                "false_positive",
+                CdiLoop.digest(path, unit),
+                {"pack": pack.name, "set": name},
+            )
+            written += 1
+        if config.get("misses"):
+            units = Path(config["misses"]).read_text(encoding="utf-8").split()
+            caught = set(PackMatch.units(pack, root, units))
+            handed_off = decision["outcome"] != "reject"
+            for unit in units:
+                if unit in caught and handed_off:
+                    kind = "new_detection"
+                elif unit not in caught:
+                    kind = "miss"
+                else:
+                    continue
+                Feedback.add(folder, kind, CdiLoop.digest(root / unit, unit), {"pack": pack.name})
+                written += 1
+        if (run.get("metrics", {}).get("stages") or {}).get("stopped_at") == "rollback":
+            Feedback.add(folder, "rollback", Gate.file_digest(str(pack)), {"pack": pack.name})
+            written += 1
+        return written
+
+    @staticmethod
+    def timing(before: Path, after: Path, config: dict[str, Any], workers: int) -> dict[str, Any]:
+        """The timing record (`bench/cdi/timing.py`) of one set's paired rescan: the times the scan itself took, base against
+        candidate, at the load both sides ran at (half the workers each, and the `memory_mib` and `cpu_limit` the config states). A
+        refusal (a load not stated, a time that is not positive) is carried as `refused` and fails the gate; `{}` when no unit was
+        rescanned."""
+
+        def seconds(path: Path) -> dict[str, float]:
+            rows = [
+                json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line
+            ]
+            return {row["file"]: float(row.get("seconds") or 0) for row in rows}
+
+        base, candidate = seconds(before), seconds(after)
+        if not base and not candidate:
+            return {}
+        load = {
+            "workers": max(1, workers // 2),
+            "memory_mib": config.get("memory_mib"),
+            "cpu_limit": config.get("cpu_limit"),
+        }
+        try:
+            record = Timing.record(
+                base,
+                candidate,
+                timeout_seconds=float(config.get("timeout_seconds", 300)),
+                source="scan",
+                load_base=load,
+                load_candidate=load,
+            )
+        except TimingRefused as refusal:
+            return {"refused": str(refusal)}
+        return {"record": record}
+
+    @staticmethod
+    def adversarial(config: dict[str, Any], pack: Path, root: Path) -> dict[str, Any]:
+        """The adversarial check (`bench/cdi/mutations.py`) on the texts the pack was made from: every text file of each miss unit named
+        in the config (`misses`, a list of units under `root`) is rewritten in memory by the four transforms, and the pack's own patterns
+        are run on the rewrite. A pack that loses more than a fifth of its catch under any transform is rejected, as is one that has no
+        miss text to rewrite: a catch that was never tried against a rewrite has not been shown to hold."""
+        from bench.cdi.mutations import AdversarialGate
+
+        if not config.get("misses"):
+            return {
+                "accepted": False,
+                "caught": 0,
+                "reasons": ["no miss units were given to rewrite"],
+            }
+        regexes = [regex for regex, _include, _exclude in PackMatch.patterns(pack)]
+        texts = [
+            blob.decode("utf-8", "replace")
+            for unit in Path(config["misses"]).read_text(encoding="utf-8").split()
+            for _name, blob in UnitText.files(str(root / unit))
+        ]
+        return AdversarialGate.check(
+            lambda text: any(regex.search(text.encode("utf-8")) for regex in regexes), texts
+        )
+
+    @staticmethod
+    def stages(config: dict[str, Any], reach: dict[str, Any]) -> dict[str, Any]:
+        """What the stages (`bench/cdi/stages.py`) are given for this candidate: the pre-test rate (the pack's exhaustive match over
+        the benign listings of every area), the shadow and rollback rates when the config carries them (`shadow` and `rollback`, each
+        `{"blocked": n, "units": n}`), and the latest kill-switch drill record (`drill`, a path to its JSON). With no drill record the
+        candidate stops at the drill: a learned rule does not ship unless taking one back has been proved lately."""
+        rates: dict[str, list[int]] = {}
+        if reach:
+            rates["pretest"] = [
+                sum(int(r["matched"]) for r in reach.values()),
+                sum(int(r["units"]) for r in reach.values()),
+            ]
+        for stage in ("shadow", "rollback"):
+            if isinstance(config.get(stage), dict):
+                rates[stage] = [int(config[stage]["blocked"]), int(config[stage]["units"])]
+        drill = None
+        if config.get("drill"):
+            drill = json.loads(Path(config["drill"]).read_text(encoding="utf-8"))
+        given: dict[str, Any] = {"rates": rates, "drill": drill}
+        if config.get("now"):
+            given["now"] = config["now"]
+        return given
+
+    @staticmethod
     def run(config: dict[str, Any], work: Path, sign_key: Path | None) -> dict[str, Any]:
         work.mkdir(parents=True, exist_ok=True)
+        acquisition, watermark = CdiLoop.heard(config)
         root = Path(config["root"])
+        pack_text: str | None
+        report: dict[str, Any]
         if config.get("pack"):
             # A pack a person wrote (a rapid response to an incident) is measured and gated exactly
             # as a discovered one is; only where it came from differs, and the report says so.
@@ -189,8 +380,17 @@ class CdiLoop:
             return {"outcome": "no_candidate", "discovery": report}
         pack = work / f"rulepack-{config['pack_id'].replace('.', '-')}.yaml"
         pack.write_text(pack_text, encoding="utf-8")
+        try:
+            pair = CdiLoop.paired_trees(config, pack)
+        except (BadDeclaration, EditedTree) as refusal:
+            return {
+                "outcome": "refused",
+                "reason": str(refusal),
+                "acquisition": acquisition,
+                "feedback_written": 0,
+            }
 
-        sets, rescanned = [], {}
+        sets, rescanned, timings = [], {}, {}
         for entry in config["sets"]:
             units = [
                 json.loads(line)["file"]
@@ -208,6 +408,7 @@ class CdiLoop:
             before = work / f"{entry['name']}.before.jsonl"
             after = work / f"{entry['name']}.after.jsonl"
             CdiLoop.paired(tools, root, listed_units, pack, before, after, workers)
+            timings[entry["name"]] = CdiLoop.timing(before, after, config, workers)
             off = work / f"{entry['name']}.off.jsonl"
             on = work / f"{entry['name']}.on.jsonl"
             CdiLoop.merged(Path(entry["off"]), before, off, prefix)
@@ -228,6 +429,9 @@ class CdiLoop:
                 "sets": sets,
                 "reach": reach,
                 "requires_reach": True,
+                "adversarial": CdiLoop.adversarial(config, pack, root),
+                "timing": {"sets": timings, "max_ratio": float(config.get("max_sum_ratio", 1.1))},
+                "stages": CdiLoop.stages(config, reach),
             }
         )
         run["rescanned"] = rescanned
@@ -246,7 +450,30 @@ class CdiLoop:
             (bundle / "decision.json").write_text(
                 json.dumps(decision, sort_keys=True), encoding="utf-8"
             )
-        return {"outcome": decision["outcome"], "gates": decision["gates"], "rescanned": rescanned}
+        (work / "pair_record.json").write_text(
+            json.dumps(
+                Row.seal(
+                    {
+                        "pair": pair,
+                        "run_id": run["run_id"],
+                        "evaluation_run_sha256": decision["evaluation_run_sha256"],
+                    }
+                ),
+                indent=1,
+                sort_keys=True,
+            ),
+            encoding="utf-8",
+        )
+        written = CdiLoop.told(config, root, pack, run, decision)
+        if config.get("feedback"):
+            (Path(config["feedback"]) / "watermark").write_text(str(watermark), encoding="utf-8")
+        return {
+            "outcome": decision["outcome"],
+            "gates": decision["gates"],
+            "rescanned": rescanned,
+            "acquisition": acquisition,
+            "feedback_written": written,
+        }
 
     @staticmethod
     def main(argv: list[str] | None = None) -> int:

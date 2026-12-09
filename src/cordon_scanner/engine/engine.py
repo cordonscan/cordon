@@ -24,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import time
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -73,6 +74,7 @@ from cordon_scanner.foundation.results import (
     ScanStats,
 )
 from cordon_scanner.foundation.scoring import RiskScorer
+from cordon_scanner.rules.learned import LearnedBlock
 from cordon_scanner.rules.loader import RuleLoader, RuleSet
 from cordon_scanner.rules.pack_signatures import PackSignatures
 from cordon_scanner.sources.base import FileSource, WorkingTreeSource
@@ -441,7 +443,14 @@ class Engine:
                 )
             )
         self._reuse_status(acc)
-        return {**status.to_dict(), "delivered_packs": PackSignatures.delivered_status()}
+        return {
+            **status.to_dict(),
+            "delivered_packs": PackSignatures.delivered_status(),
+            "learned_review": LearnedBlock.alarm(
+                ((r.id, r.rule.raw.get("learned")) for r in self.rules if "learned" in r.rule.raw),
+                datetime.now(UTC),
+            ),
+        }
 
     def _reuse_status(self, acc: Accumulator) -> None:
         """The code-reuse index (item 54), when this build ships one: an index that is malformed,
