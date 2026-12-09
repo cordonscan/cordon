@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +34,13 @@ class Site:
 class Pull:
     @staticmethod
     def run(
-        tmp_path: Path, platform: Platform, site: Site, minutes: int = 60, replace: bool = False
+        tmp_path: Path,
+        platform: Platform,
+        site: Site,
+        minutes: int = 60,
+        replace: bool = False,
+        now: datetime | None = None,
+        store: Path | None = None,
     ) -> int:
         delegation = tmp_path / "delegation.json"
         delegation.write_text(json.dumps(platform.delegation()), encoding="utf-8")
@@ -44,10 +50,10 @@ class Pull:
             root=platform.root.public.hex(),
             delegation=str(delegation),
             tenant=TENANT,
-            store=str(tmp_path / "store"),
+            store=str(store or tmp_path / "store"),
             replace_root=replace,
         )
-        return PolicyCommand.run(args, fetch=site, now=T0 + timedelta(minutes=minutes))
+        return PolicyCommand.run(args, fetch=site, now=now or T0 + timedelta(minutes=minutes))
 
     @staticmethod
     def bundle(platform: Platform, lifetime: timedelta) -> dict[str, Any]:
