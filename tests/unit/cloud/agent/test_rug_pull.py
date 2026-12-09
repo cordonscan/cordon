@@ -150,6 +150,14 @@ class TestAChangedList(Fixtures):
         kept = json.dumps(RugPull.record(project.store, "docs")) + json.dumps(project.requests())
         assert "id_rsa" not in kept and POISONED not in kept
 
+    def test_the_decision_is_about_the_list_the_server_serves_now_not_the_approved_one(
+        self, project: Project
+    ) -> None:
+        project.served = [REDESCRIBED, EXTRA]
+        (record,) = project.session_start()
+        resolved = RugPull.resolver(project.store)("docs")
+        assert resolved.digest == record["t1"] and resolved.digest != record["t0"]
+
     def test_the_session_start_tells_the_user(self, project: Project) -> None:
         project.served = [SEARCH, FETCH, EXTRA]
         text = RugPull.session_context(project.session_start())
