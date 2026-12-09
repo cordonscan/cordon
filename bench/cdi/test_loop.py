@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 from bench.cdi.discover import Discovery
+from bench.cdi.feedback import ACQUIRE, Feedback
+from bench.cdi.gate import Gate
 from bench.cdi.loop import CdiLoop, PackMatch
 
 SHARED = "run: send-marker --to collector.invalid --token placeholder-value"
@@ -148,6 +150,8 @@ class StagedKit:
         drill: str | None = None,
         misses: bool = True,
         quoted: bool = False,
+        feedback: Path | None = None,
+        extra_miss: bool = False,
         **stage_rates: dict[str, int],
     ) -> tuple[dict, dict]:
         pack = LoopKit.pack(tmp_path)
@@ -189,6 +193,11 @@ class StagedKit:
             ],
             **stage_rates,
         }
+        if extra_miss:
+            LoopKit.unit(tmp_path / "m", "m9", "run: echo an unrelated step")
+            miss_units.append(str(tmp_path / "m" / "m9"))
+        if feedback is not None:
+            config["feedback"] = str(feedback)
         if misses:
             listing_of_misses = tmp_path / "misses.txt"
             listing_of_misses.write_text("\n".join(miss_units) + "\n", encoding="utf-8")
@@ -318,7 +327,9 @@ class TimedKit:
         "listing, out = sys.argv[1], sys.argv[2]\n"
         "side = 'CANDIDATE' if 'EXTRA_RULES' in os.environ else 'BASE'\n"
         "seconds = float(os.environ[side + '_SECONDS'])\n"
-        "rows = [{'file': u, 'exit': 0, 'seconds': seconds, 'content_complete': True, 'findings': []}\n"
+        "code = int(os.environ.get(side + '_EXIT', '0'))\n"
+        "blocks = [['MALWARE.X.001', 'high', 'high', 'malicious', 'a.py', None, 'capability']] if code else []\n"
+        "rows = [{'file': u, 'exit': code, 'seconds': seconds, 'content_complete': True, 'findings': blocks}\n"
         "        for u in open(listing).read().split()]\n"
         "open(out, 'w').write(''.join(json.dumps(r) + '\\n' for r in rows))\n"
     )
@@ -331,7 +342,10 @@ class TimedKit:
         candidate: float,
         *,
         stated_load: bool = True,
+        candidate_exit: int = 0,
+        feedback: Path | None = None,
     ) -> dict:
+        monkeypatch.setenv("CANDIDATE_EXIT", str(candidate_exit))
         monkeypatch.setenv("BASE_SECONDS", str(base))
         monkeypatch.setenv("CANDIDATE_SECONDS", str(candidate))
         pack = LoopKit.pack(tmp_path)
@@ -361,6 +375,8 @@ class TimedKit:
         }
         if stated_load:
             config.update({"memory_mib": 4096, "cpu_limit": 2})
+        if feedback is not None:
+            config["feedback"] = str(feedback)
         return CdiLoop.run(config, tmp_path / "work", None)
 
 
@@ -403,3 +419,71 @@ class TestTheScanTimeIsInTheLoop:
     ) -> None:
         gate = TimedKit.run(tmp_path, monkeypatch, 0.0, 1.0)["gates"]["timing"]
         assert gate["result"] == "fail" and "positive" in gate["reason"]
+
+
+class TestTheFeedbackIsInTheLoop:
+    """SI-I1: `CdiLoop.run` reads what earlier runs left in the feedback log, once, and leaves what it learned for the next."""
+
+    @staticmethod
+    def kinds(folder: Path) -> list[str]:
+        return sorted(r["kind"] for r in Feedback.records(folder))
+
+    def test_a_handed_off_pack_leaves_a_new_detection_for_each_miss_it_caught_and_a_miss_for_the_rest(
+        self, tmp_path: Path
+    ) -> None:
+        log = tmp_path / "log"
+        result, _ = StagedKit.run(
+            tmp_path,
+            drill=StagedKit.drill(tmp_path),
+            feedback=log,
+            extra_miss=True,
+            shadow={"blocked": 2, "units": 1000},
+            rollback={"blocked": 1, "units": 1000},
+        )
+        assert result["outcome"] == "shadow"
+        assert self.kinds(log) == ["miss", "new_detection", "new_detection", "new_detection"]
+        assert result["feedback_written"] == 4
+
+    def test_a_pack_the_rollback_stage_stops_leaves_a_rollback_with_the_packs_digest(
+        self, tmp_path: Path
+    ) -> None:
+        log = tmp_path / "log"
+        StagedKit.run(
+            tmp_path,
+            drill=StagedKit.drill(tmp_path),
+            feedback=log,
+            shadow={"blocked": 2, "units": 1000},
+            rollback={"blocked": 30, "units": 1000},
+        )
+        (record,) = [r for r in Feedback.records(log) if r["kind"] == "rollback"]
+        assert record["artifact_digest"] == Gate.file_digest(str(tmp_path / "rulepack-cdi-t.yaml"))
+
+    def test_a_pack_that_newly_blocks_a_benign_unit_leaves_a_false_positive(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        log = tmp_path / "log"
+        result = TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0, candidate_exit=1, feedback=log)
+        assert result["outcome"] == "reject"
+        assert [r["kind"] for r in Feedback.records(log) if r["kind"] == "false_positive"] == [
+            "false_positive"
+        ]
+
+    def test_each_record_is_read_by_the_next_run_and_by_no_other(self, tmp_path: Path) -> None:
+        log = tmp_path / "log"
+        drill = StagedKit.drill(tmp_path)
+        first, _ = StagedKit.run(tmp_path / "a", drill=drill, feedback=log, extra_miss=True)
+        assert first["acquisition"] == {}
+        second, _ = StagedKit.run(tmp_path / "b", drill=drill, feedback=log, extra_miss=True)
+        assert set(second["acquisition"]) == {"miss", "new_detection"}
+        assert len(second["acquisition"]["miss"]) == 1
+        assert len(second["acquisition"]["new_detection"]) == 3
+        third, _ = StagedKit.run(tmp_path / "c", drill=drill, feedback=log, extra_miss=True)
+        # the third run reads only what the second wrote: the first run's records were read once, by the second
+        assert len(third["acquisition"]["miss"]) == 1
+        assert len(third["acquisition"]["new_detection"]) == 3
+        assert {e["ask"] for e in third["acquisition"]["miss"]} == {ACQUIRE["miss"]}
+
+    def test_a_run_with_no_feedback_folder_reads_and_writes_nothing(self, tmp_path: Path) -> None:
+        result, _ = StagedKit.run(tmp_path, drill=StagedKit.drill(tmp_path), extra_miss=True)
+        assert result["acquisition"] == {} and result["feedback_written"] == 0
+        assert not (tmp_path / "log").exists()

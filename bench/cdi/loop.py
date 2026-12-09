@@ -25,6 +25,7 @@ and the gate rejects it.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -33,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from bench.cdi.discover import Discovery, UnitText
+from bench.cdi.feedback import Feedback
 from bench.cdi.gate import Gate
 from bench.cdi.harness import SideEnvironment
 from bench.cdi.timing import Timing, TimingRefused
@@ -189,6 +191,69 @@ class CdiLoop:
         )
 
     @staticmethod
+    def heard(config: dict[str, Any]) -> tuple[dict[str, Any], int]:
+        """What earlier runs left in the feedback log (`config["feedback"]`, a folder) that this run has not read, as what to acquire or
+        re-check by kind, and the watermark to keep once this run is done (the last record read, so each record is read by one run)."""
+        if not config.get("feedback"):
+            return {}, -1
+        folder = Path(config["feedback"])
+        mark_file = folder / "watermark"
+        after = int(mark_file.read_text(encoding="utf-8")) if mark_file.is_file() else -1
+        records, mark = Feedback.read(folder, after)
+        return Feedback.acquisition(records), mark
+
+    @staticmethod
+    def digest(path: Path, name: str) -> str:
+        """The sha256 of a unit that is a file; of its name where the unit is a folder (no single artifact to hash)."""
+        if path.is_file():
+            return Gate.file_digest(str(path))
+        return hashlib.sha256(name.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def told(
+        config: dict[str, Any],
+        root: Path,
+        pack: Path,
+        run: dict[str, Any],
+        decision: dict[str, Any],
+    ) -> int:
+        """What this run teaches the next one, appended to the feedback log: a `false_positive` for every benign unit the candidate newly
+        blocked, a `miss` for each miss unit it did not touch, a `new_detection` for each it caught when it was handed off, and a
+        `rollback` for a candidate the device's rollback stage stopped. Returns how many records were written."""
+        if not config.get("feedback"):
+            return 0
+        folder = Path(config["feedback"])
+        written = 0
+        prefixes = {e["name"]: e.get("prefix", "") for e in config["sets"]}
+        for blocked in run.get("new_benign_blocks", []):
+            name, _, unit = blocked.partition(":")
+            path = root / prefixes.get(name, "") / unit
+            Feedback.add(
+                folder,
+                "false_positive",
+                CdiLoop.digest(path, unit),
+                {"pack": pack.name, "set": name},
+            )
+            written += 1
+        if config.get("misses"):
+            units = Path(config["misses"]).read_text(encoding="utf-8").split()
+            caught = set(PackMatch.units(pack, root, units))
+            handed_off = decision["outcome"] != "reject"
+            for unit in units:
+                if unit in caught and handed_off:
+                    kind = "new_detection"
+                elif unit not in caught:
+                    kind = "miss"
+                else:
+                    continue
+                Feedback.add(folder, kind, CdiLoop.digest(root / unit, unit), {"pack": pack.name})
+                written += 1
+        if (run.get("metrics", {}).get("stages") or {}).get("stopped_at") == "rollback":
+            Feedback.add(folder, "rollback", Gate.file_digest(str(pack)), {"pack": pack.name})
+            written += 1
+        return written
+
+    @staticmethod
     def timing(before: Path, after: Path, config: dict[str, Any], workers: int) -> dict[str, Any]:
         """The timing record (`bench/cdi/timing.py`) of one set's paired rescan: the times the scan itself took, base against
         candidate, at the load both sides ran at (half the workers each, and the `memory_mib` and `cpu_limit` the config states). A
@@ -272,6 +337,7 @@ class CdiLoop:
     @staticmethod
     def run(config: dict[str, Any], work: Path, sign_key: Path | None) -> dict[str, Any]:
         work.mkdir(parents=True, exist_ok=True)
+        acquisition, watermark = CdiLoop.heard(config)
         root = Path(config["root"])
         pack_text: str | None
         report: dict[str, Any]
@@ -348,7 +414,16 @@ class CdiLoop:
             (bundle / "decision.json").write_text(
                 json.dumps(decision, sort_keys=True), encoding="utf-8"
             )
-        return {"outcome": decision["outcome"], "gates": decision["gates"], "rescanned": rescanned}
+        written = CdiLoop.told(config, root, pack, run, decision)
+        if config.get("feedback"):
+            (Path(config["feedback"]) / "watermark").write_text(str(watermark), encoding="utf-8")
+        return {
+            "outcome": decision["outcome"],
+            "gates": decision["gates"],
+            "rescanned": rescanned,
+            "acquisition": acquisition,
+            "feedback_written": written,
+        }
 
     @staticmethod
     def main(argv: list[str] | None = None) -> int:
