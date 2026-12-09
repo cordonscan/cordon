@@ -1390,6 +1390,7 @@
     "test_decision_envelope.py": "cloud/agent",
     "test_device_signing.py": "cloud/agent",
     "test_device_evidence.py": "cloud/agent",
+    "test_device_occurrences.py": "cloud/agent",
     "test_cached_decision_latency.py": "cloud/runtime",
     "test_decision_path_stdlib_only.py": "decide",
     "test_decision_records.py": "repository/documentation",
