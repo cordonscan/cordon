@@ -230,7 +230,11 @@ class Flow:
             "decision_id": "dec-1",
             "envelope": envelope,
         }
-        return 200, {"answers": [answer]}
+        return 200, {
+            "status": True,
+            "message": "",
+            "data": {"decisions": [answer], "incomplete": []},
+        }
 
 
 class Fixtures:
@@ -290,7 +294,7 @@ class TestTheApprovalArrives(Fixtures):
             "actor": "agent:claude-code",
         }
         decision = DecisionEnvelope.verify(
-            flow.approved()[1]["answers"][0]["envelope"],
+            flow.approved()[1]["data"]["decisions"][0]["envelope"],
             root_public=flow.platform.root.public,
             delegation=flow.delegation,
             tenant=TENANT,
@@ -312,7 +316,7 @@ class TestAnAnswerTheDeviceCannotTrustChangesNothing(Fixtures):
     @staticmethod
     def forged_by_edit(flow: Flow) -> tuple[int, dict[str, Any]]:
         status, body = flow.approved()
-        envelope = body["answers"][0]["envelope"]
+        envelope = body["data"]["decisions"][0]["envelope"]
         envelope["payload"] = base64.b64encode(
             base64.b64decode(envelope["payload"]).replace(b"ALLOW", b"BLOCK")
         ).decode("ascii")
@@ -328,7 +332,7 @@ class TestAnAnswerTheDeviceCannotTrustChangesNothing(Fixtures):
 
     def test_an_answer_about_another_digest(self, flow: Flow) -> None:
         status, body = flow.approved()
-        body["answers"][0]["digest"] = ArtifactDigests.of_bytes(b"another")
+        body["data"]["decisions"][0]["digest"] = ArtifactDigests.of_bytes(b"another")
         flow.answer = (status, body)
         assert flow.hook(retry_online=True)[0] == "deny"
 
@@ -339,7 +343,12 @@ class TestAnAnswerTheDeviceCannotTrustChangesNothing(Fixtures):
 
     @pytest.mark.parametrize(
         "answer",
-        [(500, {"error": "down"}), (200, {"answers": []}), (200, {}), (401, {"error": "token"})],
+        [
+            (500, {"error": "down"}),
+            (200, {"status": True, "data": {"decisions": [], "incomplete": []}}),
+            (200, {}),
+            (401, {"error": "token"}),
+        ],
     )
     def test_an_error_or_an_empty_answer(
         self, flow: Flow, answer: tuple[int, dict[str, Any]]

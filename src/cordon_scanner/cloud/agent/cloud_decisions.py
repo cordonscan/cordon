@@ -104,8 +104,13 @@ class CloudDecisions:
 
     @staticmethod
     def envelope(body: dict[str, Any], artifact: ArtifactRef) -> object:
-        """The envelope of the answer to the one artifact asked about."""
-        answers = body["answers"]
+        """The envelope of the answer to the one artifact asked about. The platform answers `{status, message, data:
+        {decisions, incomplete}}` (`POST /v1/decide`); an artifact it has not read is in `incomplete` and has no
+        decision, which is no answer here."""
+        data = body.get("data")
+        answers = data.get("decisions") if isinstance(data, dict) else body.get("decisions")
+        if not isinstance(answers, list):
+            raise ValueError("the answer carries no decisions")
         if len(answers) != 1 or answers[0].get("digest") != artifact.digest:
             raise ValueError("the answer is not about the artifact asked")
         return answers[0]["envelope"]
