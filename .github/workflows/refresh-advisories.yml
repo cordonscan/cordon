@@ -71,6 +71,14 @@ jobs:
         # refreshed data with the old tables would ship tables the scanner will not use.
         run: python3 scripts/build/build_advisory_tables.py
 
+      - name: No npm or PyPI malicious record OSV publishes is missing from the bundle
+        # The same public bucket the refresh reads; counts only are printed (scripts/checks/bundle_covers_osv.py).
+        timeout-minutes: 10
+        run: |
+          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/osv-npm.zip" https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip
+          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/osv-pypi.zip" https://osv-vulnerabilities.storage.googleapis.com/PyPI/all.zip
+          python3 scripts/checks/bundle_covers_osv.py --osv "npm=$RUNNER_TEMP/osv-npm.zip" --osv "pypi=$RUNNER_TEMP/osv-pypi.zip"
+
       - name: Check the result is still well formed
         run: pytest -q tests/unit/intel/advisories/test_osv_import.py tests/integration/test_review_advisories.py
 
