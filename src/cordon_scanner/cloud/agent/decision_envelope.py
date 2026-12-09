@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any, ClassVar
 
 from cordon_scanner.cloud.agent.decision_delegation import DecisionDelegation
+from cordon_scanner.cloud.agent.device_signing import DeviceSigning
 from cordon_scanner.cloud.bundle_chain import BundleChain, BundleError, Dsse
 from cordon_scanner.contracts.digests import ArtifactDigests
 from cordon_scanner.decide.decision.outcome import Decision
@@ -95,12 +96,14 @@ class DecisionEnvelope:
         now: datetime,
         decision_delegation: object = None,
         min_sequence: int = 0,
+        device_delegation: object = None,
     ) -> dict[str, Any]:
         """The statement the envelope carries, or BundleError when no delegated decision key signed it.
 
         A root that names a decision key itself is the one-link chain and `decision_delegation` is not read. A root that names none (one
         the customer holds) leaves the decision keys to the decision delegation the policy key signed (`DecisionDelegation`), whose
-        sequence must not be below `min_sequence`, the highest the verifier holds."""
+        sequence must not be below `min_sequence`, the highest the verifier holds. A decision a device signed with its own key carries the
+        device's delegation (`device_delegation`, the envelope the root signed): the key it names is taken, only while it verifies at `now`."""
         keys = BundleChain.role_keys(root_public, delegation, tenant, now, cls.ROLES)
         if decision_delegation is not None and not DecisionDelegation.root_names_decision(
             root_public, delegation, tenant
@@ -109,6 +112,11 @@ class DecisionEnvelope:
                 root_public, delegation, tenant, decision_delegation, min_sequence=min_sequence
             )
             keys = {**keys, **DecisionDelegation.keys(accepted, now, cls.ROLES)}
+        if device_delegation is not None:
+            keys = {
+                **keys,
+                **DeviceSigning.keys(root_public, device_delegation, tenant=tenant, now=now),
+            }
         document = json.loads(Dsse.verify(envelope, keys, payload_type=cls.TYPE))
         if not isinstance(document, dict) or document.get("_type") != cls.STATEMENT:
             raise BundleError("the payload is not an in-toto statement")
