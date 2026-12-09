@@ -430,6 +430,9 @@ class GithubAnnotations:
     """The review as GitHub Actions workflow commands: one `::error` annotation per reason a change blocks, titled
     with its reason code, so a pull request's check fails naming why; a `::notice` when nothing blocks."""
 
+    #: Where each reason code is explained; the annotation ends with this page and the code's own anchor.
+    EXPLAIN: ClassVar[str] = "https://www.cordonscan.com/reasons"
+
     @staticmethod
     def data(text: str) -> str:
         return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
@@ -453,7 +456,10 @@ class GithubAnnotations:
                 title = f"{code} {ReasonCodes.lookup(code).title}"
                 lines.append(
                     f"::error title={cls.prop(title)}::"
-                    + cls.data(f"{change.kind} {change.ecosystem}:{change.name} {version}: {why}")
+                    + cls.data(
+                        f"{change.kind} {change.ecosystem}:{change.name} {version}: {why}"
+                        f" ({cls.EXPLAIN}#{code})"
+                    )
                 )
         if not lines:
             lines.append(
@@ -608,7 +614,9 @@ class ReviewCommand:
             Path(args.annotations).write_text(
                 GithubAnnotations.render(changes, args.base) + "\n", encoding="utf-8"
             )
-        return int(ExitCode.FINDINGS if any(c.blocking for c in changes) else ExitCode.CLEAN)
+        from cordon_scanner.decide.change_decision import ChangeDecision
+
+        return int(ExitCode.FINDINGS if ChangeDecision.blocks(changes) else ExitCode.CLEAN)
 
 
 __all__ = [

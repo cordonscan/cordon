@@ -322,6 +322,7 @@
     "contracts/schemas": "contracts/schemas",
     "contracts/subjects": "contracts/subjects",
     "decide/build_gate": "decide/build_gate",
+    "decide/change_decision": "decide/change_decision",
     "decide/decided_verdict": "decide/decided_verdict",
     "decide/code_and_instructions": "decide/code_and_instructions",
     "decide/code_model": "decide/code_model",

@@ -95,6 +95,7 @@ class TestTheReasonCodes:
         assert (
             out
             == "::error title=R100 Known malware::upgraded npm:evil 1.0.0 -> 1.0.1: known malware MAL-2025-1"
+            " (https://www.cordonscan.com/reasons#R100)"
         )
 
     def test_a_message_cannot_start_a_new_workflow_command(self) -> None:
@@ -282,3 +283,97 @@ class TestGitLabAndBitbucket:
         change = PackageChange("added", "npm", "x", None, "1.0.0", path="package-lock.json")
         for render in ReviewCommand.FORMATS.values():
             assert isinstance(render([change], "main"), str)
+
+
+class TestEveryAnnotationLinksItsOwnCode:
+    def test_each_annotation_ends_with_the_reasons_page_and_its_own_anchor(self) -> None:
+        change = PackageChange("added", "npm", "evil", None, "1.0.0")
+        change.malicious = ["MAL-2025-1"]
+        change.vulnerable = [("GHSA-aaaa", "critical")]
+        change.release = [("SUSPECT.A.001", "critical", "runs"), ("SUSPECT.X.001", "high", "odd")]
+        change.categories = {"SUSPECT.A.001": "malicious"}
+        lines = GithubAnnotations.render([change], "main").split("\n")
+        assert len(lines) == 4
+        for line in lines:
+            code = line.split("title=")[1].split(" ")[0]
+            assert line.endswith(f"(https://www.cordonscan.com/reasons#{code})"), line
+
+
+class TestTheCheckExitsByTheDecision:
+    """The check's exit is the decision's state at the ci_gate point, and agrees with what the annotations say."""
+
+    @staticmethod
+    def changes() -> list[PackageChange]:
+        out = []
+        for malicious in (False, True):
+            for vuln in (None, "low", "high", "critical"):
+                for release in (None, "medium", "high", "critical"):
+                    change = PackageChange("added", "npm", f"p{len(out)}", None, "1.0.0")
+                    if malicious:
+                        change.malicious = ["MAL-1"]
+                    if vuln:
+                        change.vulnerable = [("GHSA-1", vuln)]
+                    if release:
+                        change.release = [("SUSPECT.A.001", release, "x")]
+                        change.categories = {"SUSPECT.A.001": "malicious"}
+                    out.append(change)
+        return out
+
+    def test_the_decision_blocks_exactly_the_changes_the_review_blocks(self) -> None:
+        from cordon_scanner.decide.change_decision import ChangeDecision
+
+        for change in self.changes():
+            decision = ChangeDecision.of(change)
+            assert decision.blocked == change.blocking, (change, decision.state)
+
+    def test_every_code_the_decision_gives_is_one_the_annotations_carry(self) -> None:
+        from cordon_scanner.decide.change_decision import ChangeDecision
+
+        for change in self.changes():
+            if change.blocking:
+                shown = {code for code, _ in change.reasons()}
+                decided = set(ChangeDecision.of(change).reason_codes)
+                assert decided and decided <= shown, (change, shown, decided)
+
+    def test_a_decision_forced_to_allow_passes_a_malicious_change_and_forced_block_fails_a_clean_one(
+        self, tmp_path, capsys, monkeypatch
+    ) -> None:
+        from dataclasses import replace
+
+        from cordon_scanner.decide import points
+
+        real = points.Decider.decide
+        asked: list[str] = []
+
+        def forced(state: str):
+            def decide(artifact, context, policy, evidence, clock):
+                asked.append(context.point)
+                return replace(real(artifact, context, policy, evidence, clock), state=state)
+
+            return decide
+
+        root = Gate.repository(tmp_path / "repo", {"ms": "2.0.0"}, {"ms": "2.1.3"})
+        monkeypatch.setattr(points.Decider, "decide", staticmethod(forced("BLOCK")))
+        assert Gate.run(root, capsys)[0] == 1 and asked == ["ci_gate"]
+        monkeypatch.setattr(points.Decider, "decide", staticmethod(forced("ALLOW")))
+        monkeypatch.setattr(
+            ChangeReview,
+            "advisories",
+            staticmethod(lambda changes: [setattr(c, "malicious", ["MAL-1"]) for c in changes]),
+        )
+        assert Gate.run(root, capsys)[0] == 0
+
+    def test_p95_over_twenty_two_hundred_change_reviews_is_under_a_minute(
+        self, tmp_path, capsys
+    ) -> None:
+        before = {f"pkg-{i:03d}": "1.0.0" for i in range(200)}
+        after = {f"pkg-{i:03d}": "1.0.1" for i in range(200)}
+        root = Gate.repository(tmp_path / "repo", before, after)
+        took = []
+        for _ in range(20):
+            started = time.monotonic()
+            Gate.run(root, capsys)
+            took.append(time.monotonic() - started)
+        took.sort()
+        p95 = took[int(0.95 * len(took)) - 1] if len(took) > 1 else took[0]
+        assert p95 < 60, f"p95 {p95:.1f} s over {len(took)} runs"
