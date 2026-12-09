@@ -41,6 +41,13 @@
           "scope": "machine",
           "description": "The cordon-scanner executable. Machine-scoped: a workspace cannot choose what the extension runs."
         },
+        "cordon.extensionInstalls": {
+          "type": "string",
+          "enum": ["block", "warn", "off"],
+          "default": "block",
+          "scope": "machine",
+          "description": "Check each extension as it is installed: block uninstalls one that does not pass Cordon's gate or cannot be checked, warn only says so, off does not check. Machine-scoped: a workspace cannot turn it off."
+        },
         "cordon.scanOnSave": {
           "type": "boolean",
           "default": true,
