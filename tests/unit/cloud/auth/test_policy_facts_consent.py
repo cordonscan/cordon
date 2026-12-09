@@ -44,3 +44,37 @@ class TestTheConsentInTheBundle:
             without.version,
             without.gates,
         )
+
+
+class TestTheHostKeyInTheBundle:
+    """The epoch and key to hash hosts with come only in a bundle that consents, and only in their shape: a month as YYYYMM
+    and 32 bytes of lower-case hex."""
+
+    KEY = "ab" * 32
+
+    def test_a_consenting_bundle_gives_the_epoch_and_the_key(self) -> None:
+        parsed = Kit.parsed(facts={"silver": True, "epoch": 202612, "host_key": self.KEY})
+        assert (parsed.facts_epoch, parsed.facts_host_key) == (202612, self.KEY)
+
+    def test_a_bundle_that_consents_to_nothing_gives_no_key_even_if_it_carries_one(self) -> None:
+        parsed = Kit.parsed(facts={"silver": False, "epoch": 202612, "host_key": self.KEY})
+        assert (parsed.facts_epoch, parsed.facts_host_key) == (0, "")
+
+    def test_a_consenting_bundle_without_a_key_has_the_consent_and_no_key(self) -> None:
+        parsed = Kit.parsed(facts={"silver": True})
+        assert parsed.facts_silver is True and (parsed.facts_epoch, parsed.facts_host_key) == (
+            0,
+            "",
+        )
+
+    @pytest.mark.parametrize(
+        "epoch", [202613, 202600, 190001, 300001, "202612", True, None, 202612.0]
+    )
+    def test_an_epoch_that_is_not_a_month_gives_no_key(self, epoch: object) -> None:
+        parsed = Kit.parsed(facts={"silver": True, "epoch": epoch, "host_key": self.KEY})
+        assert (parsed.facts_epoch, parsed.facts_host_key) == (0, "")
+
+    @pytest.mark.parametrize("key", ["ab" * 31, "ab" * 33, "AB" * 32, "zz" * 32, 5, None, ""])
+    def test_a_key_that_is_not_32_bytes_of_lower_case_hex_gives_no_key(self, key: object) -> None:
+        parsed = Kit.parsed(facts={"silver": True, "epoch": 202612, "host_key": key})
+        assert (parsed.facts_epoch, parsed.facts_host_key) == (0, "")

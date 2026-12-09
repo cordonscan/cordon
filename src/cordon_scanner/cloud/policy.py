@@ -61,6 +61,11 @@ class PolicyBundle:
     gates: tuple[tuple[str, str], ...] = ()
     """Each repository's gate mode, `(key, mode)`: `observe` or `warn` record a failing verdict
     without failing the build; `block`, or a repository not listed, fails it as the policy says."""
+    facts_epoch: int = 0
+    """The epoch the host key below belongs to (YYYYMM), or 0 when the bundle gives no key."""
+    facts_host_key: str = ""
+    """The key to hash the hosts of a scan with this epoch, 64 lower-case hex characters, or empty. It comes only to an
+    organisation that agreed to share hosts (`facts_silver`); a bundle that gives a key to one that did not has it ignored."""
     facts_silver: bool = False
     """Whether the organisation agreed its scanners may name the hosts of a public-origin scan (`facts.silver`): only a
     bundle that says `true` does. A bundle without the section, or with anything else in it, is a refusal to share."""
@@ -157,7 +162,27 @@ class CloudPolicy:
                 if str(mode) in GATE_MODES
             ),
             facts_silver=CloudPolicy._silver_consent(body.get("facts")),
+            **CloudPolicy._host_key(body.get("facts")),
         )
+
+    @staticmethod
+    def _host_key(section: object) -> dict[str, Any]:
+        """The epoch and key of a `facts` section that consents, each only if it is of its shape: a month as YYYYMM and 32 bytes
+        of hex. A malformed pair, or one in a section that does not consent, is no key."""
+        if not CloudPolicy._silver_consent(section):
+            return {}
+        assert isinstance(section, dict)  # noqa: S101 - established by _silver_consent
+        epoch, key = section.get("epoch"), section.get("host_key")
+        valid = (
+            isinstance(epoch, int)
+            and not isinstance(epoch, bool)
+            and 200001 <= epoch <= 299912
+            and 1 <= epoch % 100 <= 12
+            and isinstance(key, str)
+            and len(key) == 64
+            and all(c in "0123456789abcdef" for c in key)
+        )
+        return {"facts_epoch": epoch, "facts_host_key": key} if valid else {}
 
     @staticmethod
     def _silver_consent(section: object) -> bool:
