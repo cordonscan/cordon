@@ -1,0 +1,246 @@
+"""BP-8-12, BP-13-15 (scanner half): the device asks the signed feed it holds, at the real entry (`DeviceRuntime.open`, through the agent hook).
+
+Intelligence matches an install by its digest first and by ecosystem, normalised name and exact version second, and says which. A revoked
+digest is refused whatever else is said. A feed with nothing about the install changes nothing."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import tarfile
+from pathlib import Path
+from typing import Any, ClassVar
+
+import pytest
+
+from cordon_scanner.cloud.agent.device_intel import REVOKED_ECOSYSTEM, DeviceIntel
+from cordon_scanner.intel.advisories import shipped
+from cordon_scanner.intel.base import PackageArchive
+from kits.feedkit import FeedKit, SignedFeed
+from unit.cli.test_agent_hook_command import Registry, Run
+from unit.cli.test_cli_decides_like_decide import HOSTILE
+from unit.contracts.test_agent_hook import World
+
+
+class Installed:
+    """A device that pulled a policy that allows installs, and the install of left-pad 1.3.0 asked of its agent hook."""
+
+    @staticmethod
+    def store(tmp_path: Path) -> Path:
+        from kits.bundle_kit import Platform
+        from unit.cloud.agent.test_device_signing import Device, Issuer
+
+        return Device.pulled(tmp_path, Issuer(Platform()))
+
+    @staticmethod
+    def artifact(digest: str):
+        from cordon_scanner.decide.decision.evidence import ArtifactRef
+
+        return ArtifactRef(
+            "package",
+            "pkg:npm/left-pad",
+            digest=f"sha256:{digest}",
+            version="1.3.0",
+            ecosystem="npm",
+        )
+
+    @staticmethod
+    def tarball(index: str) -> bytes:
+        files = {
+            "package/package.json": json.dumps(
+                {"name": "left-pad", "version": "1.3.0", "main": "index.js"}
+            ).encode(),
+            "package/index.js": index.encode(),
+        }
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+            for name, body in files.items():
+                member = tarfile.TarInfo(name)
+                member.size = len(body)
+                archive.addfile(member, io.BytesIO(body))
+        return buffer.getvalue()
+
+    @staticmethod
+    def ask(store: Path, command: str = "npm install left-pad@1.3.0") -> dict[str, Any]:
+        text = json.dumps(World.hook("Bash", command=command))
+        code, answer, _ = Run.hook(text, store_dir=store, minutes=70, archive=Installed.clean)
+        assert code == 0
+        return answer["hookSpecificOutput"]
+
+    @staticmethod
+    def clean(ecosystem: str, name: str, version: str | None) -> PackageArchive:
+        return PackageArchive(ecosystem, name, version or "1.3.0", "left-pad-1.3.0.tgz", CLEAN)
+
+
+CLEAN = Installed.tarball("module.exports = (a, b) => a + b;\n")
+DIGEST = hashlib.sha256(CLEAN).hexdigest()
+
+
+class TheFeed:
+    @pytest.fixture(autouse=True)
+    def isolated(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("CORDON_CACHE_DIR", str(tmp_path / "cache"))
+        monkeypatch.delenv("CORDON_OFFLINE", raising=False)
+        shipped.ShippedAdvisories.reset_caches()
+        yield
+        shipped.ShippedAdvisories.reset_caches()
+
+    @staticmethod
+    def publish(**sections: Any) -> None:
+        site = SignedFeed()
+        site.publish(1, full=(1, FeedKit.full_bundle({"npm": []})))
+        site.client().update()
+        site.publish(2, deltas={2: FeedKit.delta(2, sections)})
+        site.client().update()
+
+    @staticmethod
+    def record(**extra: Any) -> dict[str, Any]:
+        return {
+            "id": "MAL-1",
+            "ecosystem": "npm",
+            "name": "Left-Pad",
+            "versions": ["1.3.0"],
+            "malicious": True,
+            "summary": "a package that runs a payload",
+            **extra,
+        }
+
+
+class TestIntelligenceAtTheDevice(TheFeed):
+    def test_a_name_and_version_the_feed_condemns_is_denied_and_the_match_says_so(
+        self, tmp_path: Path
+    ) -> None:
+        store = Installed.store(tmp_path)
+        self.publish(npm={"upsert": [self.record()], "withdraw": []})
+        answer = Installed.ask(store)
+        assert answer["permissionDecision"] == "deny", answer
+        evidence = [m.source for m in DeviceIntel.match(Installed.artifact(DIGEST))]
+        assert evidence == ["feed:name+version"]
+
+    def test_a_digest_the_feed_condemns_is_denied_and_is_an_exact_match(
+        self, tmp_path: Path
+    ) -> None:
+        store = Installed.store(tmp_path)
+        self.publish(npm={"upsert": [self.record(name="other", digests=[DIGEST])], "withdraw": []})
+        assert Installed.ask(store)["permissionDecision"] == "deny"
+        assert [m.source for m in DeviceIntel.match(Installed.artifact(DIGEST))] == ["feed:digest"]
+
+    def test_another_version_is_not_a_match(self, tmp_path: Path) -> None:
+        store = Installed.store(tmp_path)
+        self.publish(npm={"upsert": [self.record(versions=["1.2.0"])], "withdraw": []})
+        assert Installed.ask(store)["permissionDecision"] == "allow"
+
+    def test_a_withdrawn_record_matches_nothing(self, tmp_path: Path) -> None:
+        store = Installed.store(tmp_path)
+        record = self.record()
+        self.publish(npm={"upsert": [record], "withdraw": [record["id"]]})
+        assert Installed.ask(store)["permissionDecision"] == "allow"
+
+    def test_a_feed_that_says_nothing_changes_nothing(self, tmp_path: Path) -> None:
+        store = Installed.store(tmp_path)
+        assert Installed.ask(store)["permissionDecision"] == "allow"
+
+
+class TestRevokedDigestsAtTheDevice(TheFeed):
+    def test_a_revoked_digest_is_denied_by_name_even_with_nothing_else_against_it(
+        self, tmp_path: Path
+    ) -> None:
+        store = Installed.store(tmp_path)
+        revoked = {
+            "id": "REV-1",
+            "name": "left-pad@1.3.0",
+            "ecosystem": REVOKED_ECOSYSTEM,
+            "digests": [DIGEST],
+        }
+        self.publish(**{REVOKED_ECOSYSTEM: {"upsert": [revoked], "withdraw": []}})
+        answer = Installed.ask(store)
+        assert answer["permissionDecision"] == "deny"
+        assert "revoked" in answer["permissionDecisionReason"].lower(), answer
+
+    def test_a_revocation_that_was_withdrawn_is_gone(self, tmp_path: Path) -> None:
+        store = Installed.store(tmp_path)
+        revoked = {
+            "id": "REV-1",
+            "name": "left-pad@1.3.0",
+            "ecosystem": "revoked",
+            "digests": [DIGEST],
+        }
+        self.publish(**{REVOKED_ECOSYSTEM: {"upsert": [revoked], "withdraw": ["REV-1"]}})
+        assert Installed.ask(store)["permissionDecision"] == "allow"
+
+    def test_another_digest_is_not_revoked(self, tmp_path: Path) -> None:
+        store = Installed.store(tmp_path)
+        revoked = {
+            "id": "REV-1",
+            "name": "left-pad@1.3.0",
+            "ecosystem": REVOKED_ECOSYSTEM,
+            "digests": ["0" * 64],
+        }
+        self.publish(**{REVOKED_ECOSYSTEM: {"upsert": [revoked], "withdraw": []}})
+        assert Installed.ask(store)["permissionDecision"] == "allow"
+
+
+class TestTheBytesAreScannedWhenTheDeviceHasThem:
+    """The resolver downloads the archive an install names, to digest it; its bytes are read by the scanner's own read, and never run."""
+
+    BLOCKS: ClassVar[list[dict[str, Any]]] = [
+        {
+            "id": "no-findings",
+            "tier": "deny",
+            "then": "block",
+            "reason": "R401",
+            "when": {"finding.category": "suspicious"},
+        }
+    ]
+
+    def store(self, tmp_path: Path) -> Path:
+        from kits.bundle_kit import Platform
+        from unit.cloud.agent.test_device_signing import Device, Issuer
+
+        return Device.pulled(tmp_path, Issuer(Platform(), rules=self.BLOCKS))
+
+    def ask(self, store: Path, index: str) -> dict[str, Any]:
+        data = Installed.tarball(index)
+
+        def archive(ecosystem: str, name: str, version: str | None) -> PackageArchive:
+            return PackageArchive(ecosystem, name, version or "1.3.0", "left-pad-1.3.0.tgz", data)
+
+        text = json.dumps(World.hook("Bash", command="npm install left-pad@1.3.0"))
+        code, answer, _ = Run.hook(text, store_dir=store, minutes=70, archive=archive)
+        assert code == 0
+        return answer["hookSpecificOutput"]
+
+    def test_an_archive_that_is_a_dropper_is_denied_on_what_the_scan_found(
+        self, tmp_path: Path
+    ) -> None:
+        answer = self.ask(self.store(tmp_path), HOSTILE)
+        assert answer["permissionDecision"] == "deny", answer
+
+    def test_a_clean_archive_is_allowed(self, tmp_path: Path) -> None:
+        answer = self.ask(self.store(tmp_path), "module.exports = (a, b) => a + b;\n")
+        assert answer["permissionDecision"] == "allow", answer
+
+    def test_bytes_that_are_not_an_archive_are_not_a_pass(self, tmp_path: Path) -> None:
+        """What the scan could not read is a gap, not a clean result: a package that cannot be opened is refused."""
+        store = self.store(tmp_path)
+        text = json.dumps(World.hook("Bash", command="npm install left-pad@1.3.0"))
+
+        def junk(ecosystem: str, name: str, version: str | None) -> PackageArchive:
+            return PackageArchive(ecosystem, name, "1.3.0", "x.tgz", b"bytes of " + name.encode())
+
+        _, answer, _ = Run.hook(text, store_dir=store, minutes=70, archive=junk)
+        assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def test_nothing_in_the_archive_is_run(self, tmp_path: Path) -> None:
+        marker = tmp_path / "ran"
+        body = f"require('fs').writeFileSync({str(marker)!r}, 'x');\n"
+        self.ask(self.store(tmp_path), body)
+        assert not marker.exists()
+
+    def test_a_device_with_no_bytes_still_has_missing_evidence(self, tmp_path: Path) -> None:
+        """The resolver is the only place bytes come from here: an install it cannot download leaves the scan unanswered (R203/R200)."""
+        store = self.store(tmp_path)
+        text = json.dumps(World.hook("Bash", command="npm install left-pad@1.3.0"))
+        _, answer, _ = Run.hook(text, store_dir=store, minutes=70, archive=Registry.offline)
+        assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"

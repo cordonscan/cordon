@@ -47,6 +47,7 @@ class Issuer:
         tenant: str = TENANT,
         names: Ed25519Signer | None = None,
         signed_by: Ed25519Signer | None = None,
+        rules: list[dict[str, Any]] | None = None,
     ) -> None:
         self.platform = platform
         self.starts, self.ends, self.role, self.scope = starts, ends, role, scope
@@ -54,7 +55,11 @@ class Issuer:
         self.requests: list[str] = []
         self.delegation: dict[str, Any] | None = None
         policy = Kit.compiled(
-            1, T0 + timedelta(days=2), default="allow", on_incomplete={"*": "warn"}
+            1,
+            T0 + timedelta(days=2),
+            default="allow",
+            on_incomplete={"*": "warn"},
+            rules=rules or [],
         )
         self.bundle = platform.publish(policy, issued=T0, expires=T0 + timedelta(days=2))
 
