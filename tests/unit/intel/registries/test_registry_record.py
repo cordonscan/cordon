@@ -152,7 +152,13 @@ class TestThePublisherIsKeptAsADigest:
         upload = {
             "upload_time_iso_8601": "2026-01-01T00:00:00Z",
             "attestation_bundles": [
-                {"publisher": {"kind": "GitHub", "repository": "acme/demo", "workflow": "release.yml"}}
+                {
+                    "publisher": {
+                        "kind": "GitHub",
+                        "repository": "acme/demo",
+                        "workflow": "release.yml",
+                    }
+                }
             ],
         }
         record = RegistryRecord.from_pypi(self._pypi([upload]), "1.0")
