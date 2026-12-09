@@ -1995,6 +1995,7 @@
     "test_poetry_planning.py": "sources/install/managers",
     "test_points_matrix.py": "decide/decision",
     "test_policy_command.py": "cli/commands",
+    "test_bundle_covers_osv.py": "repository/release",
     "test_policy_engines.py": "repository/release",
     "test_policy_parser_edges.py": "foundation/config",
     "test_policy_pins.py": "engine",
