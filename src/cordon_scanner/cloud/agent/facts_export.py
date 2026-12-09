@@ -17,10 +17,13 @@ from cordon_scanner.version import __version__
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from cordon_scanner.cloud.local_store import LocalStore
+    from cordon_scanner.cloud.local_store import LocalStore, Pending
+    from cordon_scanner.cloud.transport import Transport
     from cordon_scanner.foundation.results import ScanResult
 
 KIND: Final = "facts-counts"
+PATH: Final = "/v1/devices/facts-counts"
+MAX_BATCH: Final = 500
 AUDIT_KIND: Final = "facts-audit"
 HOST_FLOOR: Final = 5
 """A host leaves a machine only when this many organisations report it."""
@@ -147,6 +150,67 @@ class FactsExport:
         if problems:
             raise ValueError("the facts cannot leave this machine: " + "; ".join(problems))
         return records
+
+    @classmethod
+    def releasable(
+        cls, store: LocalStore, floor: int = ANONYMITY_FLOOR
+    ) -> tuple[list[Pending], list[Pending]]:
+        """The queued counts records that may leave this machine and those held back: a record leaves only in a group (same ecosystem
+        and verdict) of `floor` or more queued records, so a rare combination never travels alone."""
+        queued = [(item, json.loads(item.body)) for item in store.pending() if item.kind == KIND]
+        groups = Counter(
+            (r.get("ecosystem"), tuple(sorted(r.get("verdicts", {})))) for _item, r in queued
+        )
+        out: tuple[list[Pending], list[Pending]] = ([], [])
+        for item, record in queued:
+            key = (record.get("ecosystem"), tuple(sorted(record.get("verdicts", {}))))
+            out[0 if groups[key] >= floor else 1].append(item)
+        return out
+
+    @classmethod
+    def send(
+        cls,
+        store: LocalStore,
+        *,
+        url: str | None = None,
+        token: str | None = None,
+        transport: Transport | None = None,
+    ) -> dict[str, int]:
+        """Upload what `releasable` allows, in batches, to `POST /v1/devices/facts-counts`, and take each record the platform stored or
+        already held out of the queue; `{"sent", "held", "refused"}`. Raises, leaving everything queued, when the platform does not
+        take a batch (no consent on its side, a server error): nothing is dropped unsent. It is called by `facts send`, never by a
+        scan."""
+        import os
+
+        from cordon_scanner.cloud import CloudEndpoint, CloudError
+        from cordon_scanner.cloud.transport import CloudTransport
+
+        items, held = cls.releasable(store)
+        device_token = token or os.environ.get("CORDON_DEVICE_TOKEN", "")
+        if items and not device_token:
+            raise CloudError("CORDON_DEVICE_TOKEN is not set; the MDM profile supplies it")
+        sent = refused = 0
+        for start in range(0, len(items), MAX_BATCH):
+            batch = items[start : start + MAX_BATCH]
+            response = CloudTransport.request(
+                "POST",
+                f"{CloudEndpoint.base_url(url)}{PATH}",
+                json_body={"records": [json.loads(item.body) for item in batch]},
+                token=device_token,
+                transport=transport,
+            )
+            if response.status not in (200, 201, 202):
+                raise CloudError(
+                    f"the platform did not take the counts ({CloudTransport.error_text(response)})"
+                )
+            data = response.body.get("data", response.body)
+            for item, result in zip(batch, data.get("results", []), strict=False):
+                if result.get("status") in ("stored", "duplicate"):
+                    store.discard(item)
+                    sent += 1
+                else:
+                    refused += 1
+        return {"sent": sent, "held": len(held), "refused": refused}
 
     @classmethod
     def queue(

@@ -1516,6 +1516,7 @@ Serve Cordon to AI agents over the Model Context Protocol (stdio).
 - `whoami`: the Cordon Cloud sign-in in use
 - `runner`: run Cloud jobs in your network
 - `agent`: AI agents and MCP servers (MDM)
+- `facts`: release the queued scan counts
 
 ## login
 
@@ -1637,6 +1638,31 @@ This machine's AI agents and MCP servers, for an organisation's MDM (read-only, 
 │ --format {claude-code,cursor,gemini-cli}                                   │
 │                           the agent whose hook format to read and answer   │
 │                           (default: claude-code)                           │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+## facts
+
+Scan counts queued by `scan --facts-export`: see them, release them.
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│ facts status                  how many counts are queued and how many      │
+│                               would leave                                  │
+│ facts send                    upload the queued counts that form a group   │
+│                               of five or more scans of one ecosystem and   │
+│                               verdict; the rest stay queued. Needs         │
+│                               CORDON_DEVICE_TOKEN, and the organisation's  │
+│                               agreement on the platform                    │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+### facts send
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│ --url URL                 the platform's address (default:                 │
+│                           CORDON_CLOUD_URL)                                │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
