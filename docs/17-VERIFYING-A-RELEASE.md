@@ -33,6 +33,10 @@ like.
   +--------------------+    +----------------------------------+    +-----------------+
 ```
 
+Each check below ends with an **Evidence:** line: the command to run and the file its output is kept in. The files
+go in `release-evidence/<version>/`, which the release holders attach to the release page as one archive; a check
+with no kept output is not done.
+
 ## The wheel and the sdist
 
 ```bash
@@ -60,6 +64,8 @@ cordon-scanner verify                   # offline: only that the files match the
 For the strong form, run `verify` from a separate, trusted copy (a pinned container image, or
 `pipx run cordon-scanner==<version>`) with `--target` naming the installation to check.
 
+**Evidence:** `gh attestation verify` for the wheel and for the sdist, and `cordon-scanner verify --online`; the output of each is kept in `release-evidence/<version>/wheel-sdist.txt`.
+
 ## The container image
 
 ```bash
@@ -70,6 +76,8 @@ cosign verify ghcr.io/cordonscan/cordon@sha256:<digest> \
 
 The runner image (`ghcr.io/cordonscan/cordon-runner`) is signed the same way. Verify by digest,
 not by tag: a tag can move, a digest cannot.
+
+**Evidence:** `cosign verify` for `cordon` and for `cordon-runner`, each by digest; the output is kept in `release-evidence/<version>/image.txt`.
 
 ## The SBOM
 
@@ -82,6 +90,8 @@ sigstore verify identity sbom.cdx.json \
   --cert-identity 'https://github.com/cordonscan/cordon/.github/workflows/release.yml@refs/tags/v<version>' \
   --cert-oidc-issuer https://token.actions.githubusercontent.com
 ```
+
+**Evidence:** `sigstore verify identity` for `sbom.cdx.json` and for `sbom.spdx.json`; the output is kept in `release-evidence/<version>/sbom.txt`.
 
 ## Release files against the checksum list
 
@@ -96,6 +106,8 @@ It refuses a file missing from `SHA256SUMS`, a digest that is not the file's, an
 (`<file>.intoto.json`) about different bytes, and a file that does not open as what its name says.
 It does not check signatures: that is `gh attestation verify` and `cosign`, above.
 
+**Evidence:** `python3 scripts/release/verify_artifacts.py dist`; the output is kept in `release-evidence/<version>/checksums.txt`.
+
 ## The advisory bundle
 
 ```bash
@@ -109,6 +121,8 @@ with `the bundle signature did not verify; nothing was installed`, and the insta
 as it was. A build that pins no key refuses every bundle (12-SIGNING-KEYS.md says whether this
 build pins one). A bundle can also be checked on its own: `cordon-scanner bundle verify`.
 
+**Evidence:** `cordon-scanner advisories sync --bundle <directory>` and `cordon-scanner bundle verify`; the output of each is kept in `release-evidence/<version>/advisory-bundle.txt`.
+
 ## The intel feed
 
 Nothing to run: the scanner verifies every feed file against the root key pinned in the build,
@@ -116,3 +130,5 @@ by length and SHA-256, and by signature, in the order root, timestamp, snapshot,
 that fails is reported as the feed error and the scan uses the intel it already has, and says how old that is. A
 build that pins no root key does not fetch the feed at all. See
 [15-DATA-AND-NETWORK.md](15-DATA-AND-NETWORK.md) for what the fetch sends and how to turn it off.
+
+**Evidence:** `cordon-scanner intel update` and `cordon-scanner intel status`; the output of each is kept in `release-evidence/<version>/feed.txt`.
