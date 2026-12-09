@@ -18,11 +18,13 @@ from typing import TYPE_CHECKING, Any, Final
 from cordon_scanner.cloud.agent.canary_settings import CanarySettings
 from cordon_scanner.cloud.agent.cloud_decisions import CloudAsk, CloudDecisions
 from cordon_scanner.cloud.agent.decision_delegation import DecisionDelegation
+from cordon_scanner.cloud.agent.device_intel import DeviceIntel
+from cordon_scanner.cloud.agent.device_scan import DeviceScan, HeldArchives
 from cordon_scanner.cloud.agent.device_signing import DeviceSigning
 from cordon_scanner.cloud.agent.rug_pull import RugPull
 from cordon_scanner.cloud.local_runtime import LocalRuntime
 from cordon_scanner.cloud.local_store import LocalStore
-from cordon_scanner.cloud.runtime import CordonRuntime, Sources
+from cordon_scanner.cloud.runtime import CordonRuntime, ScanEvidence, Sources
 from cordon_scanner.contracts.digests import ArtifactDigests
 from cordon_scanner.decide.decision.compiler import PolicyCompiler
 from cordon_scanner.decide.decision.policy_source import PolicySource
@@ -31,6 +33,8 @@ from cordon_scanner.ecosystems.specs.install_specs import InstallSpec
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from cordon_scanner.decide.decision.evidence import ArtifactRef
 
 PINS: Final = "pin"
 RULES_VERSION: Final = "device-offline-1"
@@ -96,11 +100,28 @@ class DeviceRuntime:
             if cloud is not None
             else None
         )
+        held = HeldArchives()
         return CordonRuntime(
             local,
-            resolvers={**cls.resolvers(archive), "mcp_tool": RugPull.resolver(store)},
-            sources=Sources(scan=RugPull.scan(store), cloud=asked, rules_version=RULES_VERSION),
+            resolvers={**cls.resolvers(archive, held), "mcp_tool": RugPull.resolver(store)},
+            sources=Sources(
+                intel=DeviceIntel.intel_source(),
+                revoked=DeviceIntel.revoked_source(),
+                scan=cls.scan(store, held),
+                cloud=asked,
+                rules_version=RULES_VERSION,
+            ),
         ), store
+
+    @staticmethod
+    def scan(store: LocalStore, held: HeldArchives) -> Callable[[ArtifactRef], ScanEvidence | None]:
+        """A server the sweep found changed is scanned by its record; a package whose archive the resolver downloaded, by its bytes."""
+        record, bytes_read = RugPull.scan(store), DeviceScan.source(held)
+
+        def scanned(artifact: ArtifactRef) -> ScanEvidence | None:
+            return record(artifact) or bytes_read(artifact)
+
+        return scanned
 
     @staticmethod
     def unresolved(kind: str, prefix: str, reason: str) -> Callable[[str], Resolution]:
@@ -110,7 +131,9 @@ class DeviceRuntime:
         return resolve
 
     @classmethod
-    def package(cls, archive: Callable[[str, str, str | None], Any]) -> Callable[[str], Resolution]:
+    def package(
+        cls, archive: Callable[[str, str, str | None], Any], held: HeldArchives | None = None
+    ) -> Callable[[str], Resolution]:
         """A package resolver that asks the registry the package manager uses: the archive is downloaded (never run), checked
         against the registry's own digest, and its sha256 is the subject's digest. Any failure leaves the name unresolved."""
 
@@ -123,12 +146,15 @@ class DeviceRuntime:
                 return Resolution.failed(
                     "package", Resolution.stand_in("package", reference), "source_unreachable"
                 )
+            digest = ArtifactDigests.of_bytes(found.data)
+            if held is not None:
+                held.keep(digest, found.filename, found.data)
             return Resolution(
                 kind="package",
                 subject_id=f"pkg:{ecosystem}/{found.name}",
                 status="resolved",
                 version=found.version,
-                digest=ArtifactDigests.of_bytes(found.data),
+                digest=digest,
                 ecosystem=ecosystem,
             )
 
@@ -136,14 +162,16 @@ class DeviceRuntime:
 
     @classmethod
     def resolvers(
-        cls, archive: Callable[[str, str, str | None], Any] | None = None
+        cls,
+        archive: Callable[[str, str, str | None], Any] | None = None,
+        held: HeldArchives | None = None,
     ) -> dict[str, Callable[[str], Resolution]]:
         if archive is None:
             from cordon_scanner.intel.registries.archive_sources.table import ArchiveSources
 
             archive = ArchiveSources.package_archive
         return {
-            "package": cls.package(archive),
+            "package": cls.package(archive, held),
             "mcp_server": cls.unresolved("mcp_server", "mcp", "source_unreachable"),
             "skill": cls.unresolved("agent_skill", "skill", "source_unreachable"),
             "command": cls.unresolved("agent", "agent", "local_command"),
