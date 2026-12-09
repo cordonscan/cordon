@@ -24,7 +24,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 REVOKED_ECOSYSTEM: Final = "revoked"
-UNKNOWN_TIME: Final = "1970-01-01T00:00:00Z"
 
 
 class DeviceIntel:
@@ -84,10 +83,22 @@ class DeviceIntel:
 
     @classmethod
     def mapped(cls, record: dict[str, Any], how: str) -> IntelMatch:
-        when = record.get("published") or record.get("first_seen") or UNKNOWN_TIME
+        when = record.get("published") or record.get("first_seen") or cls.feed_built_at()
         return IntelMatch(
             kind="known_malware", id=str(record["id"]), source=how, first_seen=str(when)
         )
+
+    @staticmethod
+    def feed_built_at() -> str:
+        """When a record has no date and was not stamped (it came in a full bundle): the issue time of the feed this install last verified.
+        Never a made-up date: with none, the source fails and the evidence is missing."""
+        from cordon_scanner.intel.malware.feed import FeedState
+        from cordon_scanner.intel.registry import FeedStore
+
+        built = FeedState.load(FeedStore.state_dir()).built_at
+        if not built:
+            raise OSError("the feed has no issue time to date a record by")
+        return built
 
     @staticmethod
     def folded(ecosystem: str, subject: str) -> str | None:
