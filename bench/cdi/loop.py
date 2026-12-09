@@ -436,6 +436,7 @@ class CdiLoop:
                 "reach": reach,
                 "requires_reach": True,
                 "adversarial": CdiLoop.adversarial(config, pack, root),
+                "pack_time": {"pack": str(pack)},
                 "timing": {"sets": timings, "max_ratio": float(config.get("max_sum_ratio", 1.1))},
                 "stages": CdiLoop.stages(config, reach),
             }

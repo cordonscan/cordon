@@ -171,6 +171,19 @@ class Gate:
         )
 
     @staticmethod
+    def pack_time(given: dict[str, Any], metrics: dict[str, Any]) -> tuple[str, str]:
+        """The candidate pack, run over the scanner's calibration corpus by the scanner's own `PackTime.problem`: a pack the scanner
+        would refuse to run for time is rejected here, with the scanner's reason, before it is ever delivered."""
+        from cordon_scanner.rules.loader import RuleLoader
+        from cordon_scanner.rules.pack_time import PackTime
+
+        why = PackTime.problem(RuleLoader().load_file(given["pack"]))
+        metrics["pack_time"] = {"pack": Path(given["pack"]).name, "over_budget": why is not None}
+        if why is not None:
+            return "fail", f"the scanner would not run this pack: {why}"
+        return "pass", "its rules fit the scanner's time budget on the calibration corpus"
+
+    @staticmethod
     def stages(
         given: dict[str, Any], gates: dict[str, tuple[str, str]], metrics: dict[str, Any]
     ) -> tuple[str, str]:
@@ -375,6 +388,8 @@ class Gate:
             gates["slices"] = Gate.slices(spec, metrics)
         if spec.get("timing") is not None:
             gates["timing"] = Gate.timing(spec["timing"], policy, metrics)
+        if spec.get("pack_time") is not None:
+            gates["pack_time"] = Gate.pack_time(spec["pack_time"], metrics)
         if spec.get("adversarial") is not None:
             verdict = spec["adversarial"]
             metrics["adversarial"] = verdict

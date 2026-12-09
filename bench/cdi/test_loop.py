@@ -448,6 +448,51 @@ class TestTheScanTimeIsInTheLoop:
         assert gate["result"] == "fail" and "positive" in gate["reason"]
 
 
+class TestAPackOverTheScannersTimeBudgetIsRejected:
+    """`CdiLoop.run` runs the candidate pack through the scanner's own `PackTime.problem`, so the gate refuses what the scanner would."""
+
+    @staticmethod
+    def over_budget(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
+        from cordon_scanner.rules.pack_time import PackTime
+
+        monkeypatch.setattr(
+            PackTime, "measure", classmethod(lambda cls, pack: seconds if pack.rules else 0.0)
+        )
+        monkeypatch.setattr(PackTime, "calibration", staticmethod(lambda: 0.001))
+
+    def test_a_pack_that_takes_too_long_on_the_calibration_corpus_is_rejected_with_the_scanners_reason(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.over_budget(monkeypatch, 0.25)
+        result = TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0)
+        gate = result["gates"]["pack_time"]
+        assert gate["result"] == "fail" and "over its budget of 200 ms" in gate["reason"]
+        assert result["outcome"] == "reject"
+
+    def test_a_pack_inside_the_budget_passes_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.over_budget(monkeypatch, 0.05)
+        assert (
+            TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0)["gates"]["pack_time"]["result"] == "pass"
+        )
+
+    def test_the_reason_is_the_one_the_scanner_gives(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from cordon_scanner.rules.loader import RuleLoader
+        from cordon_scanner.rules.pack_time import PackTime
+
+        self.over_budget(monkeypatch, 0.25)
+        pack = LoopKit.pack(tmp_path)
+        reason = PackTime.problem(RuleLoader().load_file(pack))
+        assert reason is not None
+        assert Gate.pack_time({"pack": str(pack)}, {}) == (
+            "fail",
+            f"the scanner would not run this pack: {reason}",
+        )
+
+
 class TestTheFeedbackIsInTheLoop:
     """SI-I1: `CdiLoop.run` reads what earlier runs left in the feedback log, once, and leaves what it learned for the next."""
 
