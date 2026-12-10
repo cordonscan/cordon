@@ -123,14 +123,18 @@ class Device:
 
     @staticmethod
     def call(config: Path, url: str, bytecode: bool = True) -> tuple[float, int, str]:
-        environment = {
-            **Fresh.clean_environment(),
-            "CORDON_CONFIG_DIR": str(config),
-            "CORDON_CLOUD_URL": url,
-            "CORDON_DEVICE_TOKEN": "device-token",
-            "PYTHONPYCACHEPREFIX": str(config / "pyc"),
-            "PYTHONPATH": str(Installed.path()),
-        }
+        environment = Fresh.keyed(
+            config,
+            {
+                **Fresh.clean_environment(),
+                "CORDON_CONFIG_DIR": str(config),
+                "CORDON_CLOUD_URL": url,
+                "CORDON_DEVICE_TOKEN": "device-token",
+                "CORDON_CACHE_DIR": str(config / "cache"),
+                "PYTHONPYCACHEPREFIX": str(config / "pyc"),
+                "PYTHONPATH": str(Installed.path()),
+            },
+        )
         environment.pop(
             "PYTHONDONTWRITEBYTECODE", None
         )  # the test run sets it; an installed scanner has its bytecode
@@ -196,6 +200,7 @@ class TestTheWholeHookCall:
         """As installed (bytecode compiled, the way pip installs it) the budget holds over 1,000 calls. With no bytecode (a read-only
         install that cannot cache it, 50 calls) the p95 is only reported: it is the cost of compiling the modules on every start."""
         Device.pulled(tmp_path)
+        Fresh.deliver_packs(tmp_path)  # a device in use holds a delivered rule-pack set
         calls = CALLS if bytecode else min(CALLS, 50)
         took: list[float] = []
         with FakePlatform() as platform:
