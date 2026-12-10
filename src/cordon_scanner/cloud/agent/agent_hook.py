@@ -211,7 +211,11 @@ class AgentHook:
         scope_path: tuple[str, ...],
         *,
         online: bool,
+        product: str = "",
+        hook_input: Mapping[str, Any] | None = None,
     ) -> Outcome:
+        from cordon_scanner.cloud.agent.capabilities.call_capabilities import CallCapabilities
+
         return runtime.run(
             call.resolver,
             call.reference,
@@ -219,8 +223,9 @@ class AgentHook:
             clock,
             environment=environment,
             scope_path=scope_path,
-            actor=ACTOR,
+            actor=f"{ACTOR}:{product}" if product else ACTOR,
             online=online,
+            capabilities=CallCapabilities.of(call, hook_input or {}),
         )
 
     DENIED: ClassVar[tuple[str, ...]] = ("BLOCK", "REVIEW")
@@ -245,6 +250,7 @@ class AgentHook:
         scope_path: tuple[str, ...] = (),
         approver: str = "your approver",
         retry_online: bool = False,
+        product: str = "",
     ) -> dict[str, Any]:
         """The agent's answer. With `retry_online`, a denial is asked once more of the platform (the runtime's cloud source), so
         an approval given since is seen: the retry of an approved call decides ALLOW (R901)."""
@@ -255,9 +261,27 @@ class AgentHook:
             call = AgentCall("use_mcp_tool", "mcp_tool", held)
         if call is None:
             return cls.answer("allow")
-        outcome = cls._ask(runtime, call, clock, environment, scope_path, online=False)
+        outcome = cls._ask(
+            runtime,
+            call,
+            clock,
+            environment,
+            scope_path,
+            online=False,
+            product=product,
+            hook_input=hook_input,
+        )
         if outcome.decision.state in cls.DENIED and retry_online:
-            outcome = cls._ask(runtime, call, clock, environment, scope_path, online=True)
+            outcome = cls._ask(
+                runtime,
+                call,
+                clock,
+                environment,
+                scope_path,
+                online=True,
+                product=product,
+                hook_input=hook_input,
+            )
         decision = outcome.decision
         HookObservations.record(store, hook_input, outcome, clock)
         if decision.state not in cls.DENIED:

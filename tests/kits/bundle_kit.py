@@ -153,6 +153,7 @@ class Kit:
         on_incomplete: dict[str, str] | None = None,
         rules: list[dict[str, Any]] | None = None,
         serve_last_allow_hours: int | None = None,
+        unresolved: str | None = None,
     ) -> CompiledPolicy:
         return PolicyCompiler.compile(
             PolicySource.from_json(
@@ -165,6 +166,7 @@ class Kit:
                     "defaults": {
                         "default": default,
                         "on_incomplete": on_incomplete or {"*": "block", "ci": "warn"},
+                        **({} if unresolved is None else {"unresolved": unresolved}),
                         **({} if max_intel_age is None else {"max_intel_age": max_intel_age}),
                         **(
                             {}

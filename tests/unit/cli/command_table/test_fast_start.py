@@ -228,6 +228,15 @@ class TestTheHookStartsLight:
     def offenders(modules: set[str]) -> dict[str, list[str]]:
         loaded = {prefix: Fresh.loaded(modules, prefix) for prefix in HEAVY}
         allowed = {"cordon_scanner.cli.main", "cordon_scanner.cli.parser"}
+        reading = {  # the declaration reader: a small module of patterns, which imports nothing of the detectors
+            "cordon_scanner.detect",
+            "cordon_scanner.detect.agents",
+            "cordon_scanner.detect.agents.declared",
+            "cordon_scanner.detect.agents.declared.configuration",
+        }
+        loaded["cordon_scanner.detect"] = [
+            m for m in loaded["cordon_scanner.detect"] if m not in reading
+        ]
         loaded["cordon_scanner.engine"] = [
             m
             for m in loaded["cordon_scanner.engine"]

@@ -122,6 +122,7 @@ class AgentHookCommand:
                     clock,
                     environment=cls.ENVIRONMENT,
                     retry_online=cloud is not None,
+                    product=agent,
                 )
         out.write(json.dumps(HookFormats.from_claude(agent, answer), sort_keys=True) + "\n")
         return int(ExitCode.CLEAN)

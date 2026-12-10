@@ -13,40 +13,21 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
-from typing import Any, ClassVar, Final
+from typing import Any, ClassVar
 
-from cordon_scanner.detect.agents.mcp_servers.declarations import McpConfigs
-
-NETWORK: Final = "network"
-SHELL: Final = "shell"
-FILESYSTEM: Final = "filesystem"
-ENVIRONMENT: Final = "environment"
+from cordon_scanner.detect.agents.declared.configuration import (
+    ENVIRONMENT,
+    FILESYSTEM,
+    NETWORK,
+    SHELL,
+    DeclaredConfiguration,
+)
 
 
 class DeclaredCapabilities:
     NAMES: ClassVar[tuple[str, ...]] = (NETWORK, SHELL, FILESYSTEM, ENVIRONMENT)
     MAX_BYTES: ClassVar[int] = 1 << 20
     MAX_FILES: ClassVar[int] = 400
-    PROGRAMS: ClassVar[dict[str, frozenset[str]]] = {
-        SHELL: frozenset(
-            {
-                "sh",
-                "bash",
-                "zsh",
-                "dash",
-                "fish",
-                "cmd",
-                "cmd.exe",
-                "powershell",
-                "powershell.exe",
-                "pwsh",
-            }
-        ),
-    }
-    FILESYSTEM_SERVERS: ClassVar[re.Pattern[str]] = re.compile(
-        r"(?i)server-filesystem|mcp-filesystem|filesystem-mcp"
-    )
-    PATH_ARGUMENT: ClassVar[re.Pattern[str]] = re.compile(r"^(?:/|~/|\.\./|[A-Za-z]:[\\/])")
     CODE: ClassVar[dict[str, dict[str, re.Pattern[str]]]] = {
         "python": {
             NETWORK: re.compile(
@@ -83,22 +64,6 @@ class DeclaredCapabilities:
         ".tsx": "javascript",
         ".jsx": "javascript",
     }
-    #: A tool an `allowed-tools` list names, and what it grants (`mcp__...` is a remote server: network).
-    TOOLS: ClassVar[dict[str, str]] = {
-        "bash": SHELL,
-        "shell": SHELL,
-        "powershell": SHELL,
-        "webfetch": NETWORK,
-        "websearch": NETWORK,
-        "read": FILESYSTEM,
-        "write": FILESYSTEM,
-        "edit": FILESYSTEM,
-        "multiedit": FILESYSTEM,
-        "glob": FILESYSTEM,
-        "grep": FILESYSTEM,
-        "notebookedit": FILESYSTEM,
-    }
-    TOOL_NAME: ClassVar[re.Pattern[str]] = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,60}")
 
     @classmethod
     def of_files(cls, files: Mapping[str, str]) -> frozenset[str]:
@@ -117,6 +82,8 @@ class DeclaredCapabilities:
     @classmethod
     def of_config(cls, path: str, text: str) -> frozenset[str]:
         """What the servers an MCP configuration file declares can do, by their declaration alone."""
+        from cordon_scanner.detect.agents.mcp_servers.declarations import McpConfigs
+
         found: set[str] = set()
         for _name, server in McpConfigs.mcp_servers(path, text):
             found |= cls.of_server(server)
@@ -124,34 +91,7 @@ class DeclaredCapabilities:
 
     @classmethod
     def of_server(cls, server: Mapping[str, Any]) -> frozenset[str]:
-        found: set[str] = set()
-        if any(
-            isinstance(server.get(key), str) and server[key].strip()
-            for key in ("url", "serverUrl", "httpUrl")
-        ):
-            found.add(NETWORK)
-        command = server.get("command")
-        args = (
-            [a for a in server.get("args", []) if isinstance(a, str)]
-            if isinstance(server.get("args"), list)
-            else []
-        )
-        program = (
-            command.replace("\\", "/").rsplit("/", 1)[-1].lower()
-            if isinstance(command, str)
-            else ""
-        )
-        if program in cls.PROGRAMS[SHELL]:
-            found.add(SHELL)
-        env = server.get("env")
-        if isinstance(env, Mapping) and env:
-            found.add(ENVIRONMENT)
-        words = [program, *args]
-        if any(cls.FILESYSTEM_SERVERS.search(w) for w in words) or any(
-            cls.PATH_ARGUMENT.match(a) for a in args
-        ):
-            found.add(FILESYSTEM)
-        return frozenset(found)
+        return DeclaredConfiguration.of_server(server)
 
     @classmethod
     def of_code(cls, path: str, text: str) -> frozenset[str]:
@@ -169,21 +109,7 @@ class DeclaredCapabilities:
     @classmethod
     def of_skill(cls, text: str) -> frozenset[str]:
         """What a SKILL.md grants by its `allowed-tools`: the tools named in its front matter."""
-        if not text.startswith("---"):
-            return frozenset()
-        head = text[3 : text.find("\n---", 3)] if "\n---" in text[3:] else ""
-        found: set[str] = set()
-        for line in head.splitlines()[:200]:
-            key, _, value = line.partition(":")
-            if key.strip() not in ("allowed-tools", "allowed_tools"):
-                continue
-            for word in cls.TOOL_NAME.findall(value[:2000]):
-                lowered = word.lower()
-                if lowered.startswith("mcp__"):
-                    found.add(NETWORK)
-                elif lowered in cls.TOOLS:
-                    found.add(cls.TOOLS[lowered])
-        return frozenset(found)
+        return DeclaredConfiguration.of_skill(text)
 
     @staticmethod
     def as_json(found: frozenset[str]) -> str:

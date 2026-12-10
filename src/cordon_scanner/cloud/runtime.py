@@ -207,6 +207,7 @@ class CordonRuntime:
         relation: str = "direct",
         online: bool = False,
         actor: str = "human",
+        capabilities: tuple[str, ...] | None = None,
     ) -> Outcome:
         resolver = self._resolvers.get(kind)
         resolution = (
@@ -214,7 +215,11 @@ class CordonRuntime:
             if resolver is not None
             else Resolution.failed(kind, Resolution.stand_in(kind, reference), "unparseable")
         )
-        artifact = resolution.artifact()
+        artifact = (
+            resolution.artifact(capabilities=capabilities)
+            if capabilities is not None
+            else resolution.artifact()
+        )
         gathered = self._gatherer.gather(artifact, online=online and resolution.resolved)
         if gathered.cloud_decision is not None:
             decision, source = gathered.cloud_decision, "cloud"
