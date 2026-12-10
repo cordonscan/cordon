@@ -626,6 +626,34 @@ class TestRepositoryGateModes(CloudFixtures):
                 "mode: the verdict is recorded, the build is not failed" in capsys.readouterr().err
             )
 
+    @pytest.mark.parametrize("floor", ["high", "confirmed"])
+    def test_a_bundle_cannot_loosen_the_confidence_floor_to_hold_a_finding(
+        self, cloud, tmp_path, monkeypatch, floor
+    ) -> None:
+        """The organisation policy merges as the stricter of the two: a floor above the default
+        (medium) would hold findings at warn, so the bundle's floor is refused as a way to relax.
+        The way to hold an organisation's repository at warn is the bundle's `gates`."""
+        monkeypatch.setattr("time.time", lambda: NOW)
+        CloudHelpers.signed_in(cloud)
+        cloud.bundle = CloudHelpers.bundle(
+            policy=f"version: 1\nname: acme\npolicy:\n  min_confidence_to_fail: {floor}\n",
+            gates={"p": "block"},
+        )
+        project = self._failing_project(tmp_path)
+        assert CommandLine.main(["scan", str(project), "--cloud-policy", "--cloud-url", API]) == 1
+
+    def test_the_bundles_gate_mode_is_how_a_repository_is_held_at_warn(
+        self, cloud, tmp_path, monkeypatch
+    ) -> None:
+        monkeypatch.setattr("time.time", lambda: NOW)
+        CloudHelpers.signed_in(cloud)
+        cloud.bundle = CloudHelpers.bundle(
+            policy="version: 1\nname: acme\npolicy:\n  min_confidence_to_fail: confirmed\n",
+            gates={"p": "warn"},
+        )
+        project = self._failing_project(tmp_path)
+        assert CommandLine.main(["scan", str(project), "--cloud-policy", "--cloud-url", API]) == 0
+
     def test_without_the_cloud_policy_the_verdict_stands(
         self, cloud, tmp_path, monkeypatch
     ) -> None:
