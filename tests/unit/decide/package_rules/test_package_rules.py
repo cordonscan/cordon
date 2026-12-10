@@ -326,6 +326,28 @@ class TestAMeasuredRateSetsTheConfidence:
         )
         assert Trips.finding(found, replace(policy, min_confidence_to_fail=Confidence.LOW)) is True
 
+    def test_the_same_floor_enforces_the_tightly_measured_rule_and_holds_the_loosely_measured_one(
+        self, tmp_path
+    ) -> None:
+        for name in ("tight", "loose", "weak"):
+            (tmp_path / name).mkdir()
+        tight = self.finding(tmp_path / "tight", 0.005)
+        loose = self.finding(tmp_path / "loose", 0.03)
+        policy = replace(Config.default().policy, min_confidence_to_fail=Confidence.HIGH)
+        assert Trips.finding(tight, policy) is True
+        assert Trips.finding(loose, policy) is False
+
+    def test_with_no_floor_set_the_default_floor_applies_to_the_measured_confidence(
+        self, tmp_path
+    ) -> None:
+        for name in ("tight", "loose", "weak"):
+            (tmp_path / name).mkdir()
+        policy = Config.default().policy
+        assert policy.min_confidence_to_fail == Confidence.MEDIUM
+        assert Trips.finding(self.finding(tmp_path / "tight", 0.005), policy) is True
+        assert Trips.finding(self.finding(tmp_path / "loose", 0.03), policy) is True
+        assert Trips.finding(self.finding(tmp_path / "weak", 0.2), policy) is False
+
     def test_the_basis_names_the_number_of_legitimate_units(self, tmp_path) -> None:
         assert "n=2000" in self.finding(tmp_path, 0.002).explanation.basis
 
