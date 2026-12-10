@@ -59,6 +59,16 @@ _PUNCT_BY_FIRST: Final = {c: tuple(p for p in _PUNCT if p[0] == c) for c in {p[0
 _NAME_START: Final = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$")
 _NAME_CHAR: Final = _NAME_START | frozenset("0123456789")
 _NUMBER: Final = re.compile(r"0[xX][0-9a-fA-F]{1,16}|\d{1,20}(?:\.\d{1,20})?(?:[eE][-+]?\d{1,4})?")
+#: The scan's hot paths as compiled patterns, each matching exactly what the character loop it replaced read: a run of
+#: whitespace (`str.isspace`), a name, and the next character that ends or interrupts a string or template body.
+_SPACE: Final = re.compile(r"\s+")
+_NAME: Final = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
+_STRING_STOP: Final = {
+    '"': re.compile(r'[\\"\n]'),
+    "'": re.compile(r"[\\'\n]"),
+    "`": re.compile(r"[\\`]|\$\{"),
+}
+_TEMPLATE_STOP: Final = re.compile(r"[\\`]|\$\{")
 
 
 class JsEval:
@@ -119,7 +129,8 @@ class JsEval:
         while pos < n:
             c = text[pos]
             if c.isspace():
-                pos += 1
+                m = _SPACE.match(text, pos, n)
+                pos = m.end() if m else pos + 1
                 continue
             if c == "/" and text.startswith("//", pos, n):
                 nl = text.find("\n", pos, n)
@@ -139,9 +150,7 @@ class JsEval:
                 pos = JsEval._string(text, pos, out, templates, depth, n, memo)
                 continue
             if c in _NAME_START:
-                j = pos + 1
-                while j < n and text[j] in _NAME_CHAR:
-                    j += 1
+                j = _NAME.match(text, pos, n).end()  # type: ignore[union-attr]
                 out.append(Tok("name", text[pos:j], pos, j))
                 pos = j
                 continue
@@ -186,15 +195,17 @@ class JsEval:
         # one character later re-read the same string from every quote inside it, which on
         # a long escaped JSON string was quadratic (review 98).
         j = pos + 1
-        while j < n and text[j] != c:
+        stop = _STRING_STOP[c]
+        while j < n:
+            m = stop.search(text, j, n)
+            if m is None:
+                j = n
+                break
+            j = m.start()
             if text[j] == "\\":
                 j += 2
                 continue
-            if c != "`" and text[j] == "\n":
-                break
-            if c == "`" and text.startswith("${", j):
-                break
-            j += 1
+            break
         if j < n and text[j] == c:
             if j - pos <= MAX_STRING:
                 out.append(Tok("str", JsEval._unquote(text[pos : j + 1]), pos, j + 1))
@@ -274,6 +285,10 @@ class JsEval:
         mark = len(out)
         out.append(Tok("punct", "(", pos, pos + 1))
         while j < n:
+            m = _TEMPLATE_STOP.search(text, j, n)
+            if m is None:
+                break
+            j = m.start()
             c = text[j]
             if c == "\\":
                 j += 2
