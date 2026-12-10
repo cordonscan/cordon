@@ -102,13 +102,26 @@ class Installed:
 
 class Device:
     @staticmethod
-    def pulled(config: Path) -> None:
-        """The device store, pulled from a signed bundle that is valid now and sends an MCP add to review."""
+    def kill_list() -> list[str]:
+        """A tenant's kill list of 1,000 entries: 500 scoped npm releases and 500 PyPI names (none is the package the call is about)."""
+        return [f"pkg:npm/%40scope{i}/tool-{i}@1.{i}" for i in range(500)] + [
+            f"pkg:pypi/Some_Name{i}" for i in range(500)
+        ]
+
+    @staticmethod
+    def pulled(config: Path, kill: list[str] | None = None) -> None:
+        """The device store, pulled from a signed bundle that is valid now and sends an MCP add to review (and carries `kill`)."""
         platform = Platform()
         issued = datetime.now(UTC) - timedelta(hours=1)
         expires = issued + timedelta(days=30)
         bundle = platform.publish(
-            Kit.compiled(1, expires, on_incomplete={"*": "block"}, rules=REVIEW),
+            Kit.compiled(
+                1,
+                expires,
+                on_incomplete={"*": "block"},
+                rules=REVIEW,
+                lists=None if kill is None else {"kill": kill},
+            ),
             issued=issued,
             expires=expires,
         )
@@ -193,13 +206,17 @@ class TestTheWholeHookCall:
 
     @pytest.mark.slow
     @pytest.mark.perf
-    @pytest.mark.parametrize("bytecode", [True, False], ids=["as_installed", "no_bytecode"])
+    @pytest.mark.parametrize(
+        ("bytecode", "listed"),
+        [(True, False), (False, False), (True, True)],
+        ids=["as_installed", "no_bytecode", "kill_list_of_1000"],
+    )
     def test_p95_over_a_thousand_whole_calls_is_under_the_budget(
-        self, tmp_path: Path, bytecode: bool, record_property: Any
+        self, tmp_path: Path, bytecode: bool, listed: bool, record_property: Any
     ) -> None:
         """As installed (bytecode compiled, the way pip installs it) the budget holds over 1,000 calls. With no bytecode (a read-only
         install that cannot cache it, 50 calls) the p95 is only reported: it is the cost of compiling the modules on every start."""
-        Device.pulled(tmp_path)
+        Device.pulled(tmp_path, Device.kill_list() if listed else None)
         Fresh.deliver_packs(tmp_path)  # a device in use holds a delivered rule-pack set
         calls = CALLS if bytecode else min(CALLS, 50)
         took: list[float] = []
@@ -216,7 +233,7 @@ class TestTheWholeHookCall:
         p95 = Device.p95(took) + Device.p95(trips)
         record_property("p95_ms", round(p95 * 1000))
         print(
-            f"p95 {p95 * 1000:.0f} ms over {calls} calls ({'as installed' if bytecode else 'no bytecode'})"
+            f"p95 {p95 * 1000:.0f} ms over {calls} calls ({'with a 1,000-entry kill list' if listed else 'as installed' if bytecode else 'no bytecode'})"
         )
         if bytecode:
             assert p95 < BUDGET_S, (

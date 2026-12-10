@@ -42,6 +42,13 @@ class Spellings:
         ("pkg:npm/@acme/left-pad@1.3.2", "pkg:npm/%40acme/left-pad", "1.3.2"),
         ("pkg:npm/%40acme/left-pad@1.3.2", "pkg:npm/%40acme/left-pad", "1.3.2"),
         ("pkg:npm/left-pad@1.3.2", "pkg:npm/left-pad", "1.3.2"),
+        # the backend's catalogue test PARITY rows, verbatim
+        ("pkg:npm/@acme/left-pad@1.2.0", "pkg:npm/%40acme/left-pad", "1.2.0"),
+        (
+            "pkg:maven/org.apache.commons/commons-lang3@3.14.0",
+            "pkg:maven/org.apache.commons/commons-lang3",
+            "3.14.0",
+        ),
     ]
 
 
@@ -113,6 +120,29 @@ class TestANameWhoseCanonicalFormEncodesACharacter:
     def test_a_different_encoded_name_does_not(self) -> None:
         artifact = ArtifactRef(kind="package", subject_id="pkg:generic/a%2Bc")
         assert not KillList.matches(frozenset({"pkg:generic/a+b"}), artifact)
+
+
+class TestACostThatFitsTheHookPath:
+    def test_a_thousand_entries_are_matched_in_a_few_milliseconds(self) -> None:
+        import time
+
+        entries = frozenset(
+            [f"pkg:npm/%40scope{i}/tool-{i}@1.{i}" for i in range(500)]
+            + [f"pkg:pypi/Some_Name{i}" for i in range(500)]
+        )
+        artifact = ArtifactRef(kind="package", subject_id="pkg:npm/@acme/left-pad", version="1.3.2")
+        started = time.perf_counter()
+        for _ in range(20):
+            assert not KillList.matches(entries, artifact)
+        per_call = (time.perf_counter() - started) / 20
+        assert per_call < 0.02, f"{per_call * 1000:.1f} ms for 1,000 entries"
+
+    def test_the_entry_that_is_the_artifact_is_found_among_a_thousand(self) -> None:
+        entries = frozenset(
+            [f"pkg:npm/%40scope{i}/tool-{i}@1.{i}" for i in range(999)] + ["pkg:pypi/Django.Rest"]
+        )
+        artifact = ArtifactRef(kind="package", subject_id="pkg:pypi/django_rest")
+        assert KillList.matches(entries, artifact)
 
 
 class Points:

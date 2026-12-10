@@ -28,6 +28,7 @@ class KillList:
     NAME: ClassVar[str] = "kill"
     DIGEST: ClassVar[re.Pattern[str]] = re.compile(r"sha256:[0-9a-f]{64}")
     PERCENT: ClassVar[re.Pattern[str]] = re.compile(r"%([0-9A-Fa-f]{2})")
+    NOISE: ClassVar[re.Pattern[str]] = re.compile(r"[^a-z0-9]")
 
     @classmethod
     def package(cls, text: str) -> tuple[str, str | None] | None:
@@ -36,7 +37,7 @@ class KillList:
         if not text.startswith("pkg:"):
             return None
         kind, _, rest = text[4:].partition("/")
-        rest = cls.PERCENT.sub(lambda m: chr(int(m[1], 16)) if int(m[1], 16) < 128 else m[0], rest)
+        rest = cls.decoded(rest)
         head, slash, last = rest.rpartition("/")
         name, at, version = last.partition("@")
         if not name or (at and not version):
@@ -49,6 +50,13 @@ class KillList:
         except InvalidSubject:
             return None
         return canonical, (version if at else None)
+
+    @classmethod
+    def decoded(cls, text: str) -> str:
+        """`text` with each `%XX` that is ASCII written as its character."""
+        if "%" not in text:
+            return text
+        return cls.PERCENT.sub(lambda m: chr(int(m[1], 16)) if int(m[1], 16) < 128 else m[0], text)
 
     @classmethod
     def entries(cls, lists: object) -> frozenset[str]:
@@ -69,8 +77,13 @@ class KillList:
         if named is None:
             return False
         subject = named[0]
+        # Canonicalising changes case, runs of `-_.` and which characters are percent-encoded, never the letters and digits of a name: an
+        # entry whose decoded letters and digits do not hold the artifact's name's is not this package, so it is not parsed.
+        flat = cls.NOISE.sub("", cls.decoded(subject.rpartition("/")[2]).lower())
         for entry in entries:
             if not entry.startswith("pkg:"):
+                continue
+            if flat not in cls.NOISE.sub("", cls.decoded(entry).lower()):
                 continue
             listed = cls.package(entry)
             if listed is None or listed[0] != subject:
