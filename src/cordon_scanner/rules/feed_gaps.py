@@ -10,14 +10,15 @@ from typing import Any
 
 from cordon_scanner.intel.malware.feed import FeedState, FeedStore
 from cordon_scanner.intel.malware.feed_rules import FeedRules
-from cordon_scanner.rules.feed_packs import FeedPacks
-from cordon_scanner.rules.loader import RuleLoader
 
 
 class FeedGaps:
     @staticmethod
     def demoted() -> dict[str, str]:
         """The delivered rules a default scan here ran as warnings, by rule id with the reason; empty when none was."""
+        from cordon_scanner.rules.feed_packs import FeedPacks
+        from cordon_scanner.rules.loader import RuleLoader
+
         loader = RuleLoader()
         delivered = {pack.id for pack in FeedPacks.packs(loader, set())}
         bundled = {
@@ -31,6 +32,9 @@ class FeedGaps:
     @staticmethod
     def skipped() -> dict[str, str]:
         """The delivered rules a default scan here skipped, by rule id with the reason; empty when none was."""
+        from cordon_scanner.rules.feed_packs import FeedPacks
+        from cordon_scanner.rules.loader import RuleLoader
+
         loader = RuleLoader()
         delivered = {pack.id for pack in FeedPacks.packs(loader, set())}
         bundled = {
@@ -46,6 +50,9 @@ class FeedGaps:
         """The ids of the delivered rules a default scan here runs: what the breaker counts blocks against."""
         if not FeedRules.index().get("packs"):
             return frozenset()
+        from cordon_scanner.rules.feed_packs import FeedPacks
+        from cordon_scanner.rules.loader import RuleLoader
+
         return frozenset(
             compiled.rule.id
             for pack in FeedPacks.packs(RuleLoader(), set())
@@ -57,6 +64,9 @@ class FeedGaps:
         """The delivered packs this install enforces as a member of their canary, by candidate id with their rule ids."""
         if not FeedRules.index().get("packs"):
             return {}
+        from cordon_scanner.rules.feed_packs import FeedPacks
+        from cordon_scanner.rules.loader import RuleLoader
+
         loader = RuleLoader()
         delivered = {pack.id for pack in FeedPacks.packs(loader, set())}
         bundled = {
@@ -70,8 +80,12 @@ class FeedGaps:
     @staticmethod
     def feed() -> dict[str, Any]:
         """The feed this scan ran on: the serial of the delivered rule-pack set (`"none"` with no feed) and the version of each delivered pack. `intel_serial` is the malware intel feed's own serial, `"none"` with no feed."""
-        loader = RuleLoader()
-        packs = FeedPacks.packs(loader, set())
+        packs: tuple[Any, ...] = ()
+        if FeedRules.index().get("packs"):
+            from cordon_scanner.rules.feed_packs import FeedPacks
+            from cordon_scanner.rules.loader import RuleLoader
+
+            packs = FeedPacks.packs(RuleLoader(), set())
         sequence = FeedRules.index().get("sequence") if packs else None
         serial = (
             str(sequence)

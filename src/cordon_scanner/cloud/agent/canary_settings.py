@@ -9,15 +9,15 @@ that shape is not kept, and an install that holds nothing is in no canary.
 from __future__ import annotations
 
 import json
+import sys
 from typing import TYPE_CHECKING, Any, Final
-
-from cordon_scanner.rules.canary import CanaryContext
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from datetime import datetime
 
     from cordon_scanner.cloud.local_store import LocalStore
+    from cordon_scanner.rules.canary import CanaryContext
 
 BLOB_KIND: Final = "canary"
 BLOB_NAME: Final = "settings"
@@ -27,6 +27,8 @@ class CanarySettings:
     @staticmethod
     def parse(found: object) -> CanaryContext | None:
         """The context a `canary` answer names, or None when it is not one."""
+        from cordon_scanner.rules.canary import CanaryContext
+
         if not isinstance(found, dict):
             return None
         workspace, opted_in, pins = (
@@ -76,6 +78,10 @@ class CanarySettings:
     def announce(cls, store: LocalStore) -> CanaryContext | None:
         """Announce what the store holds to `CanaryContext` (nothing when it holds none). Returns it."""
         context = cls.load(store)
+        if context is None and "cordon_scanner.rules.canary" not in sys.modules:
+            return None  # nothing was announced in this process, so there is nothing to withdraw, and the rules are not loaded for it
+        from cordon_scanner.rules.canary import CanaryContext
+
         CanaryContext.announce(context)
         return context
 
