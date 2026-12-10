@@ -2372,7 +2372,8 @@
     "test_zip_rebuild_edges.py": "sources/archives",
     "test_zip_repair_edges.py": "sources/archives",
     "test_zip_views_agree.py": "sources",
-    "test_zstd.py": "intel/store"
+    "test_zstd.py": "intel/store",
+    "test_prepush_performance.py": "engine/performance"
   },
   "shims": {
     "intel/provenance/_der": {
