@@ -38,6 +38,15 @@ class TestTheFirstStageThatSeesIt:
         record = Stages.run(Rates.with_("pretest", 200, 4000))
         assert record["stopped_at"] == "pretest" and record["passed"] == []
 
+    def test_a_clean_run_over_few_units_is_stopped_because_its_upper_bound_is_over_the_limit(
+        self,
+    ) -> None:
+        record = Stages.run(Rates.with_("pretest", 0, 300))
+        assert record["stopped_at"] == "pretest" and "upper bound" in record["reason"]
+
+    def test_the_same_clean_run_over_many_units_passes_the_pretest(self) -> None:
+        assert Stages.run(Rates.with_("pretest", 0, 4000))["passed"][:1] == ["pretest"]
+
     def test_even_if_every_later_stage_would_also_stop_it_the_first_one_is_named(self) -> None:
         worst = dict.fromkeys(Stages.ORDER, (50, 1000))
         assert Stages.run(worst)["stopped_at"] == "pretest"
