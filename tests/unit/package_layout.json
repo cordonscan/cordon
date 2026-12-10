@@ -1764,6 +1764,7 @@
     "test_intel_feed_edges.py": "intel/malware/feed_rules",
     "test_intel_import.py": "intel/malware/offline_import",
     "test_decide_latency.py": "decide/latency",
+    "test_loop_code_scans_clean.py": "repository/self_scan",
     "test_decisions_match_the_schema.py": "decide/decision",
     "test_backend_bundle_import.py": "intel/malware/offline_import",
     "test_intent.py": "decide",
