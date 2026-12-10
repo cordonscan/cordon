@@ -250,7 +250,6 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         # Through the environment, never interpolated: every one of these is chosen by someone else.
-        COMMENT_BASE: ${{ inputs.decide-platform-url }}
         COMMENT_OWNER: ${{ inputs.decide-owner }}
         COMMENT_PR: ${{ github.repository }}#${{ github.event.pull_request.number }}
         REVIEW_PR: ${{ github.event.pull_request.number }}
@@ -258,7 +257,7 @@ runs:
       run: |
         set -uo pipefail
         [ -s cordon-decision.json ] || { echo "no decision to comment"; exit 0; }
-        args=( pr-comment --base "$COMMENT_BASE" --pr "$COMMENT_PR" --notification-out cordon-notification.json )
+        args=( pr-comment --pr "$COMMENT_PR" --notification-out cordon-notification.json )
         [ -n "$COMMENT_OWNER" ] && args+=( --owner "$COMMENT_OWNER" )
         cordon-scanner "${args[@]}" < cordon-decision.json > cordon-comment.md || exit 3
         cat cordon-comment.md >> "$GITHUB_STEP_SUMMARY"

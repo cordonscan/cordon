@@ -2,7 +2,7 @@
 
 Reads what `decide --lock` printed (standard input), writes the comment as markdown (standard output) and, with
 `--notification-out`, the notification record when the result is REVIEW. The action posts the first and hands the second to the
-platform; a REVIEW result also names the owner in the comment so the repository host notifies them.
+platform; a result that needs a person shows the platform's own links (`--explanation`); a REVIEW result also names the owner in the comment so the repository host notifies them.
 """
 
 from __future__ import annotations
@@ -27,7 +27,9 @@ class PrCommentCommand:
             help="the pull-request comment for `decide --lock` output (stdin), with its REVIEW notification",
         )
         comment.add_argument(
-            "--base", required=True, help="the platform's https base URL the three links use"
+            "--explanation",
+            default=None,
+            help="the platform's explanation of the blocked decision (JSON with `actions`); its console links are the ones printed",
         )
         comment.add_argument(
             "--owner", default=None, help="who a REVIEW result is for: a user or `org/team`"
@@ -51,9 +53,10 @@ class PrCommentCommand:
                 (str(item["subject"]), Decision.from_json(item["decision"]))
                 for item in document["decisions"]
             ]
-            body = PrComment.render(results, args.base, args.owner)
+            explanation = cls._explanation(args.explanation)
+            body = PrComment.render(results, explanation, args.owner)
             note = PrComment.notification(results, args.owner, args.pr) if args.owner else None
-        except (ValueError, KeyError, TypeError, DecisionError) as problem:
+        except (OSError, ValueError, KeyError, TypeError, DecisionError) as problem:
             raise ConfigError(
                 f"pr-comment: not the output of `decide --lock`, or a bad option: {problem}"
             ) from problem
@@ -61,6 +64,14 @@ class PrCommentCommand:
         if args.notification_out and note is not None:
             cls._write(args.notification_out, note)
         return int(ExitCode.CLEAN)
+
+    @staticmethod
+    def _explanation(path: str | None) -> object:
+        if not path:
+            return None
+        from pathlib import Path as _Path
+
+        return json.loads(_Path(path).read_text(encoding="utf-8"))
 
     @staticmethod
     def _write(path: Path | str, note: dict[str, object]) -> None:

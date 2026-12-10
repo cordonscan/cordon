@@ -77,6 +77,8 @@ class Sources:
     provenance: Callable[[ArtifactRef], Provenance | None] | None = None
     #: Whether the signed revocation list names this artifact. Asked before anything else, so a kept or reused ALLOW never stands in for a revoked digest.
     revoked: Callable[[ArtifactRef], bool] | None = None
+    #: The platform's explanation of a BLOCK it decided for this artifact (what a person can do about it), when it gave one that verified.
+    explain: Callable[[ArtifactRef], dict[str, Any] | None] | None = None
     #: What identifies the rules a scan ran with, so evidence kept for a digest is not reused after the rules change.
     rules_version: str = "rules-unversioned"
 
@@ -190,6 +192,11 @@ class CordonRuntime:
     ) -> None:
         self._local, self._resolvers, self._act = local, dict(resolvers), act
         self._gatherer = Gatherer(sources, local)
+        self._explain = sources.explain
+
+    def explanation(self, artifact: ArtifactRef) -> dict[str, Any] | None:
+        """The platform's explanation of a block of `artifact` that this run heard, or None."""
+        return self._explain(artifact) if self._explain is not None else None
 
     @property
     def policy(self) -> CompiledPolicy:

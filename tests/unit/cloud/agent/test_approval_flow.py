@@ -485,7 +485,7 @@ class TestUnderARootTheCustomerHolds(Fixtures):
         given: list[object] = []
         real = CloudDecisions.source
 
-        def spy(pins, now, ask, decision_delegation=None):
+        def spy(pins, now, ask, decision_delegation=None, explained=None):
             given.append(decision_delegation)
             return real(pins, now, ask, decision_delegation)
 

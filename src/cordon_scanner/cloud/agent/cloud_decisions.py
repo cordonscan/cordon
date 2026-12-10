@@ -49,11 +49,15 @@ class CloudDecisions:
         now: datetime,
         ask: CloudAsk,
         decision_delegation: object = None,
+        explained: dict[str, Any] | None = None,
     ) -> Callable[[ArtifactRef], Decision | None]:
         """A decision source for the runtime: the verified platform decision for an artifact, or None.
 
         Under a root the customer holds, `decision_delegation` is the one the policy key signed (kept by the bundle puller): a decision
-        verifies through it. Without one, a decision key the root did not name itself is not trusted."""
+        verifies through it. Without one, a decision key the root did not name itself is not trusted.
+
+        `explained`, when given, is filled with the platform's explanation of a verified BLOCK, by digest: the actions a person can take
+        (`PlatformActions`). It is kept only for an answer that verified, so it is never about a decision the device does not believe."""
         root, delegation, tenant = pins
 
         def decide(artifact: ArtifactRef) -> Decision | None:
@@ -69,15 +73,20 @@ class CloudDecisions:
                 )
                 if response.status != 200:
                     return None
+                entry = cls.entry(response.body, artifact)
                 statement = DecisionEnvelope.verify(
-                    cls.envelope(response.body, artifact),
+                    entry["envelope"],
                     root_public=root,
                     delegation=delegation,
                     tenant=tenant,
                     now=now,
                     decision_delegation=decision_delegation,
                 )
-                return cls.decision(statement, artifact)
+                decision = cls.decision(statement, artifact)
+                explanation = entry.get("explanation")
+                if explained is not None and decision.blocked and isinstance(explanation, dict):
+                    explained[str(artifact.digest)] = explanation
+                return decision
             except (CloudError, BundleError, DecisionError, ValueError, KeyError, TypeError):
                 # S2: an answer the device cannot trust is no answer; the local decision stands.
                 return None
@@ -103,12 +112,18 @@ class CloudDecisions:
         }
 
     @staticmethod
-    def envelope(body: dict[str, Any], artifact: ArtifactRef) -> object:
-        """The envelope of the answer to the one artifact asked about."""
-        answers = body["answers"]
-        if len(answers) != 1 or answers[0].get("digest") != artifact.digest:
+    def entry(body: dict[str, Any], artifact: ArtifactRef) -> dict[str, Any]:
+        """The entry of the answer about the one artifact asked about: `decisions` (the platform's `cordon-decide-response-v1`), or
+        `answers` as an earlier platform wrote it."""
+        entries = body["decisions"] if isinstance(body.get("decisions"), list) else body["answers"]
+        if len(entries) != 1 or entries[0].get("digest") != artifact.digest:
             raise ValueError("the answer is not about the artifact asked")
-        return answers[0]["envelope"]
+        return dict(entries[0])
+
+    @classmethod
+    def envelope(cls, body: dict[str, Any], artifact: ArtifactRef) -> object:
+        """The envelope of the answer to the one artifact asked about."""
+        return cls.entry(body, artifact)["envelope"]
 
     @staticmethod
     def decision(statement: dict[str, Any], artifact: ArtifactRef) -> Decision:

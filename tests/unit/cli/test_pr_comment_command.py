@@ -1,4 +1,4 @@
-"""BP-9-2: `pr-comment` turns `decide --lock` output into the pull-request comment and the one REVIEW notification; the action posts it."""
+"""`pr-comment` turns `decide --lock` output into the pull-request comment and the one REVIEW notification; the action posts it."""
 
 from __future__ import annotations
 
@@ -15,8 +15,7 @@ from cordon_scanner.cli.commands.decision.pr_comment import PrCommentCommand
 from cordon_scanner.decide.decision.outcome import Decision, Explanation, PolicyRef, Reason, States
 from cordon_scanner.foundation.errors import ConfigError
 from support import ROOT
-
-BASE = "https://cordon.example.com/t/acme"
+from unit.cloud.agent.explain.platform_actions.test_platform_actions import CONSOLE, Recorded
 
 
 class Gate:
@@ -42,22 +41,44 @@ class Gate:
         document: dict[str, Any],
         tmp_path: Path,
         owner: str | None = "acme/reviewers",
-        base: str = BASE,
+        explanation: dict[str, Any] | None = None,
     ) -> tuple[str, Path]:
         out, note = io.StringIO(), tmp_path / "note.json"
-        args = Namespace(base=base, owner=owner, pr="acme/app#12", notification_out=str(note))
+        shown = None
+        if explanation is not None:
+            shown = tmp_path / "explanation.json"
+            shown.write_text(json.dumps(explanation), encoding="utf-8")
+        args = Namespace(
+            explanation=str(shown) if shown else None,
+            owner=owner,
+            pr="acme/app#12",
+            notification_out=str(note),
+        )
         assert PrCommentCommand.run(args, io.StringIO(json.dumps(document)), out) == 0
         return out.getvalue(), note
 
 
 class TestTheCommand:
-    def test_a_review_result_gives_the_comment_with_the_three_links_and_names_the_owner(
+    def test_a_review_result_gives_the_comment_with_the_platforms_links_and_names_the_owner(
         self, tmp_path: Path
     ) -> None:
-        body, _ = Gate.run(Gate.document(States.REVIEW), tmp_path)
+        body, _ = Gate.run(Gate.document(States.REVIEW), tmp_path, explanation=Recorded.block())
         assert "## Cordon: REVIEW" in body and "the tool description changed" in body
-        assert len(re.findall(r"\]\(https://cordon\.example\.com/t/acme/", body)) == 3
+        assert len(re.findall(rf"\]\({re.escape(CONSOLE)}/", body)) == 3
         assert body.rstrip().endswith("Needs review from @acme/reviewers.")
+
+    def test_without_an_explanation_it_points_at_the_reasons_page(self, tmp_path: Path) -> None:
+        body, _ = Gate.run(Gate.document(States.REVIEW), tmp_path)
+        assert "reasons#R604" in body and "](" not in body
+
+    def test_an_explanation_file_that_is_missing_is_refused(self, tmp_path: Path) -> None:
+        args = Namespace(
+            explanation=str(tmp_path / "none.json"), owner=None, pr="a/b#1", notification_out=None
+        )
+        with pytest.raises(ConfigError):
+            PrCommentCommand.run(
+                args, io.StringIO(json.dumps(Gate.document(States.REVIEW))), io.StringIO()
+            )
 
     def test_a_review_result_writes_the_one_notification(self, tmp_path: Path) -> None:
         _, note = Gate.run(Gate.document(States.REVIEW, States.REVIEW), tmp_path)
@@ -79,13 +100,8 @@ class TestTheCommand:
         with pytest.raises(ConfigError):
             Gate.run(Gate.document(States.REVIEW), tmp_path, owner="x) [evil](https://evil.example")
 
-    @pytest.mark.parametrize("base", ["http://cordon.example.com", "javascript:alert(1)"])
-    def test_a_base_that_is_not_https_is_refused(self, tmp_path: Path, base: str) -> None:
-        with pytest.raises(ConfigError):
-            Gate.run(Gate.document(States.REVIEW), tmp_path, base=base)
-
     def test_input_that_is_not_gate_output_is_refused(self) -> None:
-        args = Namespace(base=BASE, owner=None, pr="a/b#1", notification_out=None)
+        args = Namespace(explanation=None, owner=None, pr="a/b#1", notification_out=None)
         with pytest.raises(ConfigError):
             PrCommentCommand.run(args, io.StringIO('{"state": "ALLOW"}'), io.StringIO())
 

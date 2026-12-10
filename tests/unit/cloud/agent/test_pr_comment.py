@@ -1,4 +1,4 @@
-"""BP-9-2: the PR comment shows the explanation and the three links; a REVIEW result creates one notification to the owner."""
+"""The PR comment shows the explanation and the platform's own actions; a REVIEW result creates one notification to the owner."""
 
 from __future__ import annotations
 
@@ -8,8 +8,9 @@ import pytest
 
 from cordon_scanner.cloud.agent.pr_comment import PrComment
 from cordon_scanner.decide.decision.outcome import Decision, Explanation, PolicyRef, Reason, States
+from unit.cloud.agent.explain.platform_actions.test_platform_actions import CONSOLE, Recorded
 
-BASE = "https://cordon.example.com/t/acme"
+BASE = Recorded.block()
 
 
 class Kit:
@@ -31,23 +32,30 @@ class Kit:
 
 
 class TestTheComment:
-    def test_a_review_result_shows_the_explanation_and_the_three_links(self) -> None:
+    def test_a_review_result_shows_the_explanation_and_the_platforms_links(self) -> None:
         body = PrComment.render([("npm:left-pad@1.3.0", Kit.decision(States.REVIEW))], BASE)
         assert (
             "## Cordon: REVIEW" in body
             and "the tool description changed" in body
             and "R604" in body
         )
-        links = re.findall(r"\]\((https://[^)]+)\)", body)
-        assert [link.split("?")[0] for link in links] == [
-            f"{BASE}/exceptions/new",
-            f"{BASE}/false-positives/new",
-            f"{BASE}/allowed-versions",
+        assert re.findall(r"\]\((https://[^)]+)\)", body) == [
+            f"{CONSOLE}/exceptions?ask=1",
+            f"{CONSOLE}/findings/f_1",
+            f"{CONSOLE}/findings/f_1",
         ]
-        assert all(
-            "subject=npm%3Aleft-pad%401.3.0" in link and "decision=sha256%3A" in link
-            for link in links
+
+    def test_an_action_that_is_not_available_says_why_and_has_no_link(self) -> None:
+        body = PrComment.render(
+            [("npm:x@1", Kit.decision(States.BLOCK, "R102"))], Recorded.hard_stop()
         )
+        assert "- Request an exception: R102 is a hard stop that no exception lifts." in body
+        assert f"{CONSOLE}/exceptions" not in body
+
+    def test_with_no_explanation_it_points_at_the_reasons_page_and_makes_no_link(self) -> None:
+        body = PrComment.render([("npm:x@1", Kit.decision(States.REVIEW))])
+        assert "https://www.cordonscan.com/reasons#R604" in body
+        assert "](" not in body
 
     def test_an_allow_result_offers_no_actions(self) -> None:
         body = PrComment.render([("npm:ok@1.0.0", Kit.decision(States.ALLOW, "R100"))], BASE)
@@ -58,12 +66,8 @@ class TestTheComment:
             ("npm:a@1", Kit.decision(States.ALLOW, "R100")),
             ("npm:b@1", Kit.decision(States.BLOCK, "R201", digest="c" * 64)),
         ]
-        body = PrComment.render(results, BASE)
-        assert (
-            "## Cordon: BLOCK" in body
-            and "subject=npm%3Ab%401" in body
-            and "subject=npm%3Aa%401" not in body
-        )
+        body = PrComment.render(results)
+        assert "## Cordon: BLOCK" in body and "**npm:b@1**" in body.split("What you can do")[1]
 
     def test_package_text_cannot_make_markup_or_a_link(self) -> None:
         hostile = Kit.decision(
@@ -78,14 +82,6 @@ class TestTheComment:
             and "\\[click\\]" in reason
         )
 
-    @pytest.mark.parametrize(
-        "base",
-        ["http://cordon.example.com", "https://", "javascript:alert(1)", "https://h.example/?x=1"],
-    )
-    def test_the_base_must_be_https_with_no_query(self, base: str) -> None:
-        with pytest.raises(ValueError):
-            PrComment.render([("npm:x@1", Kit.decision(States.REVIEW))], base)
-
 
 class TestALongAndAnOwnedComment:
     def test_rows_past_the_limit_are_counted_not_listed(self) -> None:
@@ -93,15 +89,15 @@ class TestALongAndAnOwnedComment:
             (f"npm:p{i}@1", Kit.decision(States.ALLOW, "R100"))
             for i in range(PrComment.MAX_ROWS + 3)
         ]
-        assert "- and 3 more" in PrComment.render(results, BASE)
+        assert "- and 3 more" in PrComment.render(results)
 
     def test_a_review_names_its_owner_and_a_bad_owner_is_refused(self) -> None:
         results = [("npm:a@1", Kit.decision(States.REVIEW))]
         assert "Needs review from @acme/security." in PrComment.render(
-            results, BASE, owner="acme/security"
+            results, None, owner="acme/security"
         )
         with pytest.raises(ValueError, match="GitHub user"):
-            PrComment.render(results, BASE, owner="not an owner")
+            PrComment.render(results, None, owner="not an owner")
 
 
 class TestTheNotification:

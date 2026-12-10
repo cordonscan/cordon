@@ -1444,8 +1444,9 @@ The pull-request comment for `decide --lock` output (stdin), with its REVIEW not
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
-│ --base BASE               the platform's https base URL the three links    │
-│                           use                                              │
+│ --explanation EXPLANATION the platform's explanation of the blocked        │
+│                           decision (JSON with `actions`); its console      │
+│                           links are the ones printed                       │
 │ --owner OWNER             who a REVIEW result is for: a user or `org/team` │
 │ --pr PR                   the pull request, e.g. owner/repo#12             │
 │ --notification-out NOTIFICATION_OUT                                        │

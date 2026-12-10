@@ -238,6 +238,14 @@ class AgentHook:
             body["permissionDecisionReason"] = reason
         return {"hookSpecificOutput": body}
 
+    @staticmethod
+    def _ways(runtime: CordonRuntime, outcome: Outcome) -> str:
+        """What the platform says a person can do about the block, as it says it (`PlatformActions`); nothing when it gave no explanation."""
+        from cordon_scanner.cloud.agent.explain.platform_actions import PlatformActions
+
+        lines = PlatformActions.lines(runtime.explanation(outcome.resolution.artifact()))
+        return " To contest this:\n" + "\n".join(lines) if lines else ""
+
     @classmethod
     def respond(
         cls,
@@ -290,6 +298,7 @@ class AgentHook:
         message = (
             f"Cordon denied this {call.what.replace('_', ' ')}: {decision.summary_line} ({codes})."
         )
+        message += cls._ways(runtime, outcome)
         if call.what == "use_mcp_tool":
             changed = RugPull.record(store, call.reference)
             message += (

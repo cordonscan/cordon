@@ -414,7 +414,7 @@ class ScanCommand:
             print(f"\nFAILED: {verdict.reason}", file=sys.stderr)
             from cordon_scanner.cli.commands.scan.contest import ContestWays
 
-            contest = ContestWays.render(verdict.decision, target.name or str(target))
+            contest = ContestWays.render(verdict.decision)
             if contest:
                 print(contest, file=sys.stderr)
         channels, triggers = notify

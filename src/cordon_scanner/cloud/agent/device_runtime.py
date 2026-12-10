@@ -94,8 +94,9 @@ class DeviceRuntime:
             signer=DeviceSigning.usable(store, directory, root, tenant, now),
         )
         local.resume(now)
+        explained: dict[str, Any] = {}
         asked = (
-            CloudDecisions.source(pinned, now, cloud, DecisionDelegation.stored(store))
+            CloudDecisions.source(pinned, now, cloud, DecisionDelegation.stored(store), explained)
             if cloud is not None
             else None
         )
@@ -109,6 +110,7 @@ class DeviceRuntime:
                 scan=cls.scan(store, held),
                 provenance=cls.provenance(held),
                 cloud=asked,
+                explain=lambda artifact: explained.get(str(artifact.digest)),
                 rules_version=RULES_VERSION,
             ),
         ), store
