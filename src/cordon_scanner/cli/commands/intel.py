@@ -26,6 +26,15 @@ class IntelCommand:
             "update", help="verify and apply the latest signed feed now"
         )
         intel_update.add_argument("--json", action="store_true", help="print as JSON")
+        intel_import = intel.add_parser(
+            "import",
+            help=(
+                "apply an offline feed bundle (the directory the feed's origin exported) to "
+                "an air-gapped install: verified against the pinned root, no network"
+            ),
+        )
+        intel_import.add_argument("directory", type=Path, help="the exported feed directory")
+        intel_import.add_argument("--json", action="store_true", help="print as JSON")
         intel_acquire = intel.add_parser(
             "acquire",
             help=(
@@ -51,11 +60,13 @@ class IntelCommand:
         from cordon_scanner.intel.malware import feed
 
         action = getattr(args, "intel_command", None)
-        if action not in ("status", "update", "acquire"):
-            print(f"{PROGRAM}: intel needs status, update or acquire", file=sys.stderr)
+        if action not in ("status", "update", "acquire", "import"):
+            print(f"{PROGRAM}: intel needs status, update, import or acquire", file=sys.stderr)
             return int(ExitCode.CONFIG_ERROR)
         if action == "acquire":
             return cls.acquire(args)
+        if action == "import":
+            return cls.import_bundle(args)
         if action == "update" and feed.FeedClient.offline_requested():
             raise ConfigError("CORDON_OFFLINE is set, so the feed will not be fetched")
 
@@ -87,6 +98,38 @@ class IntelCommand:
             if not args.json and not current.error:
                 print("note:    no source could refresh the intel", file=sys.stderr)
             return int(ExitCode.SCANNER_ERROR)
+        return int(ExitCode.CLEAN)
+
+    @classmethod
+    def import_bundle(cls, args: argparse.Namespace) -> int:
+        """Apply an exported feed directory. Works under CORDON_OFFLINE: it is the one way in for a site with no route out.
+
+        Everything `intel update` checks is checked here (the pinned root, signatures, pins, expiry, no rollback), because the same
+        `Feed.update` runs; only where the bytes come from differs. A bundle that fails any check changes nothing and exits non-zero.
+        """
+        import json as _json
+
+        from cordon_scanner.intel.base import IntelUpdates
+        from cordon_scanner.intel.malware.feed import Feed, FeedError
+        from cordon_scanner.intel.malware.feed_directory import FeedDirectory
+
+        base = Feed.default()
+        if not base.enabled:
+            raise ConfigError(
+                "no feed root is pinned in this build, so a bundle cannot be verified"
+            )
+        if not args.directory.is_dir():
+            raise ConfigError(f"{args.directory} is not a directory")
+        try:
+            state = FeedDirectory(args.directory).feed(base).update()
+        except FeedError as exc:
+            print(f"{PROGRAM}: the bundle was not applied: {exc}", file=sys.stderr)
+            return int(ExitCode.SCANNER_ERROR)
+        IntelUpdates.bump()
+        if args.json:
+            print(_json.dumps({"applied": True, "serial": state.serial}, sort_keys=True))
+        else:
+            print(f"applied the offline bundle (serial {state.serial})")
         return int(ExitCode.CLEAN)
 
     @classmethod

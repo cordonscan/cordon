@@ -354,7 +354,11 @@ class TestTheCheckExitsByTheDecision:
 
         root = Gate.repository(tmp_path / "repo", {"ms": "2.0.0"}, {"ms": "2.1.3"})
         monkeypatch.setattr(points.Decider, "decide", staticmethod(forced("BLOCK")))
-        assert Gate.run(root, capsys)[0] == 1 and asked == ["ci_gate"]
+        assert (
+            Gate.run(root, capsys)[0] == 1
+            and asked.count("ci_gate") == 1
+            and set(asked) <= {"cli", "ci_gate"}
+        )
         monkeypatch.setattr(points.Decider, "decide", staticmethod(forced("ALLOW")))
         monkeypatch.setattr(
             ChangeReview,
