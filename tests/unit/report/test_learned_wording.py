@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from cordon_scanner import Scanner
 from cordon_scanner.engine.registry import Registry
 from cordon_scanner.foundation.config.settings import Config
@@ -48,32 +50,43 @@ class TestALearnedFindingIsNeverWordedAsConfirmed:
         assert learned.assurance == SAID and other.assurance is None
         assert learned.to_dict()["assurance"] == SAID and "assurance" not in other.to_dict()
 
-    def test_every_surface_that_lists_findings_says_so_for_a_learned_one_only(
-        self, tmp_path: Path
+    @pytest.mark.parametrize("reporter", ["text", "json", "sarif", "markdown", "github"])
+    def test_each_surface_says_so_for_a_learned_one_only(
+        self, tmp_path: Path, reporter: str
     ) -> None:
         learned, other = (
             Kit.result(tmp_path, "LEARNED.X.001"),
             Kit.result(tmp_path, "MALWARE.X.001"),
         )
-        for reporter in ("text", "json", "sarif", "markdown", "github"):
-            assert SAID in Kit.render(reporter, learned).lower().replace(
-                "suspected, machine-made", SAID
-            ), reporter
-            assert SAID not in Kit.render(reporter, other).lower(), reporter
+        assert SAID in Kit.render(reporter, learned).lower().replace(
+            "suspected, machine-made", SAID
+        )
+        assert SAID not in Kit.render(reporter, other).lower()
 
 
 class TestEverySurfaceSaysHowToHoldOrReportIt:
-    def test_every_surface_carries_the_same_hint_for_a_learned_finding_only(
-        self, tmp_path: Path
+    @pytest.mark.parametrize("reporter", ["text", "json", "sarif", "markdown", "github"])
+    def test_each_surface_carries_the_same_hint_for_a_learned_finding_only(
+        self, tmp_path: Path, reporter: str
     ) -> None:
         learned = Kit.result(tmp_path, "LEARNED.X.001")
         other = Kit.result(tmp_path, "MALWARE.X.001")
         hint = learned.findings[0].assurance_hint
         assert hint and "suppress add LEARNED.X.001" in hint and "Report action" in hint
         assert other.findings[0].assurance_hint is None
-        for reporter in ("text", "json", "sarif", "markdown", "github"):
-            assert "suppress add LEARNED.X.001" in Kit.render(reporter, learned), reporter
-            assert "suppress add" not in Kit.render(reporter, other), reporter
+        assert "suppress add LEARNED.X.001" in Kit.render(reporter, learned)
+        assert "suppress add" not in Kit.render(reporter, other)
+
+    def test_the_compact_text_says_it_once_in_the_summary(self, tmp_path: Path) -> None:
+        learned = Kit.result(tmp_path, "LEARNED.X.001")
+        assert Kit.render("text", learned).count("suppress add LEARNED.X.001") == 1
+
+    def test_the_verbose_text_says_it_under_each_learned_finding(self, tmp_path: Path) -> None:
+        learned = Kit.result(tmp_path, "LEARNED.X.001")
+        out = b"".join(
+            Registry().reporter("text").render(learned, ReportOptions(color=False, verbose=True))
+        ).decode()
+        assert out.count("suppress add LEARNED.X.001") >= len(learned.findings)
 
 
 class TestAHeldRuleSaysWhoHoldsItUntilWhen:
