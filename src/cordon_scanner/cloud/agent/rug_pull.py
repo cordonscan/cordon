@@ -95,9 +95,6 @@ class RugPull:
     @classmethod
     def scan(cls, store: LocalStore) -> Callable[[ArtifactRef], ScanEvidence | None]:
         """The scan source: the finding the sweep made for a server, and nothing for any other artifact (which stays unscanned)."""
-        from cordon_scanner.detect.agents.mcp_servers.live import LiveMcpDetector
-
-        rule = next(r for r in LiveMcpDetector.declared_rules() if r.id == RULE)
 
         def scanned(artifact: ArtifactRef) -> ScanEvidence | None:
             if (
@@ -105,6 +102,9 @@ class RugPull:
                 or cls.record(store, artifact.subject_id[4:]) is None
             ):
                 return None
+            from cordon_scanner.detect.agents.mcp_servers.live import LiveMcpDetector
+
+            rule = next(r for r in LiveMcpDetector.declared_rules() if r.id == RULE)
             fact = FindingFact(
                 rule_id=RULE,
                 severity=rule.severity.name.lower(),

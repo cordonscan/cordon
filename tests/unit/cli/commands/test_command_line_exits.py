@@ -23,7 +23,9 @@ class Exits:
         def ends(args: argparse.Namespace) -> int:
             raise error
 
-        monkeypatch.setattr(main_module.ScanCommand, "run", staticmethod(ends))
+        from cordon_scanner.cli.commands.scan.command import ScanCommand
+
+        monkeypatch.setattr(ScanCommand, "run", staticmethod(ends))
         return CommandLine.run(["scan", "."])
 
 
@@ -43,8 +45,8 @@ class TestHowItEnds:
     def test_a_command_no_handler_takes_is_a_usage_error(self, monkeypatch, capsys) -> None:
         real = main_module.CommandParser.build
 
-        def build() -> argparse.ArgumentParser:
-            parser = real()
+        def build(selected: str | None = None) -> argparse.ArgumentParser:
+            parser = real(selected)
             parser.parse_args = lambda argv=None: argparse.Namespace(command="nope")  # type: ignore[method-assign]
             return parser
 

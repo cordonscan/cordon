@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -26,6 +28,7 @@ import pytest
 
 from cordon_scanner.cloud.agent.collection_status import STORE_FOLDER
 from kits.bundle_kit import Kit, Platform
+from unit.cli.command_table.test_fast_start import Fresh
 from unit.cli.test_policy_pull import Pull, Site
 
 CALLS = int(os.environ.get("CORDON_HOOK_CALLS", "1000"))
@@ -80,6 +83,23 @@ class FakePlatform:
         self.server.server_close()
 
 
+class Installed:
+    """The scanner as an installed one is: its files on a local disk, not on the test run's bind mount, where every import's file lookups
+    cost many times what they do for a user. Copied once, into the system's temporary folder."""
+
+    @staticmethod
+    def path() -> Path:
+        import cordon_scanner
+
+        target = Path(tempfile.gettempdir()) / f"cordon-installed-{os.getpid()}"
+        if not target.exists():
+            source = Path(cordon_scanner.__file__).parent
+            shutil.copytree(
+                source, target / "cordon_scanner", ignore=shutil.ignore_patterns("__pycache__")
+            )
+        return target
+
+
 class Device:
     @staticmethod
     def pulled(config: Path) -> None:
@@ -102,17 +122,21 @@ class Device:
         )
 
     @staticmethod
-    def call(config: Path, url: str) -> tuple[float, int, str]:
+    def call(config: Path, url: str, bytecode: bool = True) -> tuple[float, int, str]:
         environment = {
-            **os.environ,
+            **Fresh.clean_environment(),
             "CORDON_CONFIG_DIR": str(config),
             "CORDON_CLOUD_URL": url,
             "CORDON_DEVICE_TOKEN": "device-token",
             "PYTHONPYCACHEPREFIX": str(config / "pyc"),
+            "PYTHONPATH": str(Installed.path()),
         }
         environment.pop(
             "PYTHONDONTWRITEBYTECODE", None
-        )  # an installed scanner has its bytecode; the test harness sets this
+        )  # the test run sets it; an installed scanner has its bytecode
+        if not bytecode:
+            environment.pop("PYTHONPYCACHEPREFIX")
+            environment["PYTHONDONTWRITEBYTECODE"] = "1"
         hook_input = json.dumps(
             {
                 "session_id": "s",
@@ -165,24 +189,31 @@ class TestTheWholeHookCall:
 
     @pytest.mark.slow
     @pytest.mark.perf
-    @pytest.mark.xfail(
-        strict=True,
-        reason="BP-12-13 measured: p95 913 ms over 20 calls in the test container (3,342 ms over 1,000 without bytecode); a bare "
-        "interpreter start is 180-250 ms there and `import cordon_scanner` plus cli.main add 350 ms (rules, ecosystems registry, "
-        "every command). Passes when the hook has a fast start path.",
-    )
-    def test_p95_over_a_thousand_whole_calls_is_under_the_budget(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("bytecode", [True, False], ids=["as_installed", "no_bytecode"])
+    def test_p95_over_a_thousand_whole_calls_is_under_the_budget(
+        self, tmp_path: Path, bytecode: bool, record_property: Any
+    ) -> None:
+        """As installed (bytecode compiled, the way pip installs it) the budget holds over 1,000 calls. With no bytecode (a read-only
+        install that cannot cache it, 50 calls) the p95 is only reported: it is the cost of compiling the modules on every start."""
         Device.pulled(tmp_path)
+        calls = CALLS if bytecode else min(CALLS, 50)
         took: list[float] = []
         with FakePlatform() as platform:
             Device.call(
-                tmp_path, platform.url
-            )  # the first start fills the bytecode cache; it is not one of the thousand
-            for _ in range(CALLS):
-                seconds, code, _ = Device.call(tmp_path, platform.url)
+                tmp_path, platform.url, bytecode
+            )  # the first start fills the bytecode cache; it is not one of the calls
+            for _ in range(calls):
+                seconds, code, _ = Device.call(tmp_path, platform.url, bytecode)
                 assert code == 0
                 took.append(seconds)
-            trips = [Device.round_trip(platform.url) for _ in range(CALLS)]
-        assert len(platform.asked) == CALLS
+            trips = [Device.round_trip(platform.url) for _ in range(calls)]
+        assert len(platform.asked) == calls
         p95 = Device.p95(took) + Device.p95(trips)
-        assert p95 < BUDGET_S, f"p95 {p95 * 1000:.0f} ms (processes plus the platform round trip)"
+        record_property("p95_ms", round(p95 * 1000))
+        print(
+            f"p95 {p95 * 1000:.0f} ms over {calls} calls ({'as installed' if bytecode else 'no bytecode'})"
+        )
+        if bytecode:
+            assert p95 < BUDGET_S, (
+                f"p95 {p95 * 1000:.0f} ms (processes plus the platform round trip)"
+            )

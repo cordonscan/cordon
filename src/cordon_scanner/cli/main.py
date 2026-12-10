@@ -26,29 +26,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from cordon_scanner.cli.commands.account.login import LoginCommand
-from cordon_scanner.cli.commands.account.logout import LogoutCommand
-from cordon_scanner.cli.commands.account.whoami import WhoamiCommand
-from cordon_scanner.cli.commands.advisories import AdvisoriesCommand
-from cordon_scanner.cli.commands.agent import AgentCommand
-from cordon_scanner.cli.commands.baseline import BaselineCommand
-from cordon_scanner.cli.commands.bundle import BundleCommand
-from cordon_scanner.cli.commands.config import ConfigCommand
-from cordon_scanner.cli.commands.decision.decide import DecideCommand
-from cordon_scanner.cli.commands.decision.pr_comment import PrCommentCommand
-from cordon_scanner.cli.commands.facts.command import FactsCommand
-from cordon_scanner.cli.commands.guard import GuardCommand
-from cordon_scanner.cli.commands.integrate.command import IntegrateCommand
-from cordon_scanner.cli.commands.intel import IntelCommand
-from cordon_scanner.cli.commands.inventory import InventoryCommand
-from cordon_scanner.cli.commands.notify import NotifyCommand
-from cordon_scanner.cli.commands.policy import PolicyCommand
-from cordon_scanner.cli.commands.report import ReportCommand
-from cordon_scanner.cli.commands.rules import RulesCommand
-from cordon_scanner.cli.commands.runner import RunnerCommand
-from cordon_scanner.cli.commands.sbom import SbomCommand
-from cordon_scanner.cli.commands.scan.command import ScanCommand
-from cordon_scanner.cli.commands.verify_install import VerifyInstallCommand
+from cordon_scanner.cli.command_table import CommandTable
 from cordon_scanner.cli.help import GroupHelp, HelpCommand
 from cordon_scanner.cli.parser import CommandParser
 from cordon_scanner.foundation.errors import CordonError, ExitCode
@@ -86,26 +64,33 @@ class CommandLine:
     """
 
     @staticmethod
+    def _named(arguments: list[str]) -> str | None:
+        """The command the line names, when it is one the table can build alone: the first word, if it is not an option, `help` or
+        `completion` (which print the whole parser) and is a command of the table. Otherwise None, and the whole parser is built."""
+        first = arguments[0] if arguments else ""
+        if first in CommandTable.WHOLE or CommandTable.group(first) is None:
+            return None
+        return first
+
+    @staticmethod
     def _front_end(arguments: list[str]) -> int | None:
         """A command that takes the rest of the command line whole, before argparse sees it: `npm`
         and `pip` (the tool's own flags), and any front end a plugin registers (`mcp`)."""
-        from cordon_scanner.cli.commands.install.command import InstallGuardCommand
+        first = arguments[:1]
+        group = CommandTable.group(first[0]) if first else None
+        if group is not None and group[1] == CommandTable.WRAPPED:
+            from cordon_scanner.cli.commands.install.command import InstallGuardCommand
 
-        if arguments[:1] and arguments[0] in InstallGuardCommand.TOOLS:
             return InstallGuardCommand.main(arguments[0], arguments[1:])
-        for front in CommandParser.front_ends():
-            if arguments[:1] == [front.NAME]:
-                code: int = front.main(arguments[1:])
-                return code
+        if first and any(first[0] == name for name, _ in CommandTable.FRONT_ENDS):
+            for front in CommandParser.front_ends():
+                if first == [front.NAME]:
+                    code: int = front.main(arguments[1:])
+                    return code
         return None
 
     @classmethod
     def run(cls, argv: Sequence[str] | None = None) -> int:
-        from cordon_scanner.cli.commands.completion import CompletionCommand
-        from cordon_scanner.cli.commands.deps import DepsCommand
-        from cordon_scanner.cli.commands.incoming import IncomingCommand
-        from cordon_scanner.cli.commands.review import ReviewCommand
-        from cordon_scanner.cli.commands.suppressions import SuppressCommand
         from cordon_scanner.engine.netguard import NetworkGuard
 
         # Before anything connects: with CORDON_PUBLIC_NETWORK_ONLY set, no name may lead inside (netguard).
@@ -114,7 +99,7 @@ class CommandLine:
         handed = cls._front_end(arguments)
         if handed is not None:
             return handed
-        parser = CommandParser.build()
+        parser = CommandParser.build(cls._named(arguments))
         args = parser.parse_args(argv)
         if not args.command:
             parser.print_help()
@@ -124,41 +109,15 @@ class CommandLine:
             GroupHelp.show(parser, group, sys.stderr)
             return int(ExitCode.CONFIG_ERROR)
 
-        commands: dict[str, Callable[[argparse.Namespace], int]] = {
-            "scan": ScanCommand.run,
-            "inventory": InventoryCommand.run,
-            "rules": RulesCommand.run,
-            "config": ConfigCommand.run,
-            "guard": GuardCommand.run,
-            "baseline": BaselineCommand.run,
-            "bundle": BundleCommand.run,
-            "policy": PolicyCommand.run,
-            "decide": DecideCommand.run,
-            "pr-comment": PrCommentCommand.run,
-            "report": ReportCommand.run,
-            "advisories": AdvisoriesCommand.run,
-            "intel": IntelCommand.run,
-            "notify": NotifyCommand.run,
-            "facts": FactsCommand.run,
-            "login": LoginCommand.run,
-            "logout": LogoutCommand.run,
-            "runner": RunnerCommand.run,
-            "agent": AgentCommand.run,
-            "whoami": WhoamiCommand.run,
-            "sbom": SbomCommand.run,
-            "integrate": IntegrateCommand.run,
-            "verify": VerifyInstallCommand.run,
-            "deps": DepsCommand.run,
-            "review": ReviewCommand.run,
-            "clone": IncomingCommand.run_clone,
-            "pull": IncomingCommand.run_pull,
-            "suppress": SuppressCommand.run,
-            "help": functools.partial(HelpCommand.run, parser=parser),
-            "completion": functools.partial(
-                CompletionCommand.run, parser=parser, program=cls.PROGRAM
-            ),
-        }
-        handler = commands.get(args.command)
+        handler: Callable[[argparse.Namespace], int] | None
+        if args.command == "help":
+            handler = functools.partial(HelpCommand.run, parser=parser)
+        elif args.command == "completion":
+            from cordon_scanner.cli.commands.completion import CompletionCommand
+
+            handler = functools.partial(CompletionCommand.run, parser=parser, program=cls.PROGRAM)
+        else:
+            handler = CommandTable.handler(args.command)
         if handler is None:
             parser.print_help(sys.stderr)
             return int(ExitCode.CONFIG_ERROR)

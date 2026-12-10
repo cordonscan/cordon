@@ -29,7 +29,6 @@ from cordon_scanner.contracts.digests import ArtifactDigests
 from cordon_scanner.decide.decision.compiler import PolicyCompiler
 from cordon_scanner.decide.decision.policy_source import PolicySource
 from cordon_scanner.decide.resolve.resolution import Resolution
-from cordon_scanner.ecosystems.specs.install_specs import InstallSpec
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -139,6 +138,8 @@ class DeviceRuntime:
 
         def resolve(reference: str) -> Resolution:
             ecosystem, _, spec = reference.partition(":")
+            from cordon_scanner.ecosystems.specs.install_specs import InstallSpec
+
             name, version = InstallSpec.split(ecosystem, spec)
             try:
                 found = archive(ecosystem, name, version)
