@@ -1029,6 +1029,7 @@
     "report/base": "report/base",
     "report/claims": "report/claims",
     "report/codeclimate": "report/codeclimate",
+    "report/gitlab_sast": "report/gitlab_sast",
     "report/facts": "report/facts",
     "report/github": "report/github",
     "report/json_": "report/json_",

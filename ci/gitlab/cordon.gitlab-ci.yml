@@ -43,6 +43,7 @@
     reports:
       junit: cordon-junit.xml
       codequality: gl-code-quality-report.json
+      sast: gl-sast-report.json
 
 cordon:scan:
   extends: .cordon
@@ -59,7 +60,8 @@ cordon:scan:
         --format sarif:cordon.sarif \
         --format json:cordon-result.json \
         --format junit:cordon-junit.xml \
-        --format codeclimate:gl-code-quality-report.json
+        --format codeclimate:gl-code-quality-report.json \
+        --format gitlab:gl-sast-report.json
       [ "$CORDON_UPLOAD" = "true" ] && set -- "$@" --upload
       cordon-scanner "$@"
   rules:
