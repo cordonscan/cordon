@@ -212,6 +212,7 @@ class AgentHook:
         *,
         online: bool,
         capabilities: tuple[str, ...] | None = None,
+        product: str = "",
     ) -> Outcome:
         return runtime.run(
             call.resolver,
@@ -220,12 +221,28 @@ class AgentHook:
             clock,
             environment=environment,
             scope_path=scope_path,
-            actor=ACTOR,
+            actor=f"{ACTOR}:{product}" if product else ACTOR,
             online=online,
             capabilities=capabilities,
         )
 
     DENIED: ClassVar[tuple[str, ...]] = ("BLOCK", "REVIEW")
+
+    @staticmethod
+    def capabilities(
+        declared: tuple[str, ...] | None, exercised: tuple[str, ...] | None
+    ) -> tuple[str, ...] | None:
+        """What the call is decided on: the capabilities the agent's registry record declares together with the ones this
+        call exercises, so the ceiling (R602) is left when either set leaves it. With no declaration, a call that
+        exercises nothing the vocabulary names adds nothing either: unknown (None), never an empty list, which would say
+        the agent declares nothing."""
+        from cordon_scanner.decide.decision.capabilities import AgentCapabilities
+
+        if declared is None and not exercised:
+            return None
+        both = set(declared or ()) | set(exercised or ())
+        named = tuple(name for name in AgentCapabilities.NAMES if name in both)
+        return named + tuple(sorted(both - set(named)))
 
     @staticmethod
     def _platform_holds_the_facts(runtime: CordonRuntime, outcome: Outcome) -> bool:
@@ -263,6 +280,7 @@ class AgentHook:
         product the hook speaks for: the capabilities its registry record declares (`AgentDeclarations`) are decided
         on, locally and by the platform."""
         from cordon_scanner.cloud.agent.agent_declarations import AgentDeclarations
+        from cordon_scanner.cloud.agent.capabilities.call_capabilities import CallCapabilities
         from cordon_scanner.cloud.agent.rug_pull import RugPull
 
         call = AgentCalls.of(hook_input)
@@ -270,15 +288,31 @@ class AgentHook:
             call = AgentCall("use_mcp_tool", "mcp_tool", held)
         if call is None:
             return cls.answer("allow")
-        declared = AgentDeclarations.of(runtime.held, product)
+        capabilities = cls.capabilities(
+            AgentDeclarations.of(runtime.held, product), CallCapabilities.of(call, hook_input)
+        )
         outcome = cls._ask(
-            runtime, call, clock, environment, scope_path, online=False, capabilities=declared
+            runtime,
+            call,
+            clock,
+            environment,
+            scope_path,
+            online=False,
+            capabilities=capabilities,
+            product=product,
         )
         if retry_online and (
             outcome.decision.state in cls.DENIED or cls._platform_holds_the_facts(runtime, outcome)
         ):
             outcome = cls._ask(
-                runtime, call, clock, environment, scope_path, online=True, capabilities=declared
+                runtime,
+                call,
+                clock,
+                environment,
+                scope_path,
+                online=True,
+                capabilities=capabilities,
+                product=product,
             )
         decision = outcome.decision
         HookObservations.record(store, hook_input, outcome, clock)
