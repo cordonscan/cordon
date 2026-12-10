@@ -156,3 +156,18 @@ class TestNestedTemplatesCostWhatFlatOnesCost:
         one = Tokens.seconds(self.sized(self.NESTED, 1))
         five = Tokens.seconds(self.sized(self.NESTED, 5))
         assert five <= 3 * 5 * one, (one, five)
+
+
+class TestAQuotedStringEndsAtItsLine:
+    """A double or single quoted string that reaches a newline is unterminated: what it held is not code, and the scan
+    goes on after it. These are the tokens the character-by-character scanner gave."""
+
+    @pytest.mark.parametrize("quote", ['"', "'"])
+    def test_an_unterminated_string_stops_at_the_newline(self, quote: str) -> None:
+        text = f"a = {quote}x\ny{quote};\nb = 1;"
+        got = [(t.kind, t.value) for t in JsEval.tokens(text, templates=True)]
+        assert got == [("name", "a"), ("punct", "="), ("name", "y"), ("name", "b"), ("punct", "="), ("num", 1), ("punct", ";")]
+
+    def test_an_escaped_backslash_does_not_carry_the_string_past_the_newline(self) -> None:
+        got = [(t.kind, t.value) for t in JsEval.tokens('f("a\\\\\n b", c);', templates=True)]
+        assert got == [("name", "f"), ("punct", "("), ("name", "b")]
