@@ -80,12 +80,14 @@ class CallCapabilities:
     @classmethod
     def of(cls, call: AgentCall, hook_input: Mapping[str, Any]) -> tuple[str, ...] | None:
         """The capabilities the call exercises, or None when they cannot be read."""
-        from cordon_scanner.detect.agents.declared.configuration import DeclaredConfiguration
-
         if call.what == "run_command":
             return cls.COMMAND
         if call.what == "install":
             return cls.INSTALL
+        if call.what not in ("add_mcp", "load_skill"):
+            return None
+        from cordon_scanner.detect.agents.declared.configuration import DeclaredConfiguration
+
         if call.what == "add_mcp":
             return cls.of_readings(DeclaredConfiguration.of_server(cls.server(call.reference)))
         if call.what == "load_skill":

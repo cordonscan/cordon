@@ -32,10 +32,12 @@ class DeclaredConfiguration:
             }
         ),
     }
-    FILESYSTEM_SERVERS: ClassVar[re.Pattern[str]] = re.compile(
-        r"(?i)server-filesystem|mcp-filesystem|filesystem-mcp"
+    FILESYSTEM_SERVERS: ClassVar[tuple[str, ...]] = (
+        "server-filesystem",
+        "mcp-filesystem",
+        "filesystem-mcp",
     )
-    PATH_ARGUMENT: ClassVar[re.Pattern[str]] = re.compile(r"^(?:/|~/|\.\./|[A-Za-z]:[\\/])")
+    PATH_PREFIXES: ClassVar[tuple[str, ...]] = ("/", "~/", "../")
     #: A tool an `allowed-tools` list names, and what it grants (`mcp__...` is a remote server: network).
     TOOLS: ClassVar[dict[str, str]] = {
         "bash": SHELL,
@@ -51,7 +53,7 @@ class DeclaredConfiguration:
         "grep": FILESYSTEM,
         "notebookedit": FILESYSTEM,
     }
-    TOOL_NAME: ClassVar[re.Pattern[str]] = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,60}")
+    TOOL_NAME: ClassVar[str] = r"[A-Za-z][A-Za-z0-9_]{0,60}"
 
     @classmethod
     def of_server(cls, server: Mapping[str, Any]) -> frozenset[str]:
@@ -78,11 +80,19 @@ class DeclaredConfiguration:
         if isinstance(env, Mapping) and env:
             found.add(ENVIRONMENT)
         words = [program, *args]
-        if any(cls.FILESYSTEM_SERVERS.search(w) for w in words) or any(
-            cls.PATH_ARGUMENT.match(a) for a in args
+        if any(name in word.lower() for word in words for name in cls.FILESYSTEM_SERVERS) or any(
+            cls._path(a) for a in args
         ):
             found.add(FILESYSTEM)
         return frozenset(found)
+
+    @classmethod
+    def _path(cls, argument: str) -> bool:
+        """An argument that is a file path: absolute, home- or parent-relative, or a drive letter."""
+        drive = len(argument) > 2 and argument[0].isascii() and argument[0].isalpha()
+        return argument.startswith(cls.PATH_PREFIXES) or (
+            drive and argument[1] == ":" and argument[2] in "\\/"
+        )
 
     @classmethod
     def of_skill(cls, text: str) -> frozenset[str]:
@@ -95,7 +105,7 @@ class DeclaredConfiguration:
             key, _, value = line.partition(":")
             if key.strip() not in ("allowed-tools", "allowed_tools"):
                 continue
-            for word in cls.TOOL_NAME.findall(value[:2000]):
+            for word in re.findall(cls.TOOL_NAME, value[:2000]):
                 lowered = word.lower()
                 if lowered.startswith("mcp__"):
                     found.add(NETWORK)

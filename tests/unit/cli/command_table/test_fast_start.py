@@ -265,3 +265,12 @@ class TestTheHookStartsLight:
         modules = self.modules(tmp_path, "claude mcp add files -- npx -y @acme/files")
         assert "cordon_scanner.cloud.agent.device_runtime" in modules, "the call was gated"
         assert not self.offenders(modules)
+
+    @pytest.mark.parametrize("command", ["ls -la", "npm install left-pad"])
+    def test_a_command_or_an_install_loads_nothing_of_the_declaration_reader(
+        self, tmp_path: Path, command: str
+    ) -> None:
+        modules = self.modules(tmp_path, command)
+        assert "cordon_scanner.cloud.agent.device_runtime" in modules, "the call was gated"
+        assert "cordon_scanner.cloud.agent.capabilities.call_capabilities" in modules
+        assert not Fresh.loaded(modules, "cordon_scanner.detect")
