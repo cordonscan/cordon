@@ -17,7 +17,7 @@ from cordon_scanner.cloud.agent.cloud_decisions import CloudDecisions
 from cordon_scanner.cloud.agent.collection_status import CollectionStatus
 from cordon_scanner.cloud.agent.decision_delegation import DecisionDelegation
 from cordon_scanner.cloud.agent.device_runtime import PINS, DeviceRuntime
-from cordon_scanner.cloud.agent.feed_serials import FeedSerials
+from cordon_scanner.cloud.agent.feed.feed_serials import FeedSerials
 from cordon_scanner.cloud.agent.rug_pull import RugPull
 from cordon_scanner.cloud.auth import CREDENTIALS_NAME, CloudAuth, Credentials
 from cordon_scanner.cloud.bundle_chain import BundleChain, BundleError

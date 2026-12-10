@@ -10,7 +10,7 @@ from typing import ClassVar
 import pytest
 
 from cordon_scanner.cloud import CloudError
-from cordon_scanner.cloud.agent.feed_serials import KIND, PATH, FeedSerials
+from cordon_scanner.cloud.agent.feed.feed_serials import KIND, PATH, FeedSerials
 from cordon_scanner.cloud.local_store import LocalStore
 from kits.bundle_kit import T0
 

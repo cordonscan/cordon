@@ -34,8 +34,9 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, NamedTuple
 from cordon_scanner.cloud.agent.canary_counts import KIND as CANARY_KIND
 from cordon_scanner.cloud.agent.canary_counts import CanaryCounts
 from cordon_scanner.cloud.agent.decision_envelope import DecisionEnvelope
-from cordon_scanner.cloud.agent.feed_serials import KIND as FEED_KIND
-from cordon_scanner.cloud.agent.feed_serials import FeedSerials
+from cordon_scanner.cloud.agent.feed.feed_identity import FeedIdentity
+from cordon_scanner.cloud.agent.feed.feed_serials import KIND as FEED_KIND
+from cordon_scanner.cloud.agent.feed.feed_serials import FeedSerials
 from cordon_scanner.cloud.agent.rule_breaker import RuleBreaker
 from cordon_scanner.cloud.bundle_chain import BundleChain, BundleError, BundleRefused
 from cordon_scanner.cloud.bundle_loosening import Granted, Loosening
@@ -46,7 +47,6 @@ from cordon_scanner.decide.decision.records import DecisionError, Instants
 from cordon_scanner.decide.decision.table import CompiledPolicy
 from cordon_scanner.decide.decision.v2 import DecisionV2
 from cordon_scanner.decide.points import PointRuntime
-from cordon_scanner.rules.feed_gaps import FeedGaps
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -253,7 +253,7 @@ class LocalRuntime:
         Called when a session starts (a bundle accepted or resumed), so the sighting is queued ahead of the session's decisions."""
         if self._store is None:
             return False
-        return FeedSerials.queue(self._store, FeedGaps.feed(), clock)
+        return FeedSerials.queue(self._store, FeedIdentity.of(self._store, clock).feed, clock)
 
     def note_scan(self, decision: Decision, evidence: EvidenceSet, clock: datetime) -> None:
         """Count a scan this runtime decided: for the circuit breaker (which delivered rules blocked it) and, where this install
@@ -261,10 +261,8 @@ class LocalRuntime:
         if self._store is None:
             return
         if self._delivered is None:
-            self._delivered, self._canary = (
-                FeedGaps.delivered_rule_ids(),
-                FeedGaps.canary_in_force(),
-            )
+            identity = FeedIdentity.of(self._store, clock)
+            self._delivered, self._canary = identity.delivered, identity.canary
         blocked = {finding.rule_id for finding in evidence.findings} if decision.blocked else set()
         RuleBreaker(self._store).record(clock, blocked & self._delivered)
         CanaryCounts(self._store).record(clock, self._canary or {}, blocked)
@@ -487,7 +485,7 @@ class LocalRuntime:
             "digest": artifact.digest,
             "version": artifact.version,
             "decision": decision.to_json(),
-            "feed": FeedGaps.feed(),
+            "feed": FeedIdentity.of(self._store).feed,
         }
         signed = self._signer is not None and artifact.digest is not None
         if signed:

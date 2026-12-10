@@ -16,6 +16,7 @@ import cordon_scanner
 from cordon_scanner.cli.command_table import CommandTable
 from cordon_scanner.cli.commands.install.command import InstallGuardCommand
 from cordon_scanner.cli.parser import CommandParser
+from support import ROOT
 
 HEAVY = (
     "cordon_scanner.rules",
@@ -48,22 +49,84 @@ class Fresh:
             code
             + "\nimport json, sys\nprint(json.dumps(sorted(m for m in sys.modules if m.startswith('cordon_scanner'))))\n"
         )
+        env = {
+            **Fresh.clean_environment(),
+            "CORDON_CONFIG_DIR": str(
+                config or Path(os.environ.get("TMPDIR", "/tmp")) / "cordon-fast-start"
+            ),
+            **({"CORDON_CACHE_DIR": str(config / "cache")} if config else {}),
+        }
         done = subprocess.run(
             [sys.executable, "-c", script],
             input=stdin,
             capture_output=True,
             text=True,
-            env={
-                **Fresh.clean_environment(),
-                "CORDON_CONFIG_DIR": str(
-                    config or Path(os.environ.get("TMPDIR", "/tmp")) / "cordon-fast-start"
-                ),
-            },
+            env=Fresh.keyed(config, env) if config else env,
             check=False,
             timeout=60,
         )
         assert done.returncode in (0, 2), done.stderr
         return set(json.loads(done.stdout.strip().splitlines()[-1]))
+
+    DELIVER = (
+        "from cordon_scanner.intel.malware.feed_rules import FeedRules\n"
+        "from cordon_scanner.rules.feed_gaps import FeedGaps\n"
+        "FeedRules.install(open({archive!r}, 'rb').read())\n"
+        "print(len(FeedGaps.feed()['packs']))\n"  # the packs that load, not the ones the index lists
+    )
+    LANE = ROOT / "tests" / "unit" / "intel" / "malware" / "rule_lane" / "rules-live.tar.gz"
+    """The rule lane's live archive: a pack the scanner's emitter wrote, signed by the gate and the pack signer with test keys."""
+    LAB = "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+    SIGNER = "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce"
+
+    SHIM = (
+        "import os\nfrom pathlib import Path\nfrom cordon_scanner.foundation.paths import StatePaths\n"
+        "StatePaths.key_dir = staticmethod(lambda: Path(os.environ['CORDON_TEST_KEY_DIR']))\n"
+        "if os.environ.get('CORDON_TEST_PACK_KEYS'):\n"
+        "    from cordon_scanner.rules.pack_signatures import PackSignatures\n"
+        "    lab, signer = os.environ['CORDON_TEST_PACK_KEYS'].split(',')\n"
+        "    PackSignatures.LAB_KEYS, PackSignatures.PACK_KEYS = (lab,), (signer,)\n"
+    )
+
+    @staticmethod
+    def keyed(config: Path, environment: dict[str, str]) -> dict[str, str]:
+        """`environment` with the seal key in a folder of the device. The authentication key lives under the account's home, which a
+        read-only test container cannot write (every process would then seal with a key of its own and not read the feed another
+        wrote); a real install writes it once. A start-up shim sets only that folder, the cost being one small module."""
+        site = config / "site"
+        site.mkdir(parents=True, exist_ok=True)
+        (site / "sitecustomize.py").write_text(Fresh.SHIM, encoding="utf-8")
+        (config / "keys").mkdir(parents=True, exist_ok=True)
+        path = os.pathsep.join(p for p in (str(site), environment.get("PYTHONPATH", "")) if p)
+        return {
+            **environment,
+            "PYTHONPATH": path,
+            "CORDON_TEST_KEY_DIR": str(config / "keys"),
+            "CORDON_SHADOW_RULES": "1",  # the lane's live pack is a shadow pack: a device that runs shadow packs loads it
+            "CORDON_TEST_PACK_KEYS": f"{Fresh.LAB},{Fresh.SIGNER}",  # the release pins its own; the lane's packs are signed by these
+        }
+
+    @staticmethod
+    def deliver_packs(config: Path) -> None:
+        """A delivered rule-pack set in the feed folder of the device at `config`, installed (and sealed) by the scanner's own
+        installer in a child that sees the same cache directory the hook will: the feed a device in use has."""
+        config.mkdir(parents=True, exist_ok=True)
+        done = subprocess.run(
+            [sys.executable, "-c", Fresh.DELIVER.format(archive=str(Fresh.LANE))],
+            capture_output=True,
+            text=True,
+            env=Fresh.keyed(
+                config,
+                {
+                    **Fresh.clean_environment(),
+                    "CORDON_CONFIG_DIR": str(config),
+                    "CORDON_CACHE_DIR": str(config / "cache"),
+                },
+            ),
+            check=False,
+            timeout=60,
+        )
+        assert done.returncode == 0 and done.stdout.strip() == "1", done.stderr
 
     @staticmethod
     def loaded(modules: set[str], prefix: str) -> list[str]:
@@ -141,10 +204,12 @@ class TestTheHookStartsLight:
     )
 
     @staticmethod
-    def modules(tmp_path: Path, command: str) -> set[str]:
+    def modules(tmp_path: Path, command: str, packs: bool = True) -> set[str]:
         from unit.cli.commands.decision.agent_hook.test_agent_hook_process_p95 import Device
 
         Device.pulled(tmp_path)
+        if packs:
+            Fresh.deliver_packs(tmp_path)
         call = json.dumps(
             {
                 "session_id": "s",
@@ -153,7 +218,11 @@ class TestTheHookStartsLight:
                 "tool_input": {"command": command},
             }
         )
-        return Fresh.modules(TestTheHookStartsLight.HOOK.format(call=call), config=tmp_path)
+        code = TestTheHookStartsLight.HOOK.format(call=call)
+        if packs:
+            # the first call after a feed is installed works its identity out (the rules engine loads) and keeps it in the store
+            Fresh.modules(code, config=tmp_path)
+        return Fresh.modules(code, config=tmp_path)
 
     @staticmethod
     def offenders(modules: set[str]) -> dict[str, list[str]]:
