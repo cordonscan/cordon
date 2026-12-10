@@ -10,6 +10,7 @@ reasons are the verdict's `triggering` ones. `PolicyGate` stays as the reference
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
 from cordon_scanner.decide.decision.evidence import ArtifactRef
@@ -107,6 +108,37 @@ class DecidedVerdict:
             for f in result.active
             if (f.rule_id, f.location.path or None, f.location.line) in content
         )
+
+    @classmethod
+    def tripping(
+        cls, result: ScanResult, policy: Policy, point: str, today: date | None = None
+    ) -> tuple[Finding, ...]:
+        """Every finding of the result, a suppressed one too, that the policy's decision names as meeting it: the decision is asked
+        about the findings as if none were suppressed, for a caller that judges a result it does not own the suppressions of."""
+        open_result = replace(
+            result, findings=tuple(replace(f, suppressed=None) for f in result.findings)
+        )
+        keys = {
+            (f.rule_id, f.location.path or None, f.location.line)
+            for f in cls.triggering(open_result, cls.decision(open_result, policy, point, today))
+        }
+        return tuple(
+            f
+            for f in result.findings
+            if (f.rule_id, f.location.path or None, f.location.line) in keys
+        )
+
+    @classmethod
+    def unread(
+        cls, result: ScanResult, policy: Policy, point: str, today: date | None = None
+    ) -> list[tuple[str, str]]:
+        """The content gaps no unexpired acceptance covers, as the decision's R204 reasons name them."""
+        decision = cls.decision(result, policy, point, today)
+        return [
+            (item.rule_id, item.path or "")
+            for item in decision.explanation.reasons
+            if item.code == "R204" and item.rule_id
+        ]
 
     @classmethod
     def blocking(

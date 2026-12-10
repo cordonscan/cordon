@@ -121,3 +121,33 @@ class TestTheDecisionIsAskedAtThePointNamed:
         monkeypatch.setattr(Decider, "decide", classmethod(spy))
         DecidedVerdict.blocking(ScanResult(), Policy.default(), point)
         assert set(asked) == {point}
+
+
+class TestTheDependencyReadsAreTheOldGatesToo:
+    def test_the_findings_that_trip_and_the_gaps_unread_are_the_old_gates_over_the_grid(
+        self,
+    ) -> None:
+        differing: list[str] = []
+        for (rname, result), (pname, policy) in itertools.product(
+            Grid.results().items(), Grid.policies().items()
+        ):
+            old = [f for f in result.findings if PolicyGate._fails(f, policy)]
+            new = DecidedVerdict.tripping(result, policy, "cli")
+            old_gaps = PolicyGate._unaccepted_gaps(result, policy)
+            new_gaps = DecidedVerdict.unread(result, policy, "cli")
+            if [(f.rule_id, f.location.path) for f in old] != [
+                (f.rule_id, f.location.path) for f in new
+            ]:
+                differing.append(f"{rname} x {pname}: findings")
+            if sorted(old_gaps) != sorted(new_gaps):
+                differing.append(f"{rname} x {pname}: gaps {old_gaps} vs {new_gaps}")
+        assert not differing, "\n".join(differing[:10])
+
+    def test_a_suppressed_malicious_finding_still_trips_for_the_dependency_as_it_did(self) -> None:
+        finding = ScoringPolicyHelpers.make_finding(
+            "T.M", category=Category.MALICIOUS, severity=Severity.CRITICAL
+        )
+        hidden = finding.with_suppression(Grid.accepted(30))
+        result = ScanResult(findings=(hidden,))
+        assert DecidedVerdict.blocking(result, Policy.default(), "cli") == ()
+        assert DecidedVerdict.tripping(result, Policy.default(), "cli") == (hidden,)

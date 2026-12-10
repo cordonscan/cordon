@@ -49,7 +49,6 @@ class TestNoPointComputesAVerdict:
     LEGACY: ClassVar[frozenset[str]] = frozenset(
         {
             "__init__.py",
-            "cli/dependency_payload.py",
             "engine/engine.py",
         }
     )
