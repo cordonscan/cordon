@@ -8,6 +8,7 @@ is checked the same way."""
 from __future__ import annotations
 
 import copy
+from typing import ClassVar
 
 import pytest
 
@@ -18,7 +19,7 @@ from unit.decide.decision.test_golden_decisions import Computed
 
 
 class Wrapped:
-    SUBJECT = [
+    SUBJECT: ClassVar[list[dict]] = [
         {
             "name": "pkg:npm/left-pad@1.3.0",
             "digest": {"sha256": ArtifactDigests.of_bytes(b"x").removeprefix("sha256:")},
