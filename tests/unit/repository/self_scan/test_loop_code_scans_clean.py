@@ -6,7 +6,6 @@ fails on the first finding of medium severity or above, naming it."""
 
 from __future__ import annotations
 
-import pytest
 
 from cordon_scanner import Scanner
 from cordon_scanner.foundation.config.settings import Config
