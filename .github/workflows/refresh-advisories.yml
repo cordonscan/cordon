@@ -20,6 +20,11 @@ on:
     # be useful -- it needs to not be measured in release cycles.
     - cron: "0 7 * * 1"
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: "Run the refresh and its checks (no missing npm or PyPI malicious record), and push nothing"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -133,6 +138,7 @@ jobs:
           cat advisory-summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Push the refreshed data to its own branch
+        if: ${{ !inputs.check_only }}
         # Not a pull request, and the reason is a GitHub limitation rather than
         # a preference: "create a pull request" and "approve a pull request" are
         # one repository toggle. Granting it so this job can open a PR also lets
@@ -182,7 +188,7 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Say that it is waiting
-        if: steps.push.outputs.changed == 'true'
+        if: ${{ !inputs.check_only && steps.push.outputs.changed == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: chore/refresh-advisory-database
