@@ -191,7 +191,12 @@ class DeviceInventory:
             if not isinstance(server, dict):
                 continue
             url = server.get("url") or server.get("serverUrl") or server.get("httpUrl")
-            entry: dict[str, Any] = {"tool": tool, "config": logical, "name": str(name)}
+            entry: dict[str, Any] = {
+                "tool": tool,
+                "config": logical,
+                "name": str(name),
+                "digest": DeviceInventory.declaration_digest(str(name), server),
+            }
             if isinstance(url, str):
                 entry.update(transport="http", endpoint=DeviceInventory._host(url))
             elif isinstance(server.get("command"), str):
@@ -280,7 +285,13 @@ class DeviceInventory:
                 continue
             for folder in folders:
                 identifier, version = DeviceInventory._extension_identity(folder)
-                found.append(({"editor": editor, "id": identifier, "version": version}, folder))
+                entry = {"editor": editor, "id": identifier, "version": version}
+                manifest = DeviceInventory._read(folder / "package.json")
+                if manifest is not None:
+                    from cordon_scanner.contracts.digests import ArtifactDigests
+
+                    entry["digest"] = ArtifactDigests.of_bytes(manifest)
+                found.append((entry, folder))
                 if len(found) >= MAX_EXTENSIONS:
                     return found
         return found
@@ -393,12 +404,29 @@ class DeviceInventory:
         return json.dumps({"mcpServers": servers}).encode()
 
     @staticmethod
-    def with_digest(entry: dict[str, Any]) -> dict[str, Any]:
-        """`entry` and its `digest` (BP-11-2): the sha256 of the entry as it is reported, in canonical form. It is made from what leaves the
-        machine and nothing else, so it cannot carry a value the report withholds, and one MCP config or extension is one occurrence."""
+    def declaration_digest(name: str, server: dict[str, Any]) -> str:
+        """The digest of an MCP server as it is configured (BP-11-2): the sha256 of the canonical JSON (sorted keys, no spaces) of its
+        name, transport, command, arguments and URL, and of the names of its `env` and `headers` keys, sorted. Never their values, which
+        can hold secrets: the digest is the only thing of the declaration that leaves the machine, and a changed value is not a change."""
         from cordon_scanner.contracts.digests import ArtifactDigests
 
-        return {**entry, "digest": ArtifactDigests.of_bytes(ArtifactDigests.canonical_json(entry))}
+        url = server.get("url") or server.get("serverUrl") or server.get("httpUrl")
+        command = server.get("command")
+        declared: dict[str, Any] = {
+            "name": str(name),
+            "transport": "http" if isinstance(url, str) else "stdio",
+            "command": command if isinstance(command, str) else None,
+            "args": [a for a in server.get("args") or () if isinstance(a, (str, int, float))]
+            if isinstance(server.get("args"), list)
+            else [],
+            "url": url if isinstance(url, str) else None,
+        }
+        for key in ("env", "headers"):
+            value = server.get(key)
+            declared[f"{key}_keys"] = (
+                sorted(str(k) for k in value) if isinstance(value, dict) else []
+            )
+        return ArtifactDigests.of_bytes(ArtifactDigests.canonical_json(declared))
 
     @staticmethod
     def collect(
@@ -424,7 +452,9 @@ class DeviceInventory:
             from cordon_scanner.cloud.extensions.extension_integrity import InstalledExtensions
 
             findings.extend(InstalledExtensions.findings(DeviceInventory.installed_folders(home)))
-            not_verified = InstalledExtensions.not_verified(installed)
+            not_verified = InstalledExtensions.not_verified(
+                [{k: v for k, v in e.items() if k != "digest"} for e in installed]
+            )
         report: dict[str, Any] = {
             "schema": SCHEMA,
             "agent_version": __version__,
@@ -432,9 +462,9 @@ class DeviceInventory:
             "read": sorted(read),
             "inventory": {
                 "tools": sorted(tools),
-                "mcp_servers": [DeviceInventory.with_digest(entry) for entry in mcp],
+                "mcp_servers": mcp,
                 "extensions": extensions,
-                "installed_extensions": [DeviceInventory.with_digest(e) for e in installed],
+                "installed_extensions": installed,
                 "registries": registries,
                 "hooks": DeviceInventory._hooks(home, tools),
             },

@@ -159,6 +159,7 @@ class TestMcpServersInEachShape:
         (entry,) = DeviceInventory._mcp_entries(
             "codex", "home/.codex/config.toml", {"local": {"command": "./server"}}
         )
+        assert entry.pop("digest").startswith("sha256:")
         assert entry == {
             "tool": "codex",
             "config": "home/.codex/config.toml",
@@ -172,7 +173,7 @@ class TestMcpServersInEachShape:
     )
     def test_anything_else_yields_a_bare_entry_or_none(self, servers: Any) -> None:
         entries = DeviceInventory._mcp_entries("t", "l", servers)
-        assert all(set(e) == {"tool", "config", "name"} for e in entries)
+        assert all(set(e) == {"tool", "config", "name", "digest"} for e in entries)
         assert len(entries) == (1 if servers == {"a": {"command": 5}} else 0)
 
 
