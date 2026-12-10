@@ -122,10 +122,10 @@ class Incoming:
         With `base_rev`, a finding the base commit already had is not counted as arriving: a
         pull is judged on what it brings, not on what the checkout already held.
         """
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.decided_verdict import DecidedVerdict
 
         result = cls._scan(repository, rev, config)
-        tripping = list(PolicyGate.blocking(result, config.policy))
+        tripping = list(DecidedVerdict.blocking(result, config.policy, "cli"))
         if not tripping or not base_rev:
             return IncomingCheck(rev=rev, result=result, blocking=tuple(tripping))
         before = cls._scan(repository, base_rev, config)

@@ -19,6 +19,7 @@ from cordon_scanner.decide.points import PointRuntime
 from cordon_scanner.decide.policy import Verdict
 from cordon_scanner.foundation.config.policy import Policy
 from cordon_scanner.foundation.errors import ExitCode
+from cordon_scanner.foundation.models import Category, Finding, Severity
 from cordon_scanner.foundation.results import ScanResult
 
 
@@ -91,6 +92,56 @@ class DecidedVerdict:
             "a file's gap is accepted only in policy.accepted_gaps",
             (),
             decision,
+        )
+
+    @staticmethod
+    def triggering(result: ScanResult, decision: Decision) -> tuple[Finding, ...]:
+        """The findings behind the decision's content reasons, in the scan's order."""
+        content = {
+            (item.rule_id, item.path or None, item.line)
+            for item in decision.explanation.reasons
+            if item.code in LegacyBridge.RULE_CODES
+        }
+        return tuple(
+            f
+            for f in result.active
+            if (f.rule_id, f.location.path or None, f.location.line) in content
+        )
+
+    @classmethod
+    def blocking(
+        cls, result: ScanResult, policy: Policy, point: str, today: date | None = None
+    ) -> tuple[Finding, ...]:
+        """What stops an install, a clone or a pull, from the decision at `point`: every finding that tripped the policy and, when the
+        decision is an incomplete scan, the records of what was left unread (each unread part attributed to its own file).
+
+        A gate that judges findings one at a time asks this and not the findings alone: a scan that read less than it was given has no
+        finding for the part it did not read, so a per-finding gate would pass exactly the package whose payload hid behind an archive
+        that would not open."""
+        decision = cls.decision(result, policy, point, today)
+        tripping = list(cls.triggering(result, decision))
+        verdict = cls.of(result, policy, point, today)
+        if verdict.exit_code is not ExitCode.INCOMPLETE:
+            return tuple(tripping)
+        gaps = [(item.rule_id, item.path) for item in decision.explanation.reasons if item.code == "R204" and item.rule_id]
+        if not gaps:
+            notes = [f for f in result.active if f.category is Category.OPERATIONAL]
+            return tuple(tripping + notes) or (cls._unread(".", "OPERATIONAL.SCAN.INCOMPLETE"),)
+        recorded = {(f.rule_id, f.location.path): f for f in result.findings}
+        unread = [recorded.get(gap) or cls._unread(gap[1] or ".", gap[0]) for gap in gaps]
+        return tuple(tripping + [f for f in unread if f not in tripping])
+
+    @staticmethod
+    def _unread(path: str, rule: str) -> Finding:
+        """A gap's record when the scan's findings carry none for it: the gap still blocks."""
+        from cordon_scanner.foundation.results import OperationalFinding
+
+        return OperationalFinding.build(
+            path=path,
+            rule_id=rule,
+            message="Part of this content was not examined, so it cannot be called clean.",
+            remediation="Find out why it could not be read; accept the gap only in policy.accepted_gaps.",
+            severity=Severity.MEDIUM,
         )
 
 

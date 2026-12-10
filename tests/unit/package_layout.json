@@ -1435,6 +1435,7 @@
     "test_defensive_doc_edges.py": "detect/agents",
     "test_degrade_every_point.py": "cloud/local_runtime",
     "test_every_point_decides.py": "decide/points",
+    "test_blocking_from_the_decision.py": "decide/blocking",
     "test_degrade_modes.py": "cloud",
     "test_delimited.py": "foundation/text",
     "test_delivered_set_edges.py": "intel/malware",
