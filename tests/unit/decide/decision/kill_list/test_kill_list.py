@@ -92,6 +92,29 @@ class TestAnEntryAndAnArtifactInAnySpellingMeet:
         assert not KillList.matches(frozenset({entry}), self.artifact(subject, version))
 
 
+class TestANameWhoseCanonicalFormEncodesACharacter:
+    """`a+b` is `a%2Bb` once canonical: an entry and an artifact written either way meet (the match is on canonical forms only)."""
+
+    @pytest.mark.parametrize(
+        ("entry", "subject"),
+        [
+            ("pkg:generic/a+b", "pkg:generic/a%2Bb"),
+            ("pkg:generic/a%2Bb", "pkg:generic/a+b"),
+            ("pkg:nuget/A+B", "pkg:nuget/a%2Bb"),
+            ("pkg:nuget/a%2Bb", "pkg:nuget/A+B"),
+            ("pkg:golang/github.com/x/a+b", "pkg:golang/github.com/x/a%2Bb"),
+            ("pkg:pypi/a%2Bb@1.3.2", "pkg:pypi/A+B"),
+        ],
+    )
+    def test_each_spelling_matches_the_other(self, entry: str, subject: str) -> None:
+        artifact = ArtifactRef(kind="package", subject_id=subject, version="1.3.2")
+        assert KillList.matches(frozenset({entry}), artifact)
+
+    def test_a_different_encoded_name_does_not(self) -> None:
+        artifact = ArtifactRef(kind="package", subject_id="pkg:generic/a%2Bc")
+        assert not KillList.matches(frozenset({"pkg:generic/a+b"}), artifact)
+
+
 class Points:
     KILLED = "pkg:npm/%40acme/left-pad"
     SUBJECT = "pkg:npm/@acme/left-pad"  # what a device builds from the raw name

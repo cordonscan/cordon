@@ -28,7 +28,6 @@ class KillList:
     NAME: ClassVar[str] = "kill"
     DIGEST: ClassVar[re.Pattern[str]] = re.compile(r"sha256:[0-9a-f]{64}")
     PERCENT: ClassVar[re.Pattern[str]] = re.compile(r"%([0-9A-Fa-f]{2})")
-    NOISE: ClassVar[re.Pattern[str]] = re.compile(r"[^a-z0-9]")
 
     @classmethod
     def package(cls, text: str) -> tuple[str, str | None] | None:
@@ -70,10 +69,8 @@ class KillList:
         if named is None:
             return False
         subject = named[0]
-        # only an entry that holds the letters and digits of the name can be this package in some spelling: the rest are not parsed
-        flat = cls.NOISE.sub("", subject.rpartition("/")[2].lower())
         for entry in entries:
-            if not entry.startswith("pkg:") or flat not in cls.NOISE.sub("", entry.lower()):
+            if not entry.startswith("pkg:"):
                 continue
             listed = cls.package(entry)
             if listed is None or listed[0] != subject:
