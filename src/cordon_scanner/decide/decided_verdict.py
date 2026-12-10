@@ -123,7 +123,11 @@ class DecidedVerdict:
         verdict = cls.of(result, policy, point, today)
         if verdict.exit_code is not ExitCode.INCOMPLETE:
             return tuple(tripping)
-        gaps = [(item.rule_id, item.path) for item in decision.explanation.reasons if item.code == "R204" and item.rule_id]
+        gaps = [
+            (item.rule_id, item.path)
+            for item in decision.explanation.reasons
+            if item.code == "R204" and item.rule_id
+        ]
         if not gaps:
             notes = [f for f in result.active if f.category is Category.OPERATIONAL]
             return tuple(tripping + notes) or (cls._unread(".", "OPERATIONAL.SCAN.INCOMPLETE"),)

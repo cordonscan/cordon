@@ -59,9 +59,7 @@ class Grid:
             note = OperationalFinding.build(
                 path="x", rule_id="OPERATIONAL.TEST.NOTE", message="m", remediation="r"
             )
-            made[f"{name}/incomplete+note"] = ScanResult(
-                findings=(*findings, note), complete=False
-            )
+            made[f"{name}/incomplete+note"] = ScanResult(findings=(*findings, note), complete=False)
             made[f"{name}/content-gap"] = ScanResult(
                 findings=findings, complete=False, content_complete=False, content_gaps=(GAP,)
             )
@@ -101,7 +99,9 @@ class TestTheSameFindingsAsTheOldGate:
         (found,) = DecidedVerdict.blocking(result, Policy.default(), "cli")
         assert (found.rule_id, found.location.path) == GAP
 
-    def test_the_default_policy_does_not_block_an_incomplete_scan_without_a_content_gap(self) -> None:
+    def test_the_default_policy_does_not_block_an_incomplete_scan_without_a_content_gap(
+        self,
+    ) -> None:
         result = ScanResult(complete=False, content_complete=True)
         assert DecidedVerdict.blocking(result, Policy.default(), "cli") == ()
         flagged = dataclasses.replace(Policy.default(), fail_on_incomplete=True)
