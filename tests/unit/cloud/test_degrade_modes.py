@@ -44,7 +44,11 @@ class World:
         serve_last_allow_hours: int | None = None,
     ) -> LocalRuntime:
         platform = Platform()
-        runtime = Kit.runtime(platform, LocalStore(tmp_path))
+        runtime = Kit.runtime(
+            platform,
+            LocalStore(tmp_path),
+            intel_built_at=(lambda: T0.isoformat()) if max_intel_age is not None else None,
+        )
         expires = T0 + lifetime
         policy = Kit.compiled(
             1,
@@ -117,9 +121,7 @@ class TestDegradeThreeTheIntelligenceIsStale:
     @staticmethod
     def stored(tmp_path: Path) -> tuple[LocalRuntime, LocalStore]:
         runtime = World.runtime(tmp_path, max_intel_age=3600)
-        store = LocalStore(tmp_path)
-        store.put_blob("intel", "snapshot", b"snapshot", T0.isoformat())
-        return runtime, store
+        return runtime, LocalStore(tmp_path)
 
     def test_production_allows_what_it_allowed_and_blocks_a_new_digest_and_ci_and_developers_warn(
         self, tmp_path: Path
@@ -149,13 +151,12 @@ class TestDegradeThreeTheIntelligenceIsStale:
     def test_an_allow_older_than_the_window_is_not_served(self, tmp_path: Path) -> None:
         platform = Platform()
         store = LocalStore(tmp_path)
-        runtime = Kit.runtime(platform, store)
+        runtime = Kit.runtime(platform, store, intel_built_at=lambda: T0.isoformat())
         expires = T0 + timedelta(days=2)
         policy = Kit.compiled(
             1, expires, max_intel_age=3600, on_incomplete=LEVELS, serve_last_allow_hours=1
         )
         runtime.accept([platform.publish(policy, issued=T0, expires=expires)], T0)
-        store.put_blob("intel", "snapshot", b"snapshot", T0.isoformat())
         artifact = Things.artifacts(1)[0]
         World.ask(runtime, PRODUCTION, artifact, T0 + timedelta(minutes=10))
         assert (
@@ -170,10 +171,9 @@ class TestDegradeThreeTheIntelligenceIsStale:
     def test_an_allow_under_another_policy_is_not_served(self, tmp_path: Path) -> None:
         platform = Platform()
         store = LocalStore(tmp_path)
-        runtime = Kit.runtime(platform, store)
+        runtime = Kit.runtime(platform, store, intel_built_at=lambda: T0.isoformat())
         first = Kit.compiled(1, T0 + timedelta(days=2), max_intel_age=3600, on_incomplete=LEVELS)
         runtime.accept([platform.publish(first, issued=T0, expires=T0 + timedelta(days=2))], T0)
-        store.put_blob("intel", "snapshot", b"snapshot", T0.isoformat())
         artifact = Things.artifacts(1)[0]
         World.ask(runtime, PRODUCTION, artifact, T0 + timedelta(minutes=10))
         second = Kit.compiled(2, T0 + timedelta(days=2), max_intel_age=3600, on_incomplete=LEVELS)
@@ -200,9 +200,10 @@ class TestDegradeThreeTheIntelligenceIsStale:
         }
         expires = T0 + timedelta(days=2)
         policy = Kit.compiled(3, expires, max_intel_age=3600, on_incomplete=LEVELS, rules=[rule])
-        runtime = Kit.runtime(platform, LocalStore(tmp_path / "again"))
+        runtime = Kit.runtime(
+            platform, LocalStore(tmp_path / "again"), intel_built_at=lambda: T0.isoformat()
+        )
         runtime.accept([platform.publish(policy, issued=T0, expires=expires)], T0)
-        LocalStore(tmp_path / "again").put_blob("intel", "snapshot", b"s", T0.isoformat())
         artifact = Things.artifacts(1)[0]
         World.ask(runtime, PRODUCTION, artifact, T0 + timedelta(minutes=10))
         finding = FindingFact(
@@ -367,7 +368,6 @@ class TestTheWindowIsThePolicys:
         runtime = World.runtime(
             tmp_path, max_intel_age=3600, serve_last_allow_hours=hours, lifetime=timedelta(days=10)
         )
-        LocalStore(tmp_path).put_blob("intel", "snapshot", b"s", T0.isoformat())
         artifact = Things.artifacts(1)[0]
         World.ask(runtime, PRODUCTION, artifact, T0 + timedelta(minutes=10))
         return World.ask(runtime, PRODUCTION, artifact, T0 + later)
