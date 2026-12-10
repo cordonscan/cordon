@@ -412,6 +412,11 @@ class ScanCommand:
 
         if not args.quiet and verdict.exit_code is not ExitCode.CLEAN:
             print(f"\nFAILED: {verdict.reason}", file=sys.stderr)
+            from cordon_scanner.cli.commands.scan.contest import ContestWays
+
+            contest = ContestWays.render(verdict.decision, target.name or str(target))
+            if contest:
+                print(contest, file=sys.stderr)
         channels, triggers = notify
         if channels:
             from cordon_scanner.notify.notifier import Notifier

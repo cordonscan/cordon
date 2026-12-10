@@ -49,14 +49,19 @@ class DecidedVerdict:
         if not decision.blocked:
             if not result.complete:
                 return Verdict(
-                    ExitCode.CLEAN, "no findings met the failure policy (scan was incomplete)"
+                    ExitCode.CLEAN,
+                    "no findings met the failure policy (scan was incomplete)",
+                    (),
+                    decision,
                 )
-            return Verdict(ExitCode.CLEAN, "no findings met the failure policy")
+            return Verdict(ExitCode.CLEAN, "no findings met the failure policy", (), decision)
         reasons = decision.explanation.reasons
         if not result.complete and policy.fail_on_incomplete:
             return Verdict(
                 ExitCode.INCOMPLETE,
                 "the scan did not complete and policy requires a complete scan",
+                (),
+                decision,
             )
         content = {
             (item.rule_id, item.path or None, item.line)
@@ -74,6 +79,7 @@ class DecidedVerdict:
                 ExitCode.FINDINGS,
                 f"{len(triggering)} finding(s) met the failure policy (highest: {worst})",
                 triggering,
+                decision,
             )
         gaps = [item for item in reasons if item.code == "R204" and item.rule_id]
         first = gaps[0] if gaps else None
@@ -83,6 +89,8 @@ class DecidedVerdict:
             ExitCode.INCOMPLETE,
             f"part of the content was not examined because of the content itself ({where}{more}); "
             "a file's gap is accepted only in policy.accepted_gaps",
+            (),
+            decision,
         )
 
 
