@@ -61,6 +61,8 @@ class Resolution:
     registry: str | None = None
     ecosystem: str | None = None
     reason: str | None = None
+    integrity_ok: bool | None = None
+    """Whether what was received is what the registry published a digest for: None when nothing was compared."""
 
     def __post_init__(self) -> None:
         if self.status not in ("resolved", "unresolved"):
@@ -97,6 +99,8 @@ class Resolution:
         (`released_at`, `ecosystem`, `namespace`, `tags`)."""
         if self.ecosystem is not None:
             facts.setdefault("ecosystem", self.ecosystem)
+        if self.registry is not None:
+            facts.setdefault("registry", self.registry)
         return ArtifactRef(
             kind=self.kind,
             subject_id=self.subject_id,
@@ -106,8 +110,11 @@ class Resolution:
         )
 
     def evidence(self, evidence: EvidenceSet | None = None) -> EvidenceSet:
-        """`evidence` (or an empty set) with the `unresolved` fact set when the name did not resolve."""
+        """`evidence` (or an empty set) with the `unresolved` fact set when the name did not resolve and `integrity_ok` set when the received
+        archive was compared with the registry's digest."""
         base = evidence if evidence is not None else EvidenceSet()
+        if self.integrity_ok is not None:
+            base = replace(base, integrity_ok=self.integrity_ok)
         return base if self.resolved else replace(base, unresolved=True)
 
     def outbound_subject(

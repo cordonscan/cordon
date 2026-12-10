@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import urllib.parse
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -102,6 +103,16 @@ class ArchiveSource(ABC):
         """Where the archive of `version` is, or None when the registry has none for it. Pure: the same documents, the same answer."""
 
 
+class ArchiveMismatch(RegistryError):
+    """The archive downloaded is not the one the registry published a digest for: what was received (`digest`, sha256) and the host
+    that served it."""
+
+    def __init__(self, message: str, digest: str, host: str) -> None:
+        super().__init__(message)
+        self.digest = digest
+        self.host = host
+
+
 class ArchiveFetch:
     """Downloading a located archive and checking it."""
 
@@ -145,13 +156,18 @@ class ArchiveFetch:
             raise RegistryError(f"{source.ecosystem} names a digest algorithm that is no check")
         return found
 
-    @staticmethod
-    def download(source: ArchiveSource, found: Located) -> bytes:
+    @classmethod
+    def download(cls, source: ArchiveSource, found: Located) -> bytes:
         """The bytes at the first address that has them (a 404 moves to the next; any other failure is the answer)."""
+        return cls.served(source, found)[1]
+
+    @staticmethod
+    def served(source: ArchiveSource, found: Located) -> tuple[str, bytes]:
+        """The address that had the archive and its bytes (a 404 moves to the next address; any other failure is the answer)."""
         error: RegistryError | None = None
         for url in (found.url, *found.fallbacks):
             try:
-                return RegistryRequest.fetch_bytes(
+                return url, RegistryRequest.fetch_bytes(
                     url, source.allows, redirects=source.REDIRECTS, public=source.PUBLIC
                 )
             except RegistryError as exc:
@@ -166,17 +182,20 @@ class ArchiveFetch:
         if pulled is not None:
             return pulled
         found = cls.located(source, name, version)
-        data = cls.download(source, found)
+        url, data = cls.served(source, found)
         if not cls.digest_ok(data, found.digests):
-            raise RegistryError(
-                f"{name}@{version} does not match the {found.strength} {source.ecosystem} publishes"
+            raise ArchiveMismatch(
+                f"{name}@{version} does not match the {found.strength} {source.ecosystem} publishes",
+                f"sha256:{hashlib.sha256(data).hexdigest()}",
+                (urllib.parse.urlsplit(url).hostname or "").lower(),
             )
         filename = (
             found.filename if FILENAME.fullmatch(found.filename) else f"{source.ecosystem}-archive"
         )
         weak = found.strength if found.strength in WEAK else ""
         data = source.completed(name, version, data)
-        return PackageArchive(source.ecosystem, name, version, filename, data, weak)
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+        return PackageArchive(source.ecosystem, name, version, filename, data, weak, host)
 
     @staticmethod
     def before(ecosystem: str, version: str, published: Mapping[str, Any]) -> str | None:

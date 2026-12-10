@@ -141,8 +141,23 @@ class DeviceRuntime:
             from cordon_scanner.ecosystems.specs.install_specs import InstallSpec
 
             name, version = InstallSpec.split(ecosystem, spec)
+            from cordon_scanner.intel.registries.archive_sources.base import ArchiveMismatch
+
             try:
                 found = archive(ecosystem, name, version)
+            except ArchiveMismatch as mismatch:
+                # the registry published one digest and served other bytes: the subject is what was received, and it is not what
+                # was published (not "unresolved": the name resolved, the archive is wrong)
+                return Resolution(
+                    kind="package",
+                    subject_id=f"pkg:{ecosystem}/{name}",
+                    status="resolved",
+                    version=version,
+                    digest=mismatch.digest,
+                    ecosystem=ecosystem,
+                    registry=mismatch.host or None,
+                    integrity_ok=False,
+                )
             except Exception:  # noqa: BLE001 -- offline, refused, unknown or oversized all mean: not resolved
                 return Resolution.failed(
                     "package", Resolution.stand_in("package", reference), "source_unreachable"
@@ -157,6 +172,8 @@ class DeviceRuntime:
                 version=found.version,
                 digest=digest,
                 ecosystem=ecosystem,
+                registry=getattr(found, "host", "") or None,
+                integrity_ok=True,
             )
 
         return resolve

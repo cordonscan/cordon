@@ -831,6 +831,8 @@ class PackageArchive:
     strength: str = ""
     """What the archive was checked with when it is weaker than a SHA-2 digest the registry publishes (`md5`, `git-commit`,
     `git-tag`); empty for a SHA-2 digest and for the registries whose readers predate this field."""
+    host: str = ""
+    """The host the archive was downloaded from (`registry.npmjs.org`, lower case); empty when the reader does not say."""
 
 
 # A value both the feed and the rule packs it delivers raise, so neither imports the other for it.
