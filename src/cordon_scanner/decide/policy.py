@@ -12,7 +12,7 @@ which means the gate can be unit-tested exhaustively without running a scan.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -49,6 +49,8 @@ class Verdict:
     exit_code: ExitCode
     reason: str
     triggering: tuple[Finding, ...] = ()
+    decision: object | None = field(default=None, compare=False)
+    """The decision this verdict was read from, when `decide()` gave it (`DecidedVerdict`); None for the policy gate's own."""
 
     @property
     def passed(self) -> bool:
