@@ -194,6 +194,14 @@ class TestSilverCarriesHashesAndNamesOnlyWhatManyOrganisationsReport:
         (record,) = Scan.pending(store)
         assert record["hosts"] == []
 
+    def test_the_floor_is_five_organisations_not_four_and_not_one(self, tmp_path: Path) -> None:
+        scanned = self.result(tmp_path)
+        for count, named in ((1, []), (4, []), (5, [self.COMMON])):
+            store = LocalStore(tmp_path / f"store{count}")
+            self.queue(store, scanned, {self.hashed(self.COMMON): count})
+            (record,) = Scan.pending(store)
+            assert record["hosts"] == named, count
+
     def test_with_no_key_there_is_nothing_to_hash_with_and_the_record_is_the_counts(
         self, tmp_path: Path
     ) -> None:
