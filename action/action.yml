@@ -82,11 +82,18 @@ inputs:
   decide-comment:
     description: >
       Decide mode, on a pull request: post the decisions as a comment (updated on later pushes) with the three actions, and
-      write the one REVIEW notification to cordon-notification.json. Needs decide-platform-url.
+      write the one REVIEW notification to cordon-notification.json. With decide-platform-url and token, the comment carries
+      the platform's own actions (with its console links) for each blocked artifact; without them it names the reasons page.
     required: false
     default: "false"
   decide-platform-url:
-    description: "Decide mode comment: the platform's https base URL the comment's links use."
+    description: "Decide mode comment: the platform's https base URL, asked once for the explanation of each blocked artifact."
+    required: false
+    default: ""
+  token:
+    description: >
+      Decide mode comment: a Cordon CI token (not a device token), from a repository secret: `token: ${{ secrets.CORDON_TOKEN }}`.
+      It travels in the environment only and is masked in the log. Without it the comment keeps the reasons-page line.
     required: false
     default: ""
   decide-owner:
@@ -244,6 +251,22 @@ runs:
         [ -n "$CORDON_DECIDE_QUESTION" ] || { echo "decide mode needs decide-question"; exit 3; }
         cordon-scanner decide --lock --point ci_gate < "$CORDON_DECIDE_QUESTION" > cordon-decision.json
 
+    - name: Ask the platform why each artifact was blocked
+      if: always() && inputs.mode == 'decide' && inputs.decide-comment == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        # Through the environment, never on a command line: the token is a secret and the question is chosen by someone else.
+        CORDON_CLOUD_URL: ${{ inputs.decide-platform-url }}
+        CORDON_TOKEN: ${{ inputs.token }}
+        CORDON_DECIDE_QUESTION: ${{ inputs.decide-question }}
+      run: |
+        set -uo pipefail
+        [ -n "$CORDON_TOKEN" ] && echo "::add-mask::$CORDON_TOKEN"
+        echo '{}' > cordon-explanation.json
+        [ -n "$CORDON_CLOUD_URL" ] && [ -n "$CORDON_TOKEN" ] && [ -s "$CORDON_DECIDE_QUESTION" ] || { echo "no platform to ask: the comment keeps the reasons line"; exit 0; }
+        cordon-scanner explain-blocks --out cordon-explanation.json < "$CORDON_DECIDE_QUESTION" || echo '{}' > cordon-explanation.json
+
     - name: Comment the decisions on the pull request
       if: always() && inputs.mode == 'decide' && inputs.decide-comment == 'true' && github.event_name == 'pull_request'
       shell: bash
@@ -258,6 +281,7 @@ runs:
         set -uo pipefail
         [ -s cordon-decision.json ] || { echo "no decision to comment"; exit 0; }
         args=( pr-comment --pr "$COMMENT_PR" --notification-out cordon-notification.json )
+        [ -s cordon-explanation.json ] && args+=( --explanation cordon-explanation.json )
         [ -n "$COMMENT_OWNER" ] && args+=( --owner "$COMMENT_OWNER" )
         cordon-scanner "${args[@]}" < cordon-decision.json > cordon-comment.md || exit 3
         cat cordon-comment.md >> "$GITHUB_STEP_SUMMARY"

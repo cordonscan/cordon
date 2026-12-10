@@ -20,6 +20,10 @@ from unit.cloud.agent.explain.platform_actions.test_platform_actions import CONS
 
 class Gate:
     @staticmethod
+    def digest(i: int) -> str:
+        return "sha256:" + f"{i + 1:x}" * 64
+
+    @staticmethod
     def document(*states: str) -> dict[str, Any]:
         decisions = []
         for i, state in enumerate(states):
@@ -33,7 +37,13 @@ class Gate:
                 inputs_digest="sha256:" + f"{i:x}" * 64,
                 policy=PolicyRef("default", 1, "sha256:" + "b" * 64),
             )
-            decisions.append({"subject": f"npm:p{i}@1.0.0", "decision": decision.to_json()})
+            decisions.append(
+                {
+                    "subject": f"npm:p{i}@1.0.0",
+                    "digest": Gate.digest(i),
+                    "decision": decision.to_json(),
+                }
+            )
         return {"state": states[0], "passes": states[0] != "BLOCK", "decisions": decisions}
 
     @staticmethod
@@ -41,7 +51,7 @@ class Gate:
         document: dict[str, Any],
         tmp_path: Path,
         owner: str | None = "acme/reviewers",
-        explanation: dict[str, Any] | None = None,
+        explanation: Any = None,
     ) -> tuple[str, Path]:
         out, note = io.StringIO(), tmp_path / "note.json"
         shown = None
@@ -62,10 +72,22 @@ class TestTheCommand:
     def test_a_review_result_gives_the_comment_with_the_platforms_links_and_names_the_owner(
         self, tmp_path: Path
     ) -> None:
-        body, _ = Gate.run(Gate.document(States.REVIEW), tmp_path, explanation=Recorded.block())
+        body, _ = Gate.run(
+            Gate.document(States.REVIEW), tmp_path, explanation={Gate.digest(0): Recorded.block()}
+        )
         assert "## Cordon: REVIEW" in body and "the tool description changed" in body
         assert len(re.findall(rf"\]\({re.escape(CONSOLE)}/", body)) == 3
         assert body.rstrip().endswith("Needs review from @acme/reviewers.")
+
+    def test_an_explanation_of_another_digest_gives_the_reasons_line(self, tmp_path: Path) -> None:
+        body, _ = Gate.run(
+            Gate.document(States.REVIEW), tmp_path, explanation={Gate.digest(5): Recorded.block()}
+        )
+        assert CONSOLE not in body and "reasons#R604" in body
+
+    def test_explanations_that_are_not_keyed_by_digest_are_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(ConfigError):
+            Gate.run(Gate.document(States.REVIEW), tmp_path, explanation=[Recorded.block()])  # type: ignore[arg-type]
 
     def test_without_an_explanation_it_points_at_the_reasons_page(self, tmp_path: Path) -> None:
         body, _ = Gate.run(Gate.document(States.REVIEW), tmp_path)

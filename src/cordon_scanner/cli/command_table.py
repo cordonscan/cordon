@@ -73,6 +73,16 @@ class CommandTable:
             ),
         ),
         (
+            "cordon_scanner.cli.commands.decision.explain_blocks",
+            "ExplainBlocksCommand",
+            (
+                (
+                    "explain-blocks",
+                    "the platform's explanations of the blocked artifacts of a `decide --lock` question (stdin), for `pr-comment --explanation`",
+                ),
+            ),
+        ),
+        (
             "cordon_scanner.cli.commands.advisories",
             "AdvisoriesCommand",
             (("advisories", "manage the vulnerability/malicious-package advisory database"),),

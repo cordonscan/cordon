@@ -10,17 +10,21 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from cordon_scanner.decide.decision.outcome import Decision, States
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
 
 class PrComment:
-    """`render(results, explanation)` and `notification(results, owner, pr)`; `results` are (artifact name, Decision) pairs."""
+    """`render(results, explanations)` and `notification(results, owner, pr)`; `results` are (artifact name, Decision) pairs."""
 
     MAX_REASONS: ClassVar[int] = 5
     MAX_TEXT: ClassVar[int] = 300
     MAX_ROWS: ClassVar[int] = 50
+    MAX_SUBJECTS: ClassVar[int] = 10
     REASONS: ClassVar[str] = "https://www.cordonscan.com/reasons"
     _OWNER: ClassVar[re.Pattern[str]] = re.compile(
         r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:/[A-Za-z0-9_.-]{1,100})?"
@@ -45,8 +49,9 @@ class PrComment:
     def render(
         cls,
         results: list[tuple[str, Decision]],
-        explanation: object = None,
+        explanations: Mapping[str, Any] | None = None,
         owner: str | None = None,
+        digests: Mapping[str, str] | None = None,
     ) -> str:
         overall = cls.verdict(results)
         lines = [f"## Cordon: {overall}", ""]
@@ -61,10 +66,13 @@ class PrComment:
             )
         if len(results) > cls.MAX_ROWS:
             lines.append(f"- and {len(results) - cls.MAX_ROWS} more")
-        if States.rank(overall) >= States.rank(States.REVIEW):
-            name, decision = next((n, d) for n, d in results if d.state == overall)
+        needing = [(n, d) for n, d in results if States.rank(d.state) >= States.rank(States.REVIEW)]
+        for name, decision in needing[: cls.MAX_SUBJECTS]:
             lines += ["", f"What you can do about **{cls.text(name)}**:", ""]
-            lines += cls._ways(explanation, decision)
+            found = (explanations or {}).get((digests or {}).get(name, ""))
+            lines += cls._ways(found, decision)
+        if len(needing) > cls.MAX_SUBJECTS:
+            lines += ["", f"- and {len(needing) - cls.MAX_SUBJECTS} more"]
         if owner is not None and overall == States.REVIEW:
             if not cls._OWNER.fullmatch(owner):
                 raise ValueError("the owner is a GitHub user or `org/team` name")

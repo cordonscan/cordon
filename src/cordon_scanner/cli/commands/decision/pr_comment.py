@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from cordon_scanner.foundation.errors import ConfigError, ExitCode
 
@@ -29,7 +29,7 @@ class PrCommentCommand:
         comment.add_argument(
             "--explanation",
             default=None,
-            help="the platform's explanation of the blocked decision (JSON with `actions`); its console links are the ones printed",
+            help="the platform's explanations of the blocked decisions, `{<artifact digest>: explanation}` (see `explain-blocks`); its console links are the ones printed",
         )
         comment.add_argument(
             "--owner", default=None, help="who a REVIEW result is for: a user or `org/team`"
@@ -53,8 +53,13 @@ class PrCommentCommand:
                 (str(item["subject"]), Decision.from_json(item["decision"]))
                 for item in document["decisions"]
             ]
-            explanation = cls._explanation(args.explanation)
-            body = PrComment.render(results, explanation, args.owner)
+            explanations = cls._explanations(args.explanation)
+            digests = {
+                str(item["subject"]): str(item["digest"])
+                for item in document["decisions"]
+                if item.get("digest")
+            }
+            body = PrComment.render(results, explanations, args.owner, digests)
             note = PrComment.notification(results, args.owner, args.pr) if args.owner else None
         except (OSError, ValueError, KeyError, TypeError, DecisionError) as problem:
             raise ConfigError(
@@ -66,12 +71,15 @@ class PrCommentCommand:
         return int(ExitCode.CLEAN)
 
     @staticmethod
-    def _explanation(path: str | None) -> object:
+    def _explanations(path: str | None) -> dict[str, Any]:
         if not path:
-            return None
+            return {}
         from pathlib import Path as _Path
 
-        return json.loads(_Path(path).read_text(encoding="utf-8"))
+        found = json.loads(_Path(path).read_text(encoding="utf-8"))
+        if not isinstance(found, dict):
+            raise ValueError("the explanations are `{<artifact digest>: explanation}`")
+        return found
 
     @staticmethod
     def _write(path: Path | str, note: dict[str, object]) -> None:

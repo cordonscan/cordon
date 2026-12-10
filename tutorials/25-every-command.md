@@ -1285,6 +1285,7 @@ Run vcpkg, scanning every package before anything is installed.
 - `policy`: the signed policy bundle
 - `decide`: ask for a decision (JSON)
 - `pr-comment`: the PR comment for decisions
+- `explain-blocks`: the platform's actions for blocked artifacts
 
 ## advisories
 
@@ -1444,13 +1445,24 @@ The pull-request comment for `decide --lock` output (stdin), with its REVIEW not
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
-│ --explanation EXPLANATION the platform's explanation of the blocked        │
-│                           decision (JSON with `actions`); its console      │
-│                           links are the ones printed                       │
+│ --explanation EXPLANATION the platform's explanations of the blocked       │
+│                           decisions, `{<artifact digest>: explanation}`    │
+│                           (see `explain-blocks`); its console links are    │
+│                           the ones printed                                 │
 │ --owner OWNER             who a REVIEW result is for: a user or `org/team` │
 │ --pr PR                   the pull request, e.g. owner/repo#12             │
 │ --notification-out NOTIFICATION_OUT                                        │
 │                           write the REVIEW notification record here        │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+## explain-blocks
+
+The platform's explanations of the blocked artifacts of a `decide --lock` question (stdin), for `pr-comment --explanation`.
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│ --out OUT                 write {<artifact digest>: explanation} here      │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 

@@ -198,7 +198,11 @@ class DecideCommand:
             "state": verdict.state,
             "passes": verdict.passes,
             "decisions": [
-                {"subject": artifact.subject_id, "decision": decision.to_json()}
+                {
+                    "subject": artifact.subject_id,
+                    "digest": artifact.digest,
+                    "decision": decision.to_json(),
+                }
                 for artifact, decision in verdict.decisions
             ],
         }

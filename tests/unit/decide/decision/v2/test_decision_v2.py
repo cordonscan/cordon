@@ -239,7 +239,7 @@ class TestTheSameSentenceEverywhere:
 
     def test_the_comment_a_pull_request_gets_says_the_templates_words(self) -> None:
         decision = DecisionV2.read(DecisionV2.predicate(Goldens.one_with("R400")))
-        comment = PrComment.render([("pkg:npm/x", decision)], "https://app.example.test")
+        comment = PrComment.render([("pkg:npm/x", decision)])
         for item in decision.explanation.reasons[: PrComment.MAX_REASONS]:
             assert (
                 PrComment.text(
