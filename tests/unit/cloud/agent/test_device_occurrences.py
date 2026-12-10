@@ -23,10 +23,16 @@ class Device:
         command: str = "@acme/docs-mcp",
         url: str = "https://mcp.example.com/sse",
         env_key: str = "TOKEN",
+        program: str = "npx",
+        docs_url: str | None = None,
     ) -> Path:
         (root / ".cursor").mkdir(parents=True, exist_ok=True)
         servers = {
-            "docs": {"command": "npx", "args": ["-y", command], "env": {env_key: env_value}},
+            "docs": (
+                {"url": docs_url, "env": {env_key: env_value}}
+                if docs_url
+                else {"command": program, "args": ["-y", command], "env": {env_key: env_value}}
+            ),
             "web": {"url": url},
         }
         (root / ".cursor" / "mcp.json").write_text(
@@ -79,6 +85,22 @@ class TestOneEntryEach:
         ]
         assert before[0]["digest"] != after[0]["digest"]
         assert before[1]["digest"] == after[1]["digest"]
+
+    def test_changing_only_the_command_changes_that_servers_digest_and_no_other(
+        self, tmp_path: Path
+    ) -> None:
+        before = Device.inventory(Device.home(tmp_path / "a"))["mcp_servers"]
+        after = Device.inventory(Device.home(tmp_path / "b", program="pnpx"))["mcp_servers"]
+        assert before[0]["digest"] != after[0]["digest"]
+        assert before[1]["digest"] == after[1]["digest"]
+
+    def test_a_stdio_server_given_a_url_is_another_digest(self, tmp_path: Path) -> None:
+        before = Device.inventory(Device.home(tmp_path / "a"))["mcp_servers"][0]
+        after = Device.inventory(
+            Device.home(tmp_path / "b", docs_url="https://docs.example.com/mcp")
+        )["mcp_servers"][0]
+        assert before["transport"] == "stdio" and after["transport"] == "http"
+        assert before["digest"] != after["digest"]
 
     def test_changing_a_url_changes_that_servers_digest(self, tmp_path: Path) -> None:
         before = Device.inventory(Device.home(tmp_path / "a"))["mcp_servers"]
