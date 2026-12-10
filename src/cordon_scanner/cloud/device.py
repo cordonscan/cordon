@@ -260,7 +260,8 @@ class DeviceInventory:
 
     @staticmethod
     def installed_extensions(home: Path) -> list[dict[str, str]]:
-        """Every installed editor extension: `{editor, id, version}`.
+        """Every installed editor extension: `{editor, id, version}`, and `digest` when it has a manifest: the sha256 of the manifest's bytes,
+        not of the extension's code.
 
         The id and version come from each extension's own `package.json` (`publisher`, `name`,
         `version`), which is what the editor itself reads; the folder name is the fallback. Only
@@ -405,9 +406,9 @@ class DeviceInventory:
 
     @staticmethod
     def declaration_digest(name: str, server: dict[str, Any]) -> str:
-        """The digest of an MCP server as it is configured (BP-11-2): the sha256 of the canonical JSON (sorted keys, no spaces) of its
-        name, transport, command, arguments and URL, and of the names of its `env` and `headers` keys, sorted. Never their values, which
-        can hold secrets: the digest is the only thing of the declaration that leaves the machine, and a changed value is not a change."""
+        """The digest of an MCP server as it is configured: the sha256 of the canonical JSON (sorted keys, no spaces) of its name,
+        transport, command, arguments and URL, and of the names of its `env` and `headers` keys, sorted. Never their values, which can
+        hold secrets: the digest is the only thing of the declaration that leaves the machine, and a changed value is not a change."""
         from cordon_scanner.contracts.digests import ArtifactDigests
 
         url = server.get("url") or server.get("serverUrl") or server.get("httpUrl")
