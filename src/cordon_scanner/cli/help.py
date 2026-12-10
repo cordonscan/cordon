@@ -551,7 +551,10 @@ class HelpScreen:
                 "vcpkg",
             ),
         ),
-        ("THREAT INTEL", ("advisories", "intel", "bundle", "policy", "decide", "pr-comment", "explain-blocks")),
+        (
+            "THREAT INTEL",
+            ("advisories", "intel", "bundle", "policy", "decide", "pr-comment", "explain-blocks"),
+        ),
         ("AI AGENTS", ("mcp",)),
         ("CORDON CLOUD", ("login", "logout", "whoami", "runner", "agent", "facts")),
         ("GENERAL", ("help", "completion")),
