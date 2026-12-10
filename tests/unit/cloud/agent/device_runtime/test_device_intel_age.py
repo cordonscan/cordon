@@ -1,4 +1,4 @@
-"""NEW-29: the age of the intelligence a device checks against `max_intel_age` (R201) is now minus when its feed was built.
+"""the age of the intelligence a device checks against `max_intel_age` (R201) is now minus when its feed was built.
 
 It used to be read from a store entry nothing wrote, so R201 could never fire on a device. It is read from the feed state this
 install verified (`DeviceIntel.feed_built_at`); with no feed the age is unknown, as it is with a time that cannot be read.

@@ -1,4 +1,4 @@
-"""NEW-26: the device's package resolver says which registry host it downloaded from, so a policy on `registry.host` (R505) is answered.
+"""the device's package resolver says which registry host it downloaded from, so a policy on `registry.host` (R505) is answered.
 
 The archive reader records the host of the address that served it; the resolver puts it on the artifact; the compiled policy's
 registry rule reads it. A package served from a mirror the policy does not name is R505 and a hard stop for an install; one
@@ -7,6 +7,7 @@ from the registry the policy names passes.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import timedelta
 from pathlib import Path
@@ -14,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from cordon_scanner.cloud.local_store import LocalStore
 from cordon_scanner.intel.base import PackageArchive
 from cordon_scanner.intel.registries.archive_sources.base import (
     ArchiveFetch,
@@ -127,14 +129,15 @@ class TestTheReaderSaysWhereItDownloadedFrom:
 
 
 class TestAnArchiveThatIsNotWhatTheRegistryPublishedIsR102:
-    """NEW-28: the device compares the downloaded archive with the digest the registry published; a mismatch sets `integrity_ok` false
+    """The device compares the downloaded archive with the digest the registry published; a mismatch sets `integrity_ok` false
     (R102, a hard stop), it is not "unresolved"."""
 
     @staticmethod
     def tampered(ecosystem: str, name: str, version: str | None) -> PackageArchive:
+        """The registry served `Registry.body(name)` and published a digest it does not have."""
         raise ArchiveMismatch(
             f"{name}@1.3.0 does not match the sha512 npm publishes",
-            "sha256:" + "ab" * 32,
+            "sha256:" + hashlib.sha256(Registry.body(name)).hexdigest(),
             "registry.npmjs.org",
         )
 
@@ -143,6 +146,14 @@ class TestAnArchiveThatIsNotWhatTheRegistryPublishedIsR102:
         answer = Device.install(store, "registry.npmjs.org", archive=self.tampered)
         assert answer["permissionDecision"] == "deny", answer
         assert "R102" in json.dumps(answer), answer
+
+    def test_the_decision_is_about_the_bytes_that_were_received(self, tmp_path: Path) -> None:
+        """What the kill list and the known-malware lookups run on is the digest of what was served, not another."""
+        store = Device.store(tmp_path, rules=None)
+        Device.install(store, "registry.npmjs.org", archive=self.tampered)
+        sent = [json.loads(i.body) for i in LocalStore(store).pending() if i.kind == "decision"]
+        received = "sha256:" + hashlib.sha256(Registry.body("left-pad")).hexdigest()
+        assert [row["digest"] for row in sent] == [received]
 
     def test_an_archive_that_matches_is_allowed_with_no_r102(self, tmp_path: Path) -> None:
         store = Device.store(tmp_path, rules=None)
