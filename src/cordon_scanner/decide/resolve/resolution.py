@@ -63,6 +63,8 @@ class Resolution:
     reason: str | None = None
     integrity_ok: bool | None = None
     """Whether what was received is what the registry published a digest for: None when nothing was compared."""
+    released_at: str | None = None
+    """When the registry says the version was published (ISO 8601); None when it did not say: `version.age_days` is then unknown, never old."""
 
     def __post_init__(self) -> None:
         if self.status not in ("resolved", "unresolved"):
@@ -101,6 +103,8 @@ class Resolution:
             facts.setdefault("ecosystem", self.ecosystem)
         if self.registry is not None:
             facts.setdefault("registry", self.registry)
+        if self.released_at is not None:
+            facts.setdefault("released_at", self.released_at)
         return ArtifactRef(
             kind=self.kind,
             subject_id=self.subject_id,

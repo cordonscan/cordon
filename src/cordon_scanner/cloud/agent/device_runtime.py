@@ -27,6 +27,7 @@ from cordon_scanner.cloud.local_store import LocalStore
 from cordon_scanner.cloud.runtime import CordonRuntime, ScanEvidence, Sources
 from cordon_scanner.contracts.digests import ArtifactDigests
 from cordon_scanner.decide.decision.compiler import PolicyCompiler
+from cordon_scanner.decide.decision.pipeline import Completeness
 from cordon_scanner.decide.decision.policy_source import PolicySource
 from cordon_scanner.decide.resolve.resolution import Resolution
 
@@ -101,9 +102,18 @@ class DeviceRuntime:
             else None
         )
         held = HeldArchives()
+        released = None
+        if Completeness.reads_release_time(local.policy):
+            # the registry's publish time costs a document, so it is asked only when a rule reads the age of a version
+            from cordon_scanner.intel.registries.archive_sources.base import ArchiveFetch
+
+            released = ArchiveFetch.released
         return CordonRuntime(
             local,
-            resolvers={**cls.resolvers(archive, held), "mcp_tool": RugPull.resolver(store)},
+            resolvers={
+                **cls.resolvers(archive, held, released),
+                "mcp_tool": RugPull.resolver(store),
+            },
             sources=Sources(
                 intel=DeviceIntel.intel_source(),
                 revoked=DeviceIntel.revoked_source(),
@@ -146,7 +156,10 @@ class DeviceRuntime:
 
     @classmethod
     def package(
-        cls, archive: Callable[[str, str, str | None], Any], held: HeldArchives | None = None
+        cls,
+        archive: Callable[[str, str, str | None], Any],
+        held: HeldArchives | None = None,
+        released: Callable[[str, str, str], str] | None = None,
     ) -> Callable[[str], Resolution]:
         """A package resolver that asks the registry the package manager uses: the archive is downloaded (never run), checked
         against the registry's own digest, and its sha256 is the subject's digest. Any failure leaves the name unresolved."""
@@ -189,6 +202,8 @@ class DeviceRuntime:
                 ecosystem=ecosystem,
                 registry=getattr(found, "host", "") or None,
                 integrity_ok=True,
+                released_at=(released(ecosystem, found.name, found.version) if released else "")
+                or None,
             )
 
         return resolve
@@ -198,13 +213,14 @@ class DeviceRuntime:
         cls,
         archive: Callable[[str, str, str | None], Any] | None = None,
         held: HeldArchives | None = None,
+        released: Callable[[str, str, str], str] | None = None,
     ) -> dict[str, Callable[[str], Resolution]]:
         if archive is None:
             from cordon_scanner.intel.registries.archive_sources.table import ArchiveSources
 
             archive = ArchiveSources.package_archive
         return {
-            "package": cls.package(archive, held),
+            "package": cls.package(archive, held, released),
             "mcp_server": cls.unresolved("mcp_server", "mcp", "source_unreachable"),
             "skill": cls.unresolved("agent_skill", "skill", "source_unreachable"),
             "command": cls.unresolved("agent", "agent", "local_command"),

@@ -176,6 +176,15 @@ class Completeness:
     )
 
     @classmethod
+    def reads_release_time(cls, policy: CompiledPolicy) -> bool:
+        """Whether any rule of the policy reads how long ago the version was published."""
+        return any(
+            item.field == "version.age_days"
+            for rule in policy.rules
+            for item in (*rule.applies_to, *rule.when, *rule.require)
+        )
+
+    @classmethod
     def reads_provenance(cls, policy: CompiledPolicy) -> bool:
         """Whether any rule of the policy reads a fact that comes from verified provenance."""
         return any(

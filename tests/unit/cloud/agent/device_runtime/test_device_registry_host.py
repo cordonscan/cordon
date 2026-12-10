@@ -11,7 +11,7 @@ import hashlib
 import json
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -184,3 +184,91 @@ class TestAnArchiveThatIsNotWhatTheRegistryPublishedIsR102:
             ArchiveFetch.archive(source, "a", "1.0.0")
         assert raised.value.digest == "sha256:" + hashlib.sha256(b"bytes").hexdigest()
         assert raised.value.host == "registry.npmjs.org"
+
+
+class TestTheReleaseTimeIsTheRegistrys:
+    """`released_at` is the publish time the registry's own history gives for the version; when it gives none it stays unknown (never old).
+
+    It costs a registry document, so it is asked only when a rule of the policy reads `version.age_days`."""
+
+    YOUNG: ClassVar[list[dict[str, Any]]] = [
+        {
+            "id": "young-release",
+            "tier": "require",
+            "then": "review",
+            "when": {"version.age_days": "<3d"},
+        }
+    ]
+
+    @staticmethod
+    def packument(published: str | None) -> dict[str, Any]:
+        time = {"created": "2016-03-01T00:00:00Z"}
+        if published is not None:
+            time["1.3.0"] = published
+        return {
+            "name": "left-pad",
+            "time": time,
+            "versions": {"1.3.0": {"_npmUser": {"name": "azer"}}},
+        }
+
+    @classmethod
+    def registry(cls, monkeypatch: pytest.MonkeyPatch, published: str | None) -> list[str]:
+        """A registry whose packument says `published`; the names of the documents it was asked for."""
+        from cordon_scanner.intel.registries.record_sources.base import RecordFetch
+
+        asked: list[str] = []
+
+        def documents(c: Any, source: Any, name: str, version: str, **_k: Any) -> Any:
+            asked.append(name)
+            return {"https://registry.npmjs.org/left-pad": cls.packument(published)}
+
+        monkeypatch.setattr(RecordFetch, "documents", classmethod(documents))
+        return asked
+
+    def test_the_time_is_the_one_the_registry_publishes_for_the_version(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.registry(monkeypatch, "2026-12-08T10:30:00.000Z")
+        assert ArchiveFetch.released("npm", "left-pad", "1.3.0") == "2026-12-08T10:30:00+00:00"
+
+    def test_a_registry_that_gives_no_time_for_the_version_leaves_it_unknown(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.registry(monkeypatch, None)
+        assert ArchiveFetch.released("npm", "left-pad", "1.3.0") == ""
+
+    def test_a_registry_that_cannot_be_asked_leaves_it_unknown(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from cordon_scanner.intel.registries.record_sources.base import RecordFetch
+
+        def down(*_a: Any, **_k: Any) -> Any:
+            raise OSError("down")
+
+        monkeypatch.setattr(RecordFetch, "documents", classmethod(down))
+        assert ArchiveFetch.released("npm", "left-pad", "1.3.0") == ""
+
+    @pytest.mark.parametrize(
+        ("published", "decision"),
+        [("2026-12-09T00:00:00Z", "deny"), ("2020-01-01T00:00:00Z", "allow")],
+    )
+    def test_a_policy_on_the_age_of_a_version_is_answered_from_the_registrys_time(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, published: str, decision: str
+    ) -> None:
+        self.registry(monkeypatch, published)
+        answer = Device.install(Device.store(tmp_path, self.YOUNG), "registry.npmjs.org")
+        assert answer["permissionDecision"] == decision, answer
+
+    def test_an_unknown_time_is_not_taken_for_a_young_release(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.registry(monkeypatch, None)
+        answer = Device.install(Device.store(tmp_path, self.YOUNG), "registry.npmjs.org")
+        assert "young-release" not in json.dumps(answer), answer
+
+    def test_a_policy_that_does_not_read_the_age_never_asks_the_registry_for_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked = self.registry(monkeypatch, "2026-12-09T00:00:00Z")
+        answer = Device.install(Device.store(tmp_path), "registry.npmjs.org")
+        assert answer["permissionDecision"] == "allow" and not asked

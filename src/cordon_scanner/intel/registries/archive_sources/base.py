@@ -7,6 +7,7 @@ import re
 import urllib.parse
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from datetime import UTC
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from cordon_scanner.intel.base import PackageArchive
@@ -252,6 +253,24 @@ class ArchiveFetch:
         releases = {r.version: r for r in listed if not r.withdrawn or r.version == spelling}
         found = cls.before(ecosystem, spelling, {v: r.published for v, r in releases.items()})
         return releases[found] if found is not None else None
+
+    @staticmethod
+    def released(ecosystem: str, name: str, version: str) -> str:
+        """When the registry says `version` was published (ISO 8601), from the same release history the registry record reads; empty when it
+        does not say. Unknown stays unknown: a history that cannot be read is no date, never an old one."""
+        record = RecordSources.of(ecosystem)
+        if record is None:
+            return ""
+        try:
+            documents = RecordFetch.documents(record, name, version)
+            releases = RecordBuilder.releases_of(record, name, version, documents or {})
+        except Exception:  # noqa: BLE001
+            return ""
+        for release in releases:
+            if release.version in (version, version.removeprefix("v")):
+                when = release.published
+                return (when if when.tzinfo else when.replace(tzinfo=UTC)).isoformat()
+        return ""
 
     @classmethod
     def previous(cls, ecosystem: str, name: str, version: str) -> str | None:
