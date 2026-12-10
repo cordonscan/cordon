@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import random
 import string
-from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
@@ -12981,12 +12980,33 @@ class TestWhatShouldStopARelease:
         assert Taxonomy.domain_of("MALWARE.CI.SECRET_EXFIL.001") is ThreatDomain.CICD
         assert ThreatDomain.CICD in Policy.default().advisory_domains
 
-        finding = SimpleNamespace(
-            category=Category.MALICIOUS,
-            threat_domain=ThreatDomain.CICD,
-            confidence=Confidence.HIGH,
-            severity=Severity.CRITICAL,
+        from cordon_scanner.foundation.models import (
+            Evidence,
+            EvidenceKind,
+            Explanation,
+            Finding,
+            Location,
+            RedactionMode,
+            RiskScore,
         )
+
+        rule_id = "MALWARE.CI.SECRET_EXFIL.001"
+        finding = Finding(
+            rule_id=rule_id,
+            category=Category.MALICIOUS,
+            severity=Severity.CRITICAL,
+            confidence=Confidence.HIGH,
+            message="A workflow sends its secrets out.",
+            location=Location(path=".github/workflows/x.yml", line=1),
+            evidence=Evidence(
+                kind=EvidenceKind.HASH, match_hash="0" * 64, redaction=RedactionMode.HASH_ONLY
+            ),
+            remediation="Remove the step.",
+            explanation=Explanation(summary="secrets sent out", matched_rule=rule_id),
+            risk=RiskScore(value=90, base=90, confidence_multiplier=1.0, factors=()),
+            detector="ci",
+        )
+        assert finding.threat_domain is ThreatDomain.CICD
         assert Trips.finding(finding, Policy.default())
 
     def test_the_carve_out_can_be_turned_off(self, tmp_path) -> None:
