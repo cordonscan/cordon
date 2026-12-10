@@ -32,6 +32,7 @@ from cordon_scanner.decide.decision.evidence import (
     IntelMatch,
     Provenance,
 )
+from cordon_scanner.decide.decision.kill_list import KillList
 from cordon_scanner.decide.decision.pipeline import Completeness
 from cordon_scanner.decide.resolve.resolution import Resolution
 
@@ -228,7 +229,10 @@ class CordonRuntime:
             else resolution.artifact()
         )
         gathered = self._gatherer.gather(artifact, online=online and resolution.resolved)
-        if gathered.cloud_decision is not None:
+        killed = KillList.matches(KillList.entries(self._local.policy.lists), artifact)
+        if killed:
+            gathered = gathered._replace(evidence=replace(gathered.evidence, kill_listed=True))
+        if gathered.cloud_decision is not None and not killed:
             decision, source = gathered.cloud_decision, "cloud"
         else:
             answer = self._local.answer(

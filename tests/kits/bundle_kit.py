@@ -154,6 +154,7 @@ class Kit:
         rules: list[dict[str, Any]] | None = None,
         serve_last_allow_hours: int | None = None,
         unresolved: str | None = None,
+        lists: dict[str, Any] | None = None,
     ) -> CompiledPolicy:
         return PolicyCompiler.compile(
             PolicySource.from_json(
@@ -163,6 +164,7 @@ class Kit:
                     "version": version,
                     "scope": ["acme"],
                     "rules": rules or [],
+                    **({} if lists is None else {"lists": lists}),
                     "defaults": {
                         "default": default,
                         "on_incomplete": on_incomplete or {"*": "block", "ci": "warn"},
