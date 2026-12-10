@@ -34,7 +34,7 @@ from cordon_scanner.ecosystems.specs.install_specs import InstallSpec
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cordon_scanner.decide.decision.evidence import ArtifactRef
+    from cordon_scanner.decide.decision.evidence import ArtifactRef, Provenance
 
 PINS: Final = "pin"
 RULES_VERSION: Final = "device-offline-1"
@@ -108,10 +108,23 @@ class DeviceRuntime:
                 intel=DeviceIntel.intel_source(),
                 revoked=DeviceIntel.revoked_source(),
                 scan=cls.scan(store, held),
+                provenance=cls.provenance(held),
                 cloud=asked,
                 rules_version=RULES_VERSION,
             ),
         ), store
+
+    @staticmethod
+    def provenance(held: HeldArchives) -> Callable[[ArtifactRef], Provenance | None]:
+        """The registry's attestation for a package the resolver downloaded, verified offline. Nothing is imported or fetched until a
+        policy that reads provenance asks (the decision gathers it only then)."""
+
+        def verified(artifact: ArtifactRef) -> Provenance | None:
+            from cordon_scanner.cloud.agent.device_provenance import DeviceProvenance
+
+            return DeviceProvenance.registry_source(held)(artifact)
+
+        return verified
 
     @staticmethod
     def scan(store: LocalStore, held: HeldArchives) -> Callable[[ArtifactRef], ScanEvidence | None]:
