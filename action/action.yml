@@ -267,6 +267,21 @@ runs:
         [ -n "$CORDON_CLOUD_URL" ] && [ -n "$CORDON_TOKEN" ] && [ -s "$CORDON_DECIDE_QUESTION" ] || { echo "no platform to ask: the comment keeps the reasons line"; exit 0; }
         cordon-scanner explain-blocks --out cordon-explanation.json < "$CORDON_DECIDE_QUESTION" || echo '{}' > cordon-explanation.json
 
+    - name: Annotate each decision with its id
+      if: always() && inputs.mode == 'decide'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ANNOTATE_REPO: ${{ github.repository }}
+      run: |
+        set -uo pipefail
+        [ -s cordon-decision.json ] || exit 0
+        args=( pr-comment --pr "$ANNOTATE_REPO#0" --annotations-out cordon-annotations.txt )
+        [ -s cordon-explanation.json ] && args+=( --explanation cordon-explanation.json )
+        cordon-scanner "${args[@]}" < cordon-decision.json > /dev/null || exit 0
+        # workflow commands are read from the step's output
+        cat cordon-annotations.txt
+
     - name: Comment the decisions on the pull request
       if: always() && inputs.mode == 'decide' && inputs.decide-comment == 'true' && github.event_name == 'pull_request'
       shell: bash

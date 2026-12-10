@@ -44,12 +44,13 @@ class Spy:
         return {point for point, _ in self.calls}
 
 
-@pytest.fixture
-def spy(monkeypatch: pytest.MonkeyPatch) -> Spy:
-    return Spy(monkeypatch)
+class Spied:
+    @pytest.fixture
+    def spy(self, monkeypatch: pytest.MonkeyPatch) -> Spy:
+        return Spy(monkeypatch)
 
 
-class TestEachPointReachedByItsOwnEntry:
+class TestEachPointReachedByItsOwnEntry(Spied):
     def test_the_cli_point_is_asked_by_scan_and_the_exit_code_follows_it(
         self, spy: Spy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -102,7 +103,7 @@ class TestEachPointReachedByItsOwnEntry:
         assert out["response"]["allowed"] is False
 
 
-class TestEveryPointThroughTheDecideCommand:
+class TestEveryPointThroughTheDecideCommand(Spied):
     @pytest.mark.parametrize("point", PointRuntime.POINTS)
     def test_the_decision_function_is_asked_at_that_point_and_its_answer_is_printed(
         self, spy: Spy, point: str

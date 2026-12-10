@@ -255,3 +255,46 @@ class TestTheActionStep:
             "\n    - name:", 1
         )[0]
         assert "--explanation cordon-explanation.json" in comment
+
+
+class TestTheAnnotationStep:
+    text = (ROOT / "action" / "action.yml").read_text(encoding="utf-8")
+    step = text.split("Annotate each decision with its id", 1)[1].split("\n    - name:", 1)[0]
+
+    def test_it_runs_in_decide_mode_always_and_prints_the_commands_to_the_log(self) -> None:
+        assert "always() && inputs.mode == 'decide'" in self.step
+        assert "--annotations-out cordon-annotations.txt" in self.step
+        assert "cat cordon-annotations.txt" in self.step
+
+    def test_the_command_writes_one_annotation_per_blocked_decision_with_its_id(
+        self, tmp_path: Path
+    ) -> None:
+        decision = Decision(
+            state="BLOCK",
+            reason_codes=("R201",),
+            explanation=Explanation("Blocked.", (Reason("R201", "a finding"),)),
+            obligations=(),
+            inputs_digest="sha256:" + "b" * 64,
+            policy=PolicyRef("default", 1, "sha256:" + "c" * 64),
+        )
+        document = {
+            "state": "BLOCK",
+            "passes": False,
+            "decisions": [
+                {"subject": "pkg:npm/left-pad", "digest": DIGEST, "decision": decision.to_json()}
+            ],
+        }
+        out = tmp_path / "cordon-annotations.txt"
+        args = argparse.Namespace(
+            explanation=None,
+            owner=None,
+            pr="a/b#0",
+            notification_out=None,
+            annotations_out=str(out),
+        )
+        PrCommentCommand.run(args, io.StringIO(json.dumps(document)), io.StringIO())
+        (line,) = out.read_text(encoding="utf-8").splitlines()
+        assert (
+            line.startswith("::error title=Cordon BLOCK R201::pkg:npm/left-pad")
+            and "[decision sha256:" + "b" * 64 in line
+        )

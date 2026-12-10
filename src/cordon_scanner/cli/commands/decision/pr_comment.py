@@ -36,6 +36,11 @@ class PrCommentCommand:
         )
         comment.add_argument("--pr", required=True, help="the pull request, e.g. owner/repo#12")
         comment.add_argument(
+            "--annotations-out",
+            default=None,
+            help="write GitHub workflow-command annotations naming each decision's id here",
+        )
+        comment.add_argument(
             "--notification-out", default=None, help="write the REVIEW notification record here"
         )
 
@@ -66,6 +71,13 @@ class PrCommentCommand:
                 f"pr-comment: not the output of `decide --lock`, or a bad option: {problem}"
             ) from problem
         (stdout or sys.stdout).write(body)
+        if getattr(args, "annotations_out", None):
+            from pathlib import Path as _Path
+
+            lines = PrComment.annotations(results, explanations, digests)
+            _Path(args.annotations_out).write_text(
+                "".join(f"{line}\n" for line in lines), encoding="utf-8"
+            )
         if args.notification_out and note is not None:
             cls._write(args.notification_out, note)
         return int(ExitCode.CLEAN)

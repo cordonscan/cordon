@@ -1285,7 +1285,7 @@ Run vcpkg, scanning every package before anything is installed.
 - `policy`: the signed policy bundle
 - `decide`: ask for a decision (JSON)
 - `pr-comment`: the PR comment for decisions
-- `explain-blocks`: the platform's actions for blocked artifacts
+- `explain-blocks`: why each artifact was blocked
 
 ## advisories
 
@@ -1451,6 +1451,9 @@ The pull-request comment for `decide --lock` output (stdin), with its REVIEW not
 │                           the ones printed                                 │
 │ --owner OWNER             who a REVIEW result is for: a user or `org/team` │
 │ --pr PR                   the pull request, e.g. owner/repo#12             │
+│ --annotations-out ANNOTATIONS_OUT                                          │
+│                           write GitHub workflow-command annotations naming │
+│                           each decision's id here                          │
 │ --notification-out NOTIFICATION_OUT                                        │
 │                           write the REVIEW notification record here        │
 └────────────────────────────────────────────────────────────────────────────┘

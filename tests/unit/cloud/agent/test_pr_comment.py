@@ -176,3 +176,45 @@ class TestTheNotification:
         assert (
             PrComment.notification([("npm:a@1", Kit.decision(state))], "o", "acme/app#12") is None
         )
+
+
+class TestTheAnnotationsNameTheDecision:
+    """GitHub workflow commands: one per decision that is not an ALLOW, each carrying the id of the decision."""
+
+    def test_a_block_and_a_review_are_an_error_and_a_warning_with_their_decision_ids(self) -> None:
+        blocked = Kit.decision(States.BLOCK, "R201", digest="c" * 64)
+        review = Kit.decision(States.REVIEW, "R604", digest="d" * 64)
+        allowed = Kit.decision(States.ALLOW, "R100", digest="e" * 64)
+        lines = PrComment.annotations(
+            [("npm:b@1", blocked), ("npm:r@1", review), ("npm:a@1", allowed)]
+        )
+        assert len(lines) == 2
+        assert lines[0].startswith("::error title=Cordon BLOCK R201::npm:b@1")
+        assert f"[decision sha256:{'c' * 64}]" in lines[0]
+        assert lines[1].startswith("::warning title=Cordon REVIEW R604::")
+        assert f"[decision sha256:{'d' * 64}]" in lines[1]
+
+    def test_the_platforms_decision_id_is_named_when_it_explained_the_block(self) -> None:
+        explained = {DIGEST: {**Recorded.block(), "decision_id": "d_01HZZZZZZZZZZZZZZZZZZZZZZZ"}}
+        lines = PrComment.annotations(
+            [("npm:x@1", Kit.decision(States.BLOCK, "R201"))], explained, {"npm:x@1": DIGEST}
+        )
+        assert "[decision d_01HZZZZZZZZZZZZZZZZZZZZZZZ]" in lines[0]
+
+    def test_no_decision_in_the_comment_is_without_its_id(self) -> None:
+        results = [
+            (f"npm:p{i}@1", Kit.decision(States.BLOCK, "R201", digest=f"{i:x}" * 64))
+            for i in range(1, 5)
+        ]
+        lines = PrComment.annotations(results)
+        assert len(lines) == 4 and all("[decision sha256:" in line for line in lines)
+
+    def test_at_most_ten_of_a_level_are_emitted(self) -> None:
+        results = [(f"npm:p{i}@1", Kit.decision(States.BLOCK, "R201")) for i in range(14)]
+        assert len(PrComment.annotations(results)) == PrComment.MAX_ANNOTATIONS
+
+    def test_text_from_a_package_cannot_end_the_command_or_start_another(self) -> None:
+        hostile = Kit.decision(States.BLOCK, "R201", text="x")
+        lines = PrComment.annotations([("npm:evil\n::error::pwned@1", hostile)])
+        # a workflow command is read from the start of a line: the newline is encoded, so the injected text is data of this one
+        assert len(lines) == 1 and "\n" not in lines[0] and "%0A::error::pwned" in lines[0]

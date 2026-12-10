@@ -100,6 +100,39 @@ class PrComment:
             for a in actions
         ]
 
+    MAX_ANNOTATIONS: ClassVar[int] = 10
+
+    @classmethod
+    def annotations(
+        cls,
+        results: list[tuple[str, Decision]],
+        explanations: Mapping[str, Any] | None = None,
+        digests: Mapping[str, str] | None = None,
+    ) -> list[str]:
+        """GitHub workflow commands, one per decision that is not an ALLOW (at most ten of each level, as GitHub shows no more), each naming
+        the decision by its id: the platform's `decision_id` when it explained the block, else the decision's own `inputs_digest`."""
+        from cordon_scanner.report.github import GithubReporter
+
+        level = {States.BLOCK: "error", States.REVIEW: "warning"}
+        shown: dict[str, int] = {"error": 0, "warning": 0}
+        lines: list[str] = []
+        for name, decision in results:
+            kind = level.get(decision.state)
+            if kind is None or shown[kind] >= cls.MAX_ANNOTATIONS:
+                continue
+            shown[kind] += 1
+            found = (explanations or {}).get((digests or {}).get(name, ""))
+            given = found.get("decision_id") if isinstance(found, dict) else None
+            identity = given if isinstance(given, str) and given else decision.inputs_digest
+            title = GithubReporter._escape_property(
+                f"Cordon {decision.state} {', '.join(decision.reason_codes)}"
+            )
+            message = GithubReporter._escape_data(
+                f"{name}: {decision.summary_line} [decision {identity}]"
+            )
+            lines.append(f"::{kind} title={title}::{message}")
+        return lines
+
     @classmethod
     def notification(
         cls, results: list[tuple[str, Decision]], owner: str, pr: str
