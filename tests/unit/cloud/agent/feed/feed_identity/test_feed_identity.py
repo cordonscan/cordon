@@ -96,6 +96,18 @@ class TestTheIdentityIsKept(Isolated):
         FeedIdentity.of(store, NOW + timedelta(seconds=MAX_AGE_S))
         assert calls == ["feed"]
 
+    def test_one_dated_in_the_future_is_worked_out_again(
+        self, store: LocalStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A device clock moved back makes a kept identity look younger than it is: it is not used until the clock catches up."""
+        Feed.install("a")
+        FeedIdentity.of(store, NOW)
+        calls: list[str] = []
+        real = FeedGaps.feed
+        monkeypatch.setattr(FeedGaps, "feed", staticmethod(lambda: calls.append("feed") or real()))
+        FeedIdentity.of(store, NOW - timedelta(seconds=1))
+        assert calls == ["feed"]
+
     def test_a_damaged_copy_is_worked_out_again(self, store: LocalStore) -> None:
         Feed.install("a")
         store.put_blob(KIND, NAME, b"{not json", NOW.isoformat())
