@@ -225,7 +225,7 @@ contract) and `manifest.json`.
 ## 6. The contracts version and what stays the same
 
 ```
-   contracts_version 1.8.0  (CONTRACTS_VERSION in contracts/manifest.py)
+   contracts_version 1.9.0  (CONTRACTS_VERSION in contracts/manifest.py)
    +--------------------------------------------------------------------------------------+
    | contracts/manifest.json       the version, and the sha256 of every file below       |
    | contracts/schemas/*.json      decision-v1, decision-v2, scan-v1, review-v1, ...      |
