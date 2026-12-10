@@ -195,6 +195,20 @@ class TestARederivedRuleIsNotCoveredByTheOldSuppression:
         new = self.fingerprints(tmp_path / "b", self.SAME_ID_NEW_PREDICATE)
         assert old and new and not old & new
 
+    def test_a_predicate_that_differs_only_in_a_clause_that_does_not_fire_gives_another_fingerprint(
+        self, tmp_path
+    ) -> None:
+        """The satisfied terms, and so the finding's text, are the same; only the predicate differs (an `unless` that does not hold)."""
+        narrowed = RULE.replace(
+            "        - file: {where: unreached, capabilities: [spawn, egress]}\n",
+            "        - file: {where: unreached, capabilities: [spawn, egress]}\n"
+            "      unless:\n        - file: {where: any, capabilities: [credential]}\n",
+        )
+        assert narrowed != RULE
+        old = self.fingerprints(tmp_path / "a", RULE)
+        new = self.fingerprints(tmp_path / "b", narrowed)
+        assert old and new and not old & new
+
     @staticmethod
     def learned(root, rule: str):
         root.mkdir(parents=True, exist_ok=True)
