@@ -2104,6 +2104,7 @@
     "test_record_clients.py": "intel/registries",
     "test_record_codec.py": "engine/isolation",
     "test_record_sources.py": "intel/registries",
+    "test_recorded_rows_schema.py": "repository",
     "test_records.py": "decide/decision",
     "test_records_exclude.py": "cli",
     "test_recovered_malware_shapes.py": "detect/code/capability",
