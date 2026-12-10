@@ -1329,6 +1329,10 @@ The signed threat-intel feed: how current it is, and refreshing it.
 │ intel status                  show the intel's source, serial and age      │
 │                               without fetching anything                    │
 │ intel update                  verify and apply the latest signed feed now  │
+│ intel import                  apply an offline feed bundle (the directory  │
+│                               the feed's origin exported) to an air-gapped │
+│                               install: verified against the pinned root,   │
+│                               no network                                   │
 │ intel acquire                 fetch what a later offline scan compares a   │
 │                               published package with: the newest release   │
 │                               at least 90 days older, hashed per file      │
@@ -1348,6 +1352,15 @@ The signed threat-intel feed: how current it is, and refreshing it.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
+│ --json                    print as JSON                                    │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+### intel import
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│ directory                 the exported feed directory                      │
 │ --json                    print as JSON                                    │
 └────────────────────────────────────────────────────────────────────────────┘
 ```

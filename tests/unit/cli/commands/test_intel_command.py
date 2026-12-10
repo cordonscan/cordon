@@ -58,7 +58,7 @@ class TestStatusAndUpdate:
     ) -> None:
         assert self._run(None) == int(ExitCode.CONFIG_ERROR)
         assert self._run("restart") == int(ExitCode.CONFIG_ERROR)
-        assert "intel needs status, update or acquire" in capsys.readouterr().err
+        assert "intel needs status, update, import or acquire" in capsys.readouterr().err
 
     def test_acquire_is_handed_to_the_release_history_step(
         self, monkeypatch: pytest.MonkeyPatch
