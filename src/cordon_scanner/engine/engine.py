@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from cordon_scanner.analysis.shared.languages import LanguageRegistry
 from cordon_scanner.decide.code_model import CodeModelPass
-from cordon_scanner.decide.policy import PolicyGate
+from cordon_scanner.decide.reporting_filter import ReportingFilter
 from cordon_scanner.detect.base import (
     FileUnit,
     GraphUnit,
@@ -290,7 +290,7 @@ class Engine:
             rulepack_hash=self.rules.content_hash,
             config_hash=self.config.fingerprint(),
         )
-        return replace(PolicyGate.filter_for_reporting(result, self.config).sorted(), intel=intel)
+        return replace(ReportingFilter.apply(result, self.config).sorted(), intel=intel)
 
     def _scan(self, target: str | Path) -> ScanResult:
         started = time.monotonic()
@@ -381,7 +381,7 @@ class Engine:
             intel=intel,
         )
 
-        return PolicyGate.filter_for_reporting(result, self.config).sorted()
+        return ReportingFilter.apply(result, self.config).sorted()
 
     @contextlib.contextmanager
     def _sealed_scan(self) -> Iterator[None]:
@@ -589,7 +589,7 @@ class Engine:
             rulepack_hash=self.rules.content_hash,
             config_hash=self.config.fingerprint(),
         )
-        return PolicyGate.filter_for_reporting(result, self.config).sorted()
+        return ReportingFilter.apply(result, self.config).sorted()
 
     # -- Phase 0: inventory ----------------------------------------------
 

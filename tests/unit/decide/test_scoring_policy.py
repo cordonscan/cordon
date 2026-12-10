@@ -19,6 +19,7 @@ from cordon_scanner.decide.policy import (
     PolicyGate,
     SuppressionMatcher,
 )
+from cordon_scanner.decide.reporting_filter import ReportingFilter
 from cordon_scanner.foundation.capabilities import Capability
 from cordon_scanner.foundation.config.policy import Policy
 from cordon_scanner.foundation.config.settings import Config
@@ -488,7 +489,7 @@ class TestReportingFilter:
                 ScoringPolicyHelpers.make_finding("LOW.001", severity=Severity.LOW),
             )
         )
-        filtered = PolicyGate.filter_for_reporting(result, cfg)
+        filtered = ReportingFilter.apply(result, cfg)
         assert [f.rule_id for f in filtered.findings] == ["HIGH.001"]
 
     def test_operational_findings_bypass_the_threshold(self) -> None:
@@ -507,4 +508,4 @@ class TestReportingFilter:
                 ),
             )
         )
-        assert len(PolicyGate.filter_for_reporting(result, cfg).findings) == 1
+        assert len(ReportingFilter.apply(result, cfg).findings) == 1
