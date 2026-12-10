@@ -16,6 +16,7 @@ from cordon_scanner.contracts.digests import ArtifactDigests
 from cordon_scanner.decide.decision.bounds import Bounds
 from cordon_scanner.decide.decision.evidence import ArtifactRef, Context, EvidenceSet
 from cordon_scanner.decide.decision.facts import Facts
+from cordon_scanner.decide.decision.kill_list import KillList
 from cordon_scanner.decide.decision.outcome import (
     Decision,
     DecisionContext,
@@ -55,6 +56,7 @@ class Decider:
         evidence = replace(
             evidence, findings=tuple(sorted(evidence.findings, key=lambda item: item.sort_key()))
         )
+        evidence = KillList.applied(policy, artifact, evidence)
         facts = Facts.of(artifact, context, evidence, clock)
         draft = Draft()
         stops = HardStops.check(facts)
@@ -190,6 +192,7 @@ class Decider:
         evidence = replace(
             evidence, findings=tuple(sorted(evidence.findings, key=lambda item: item.sort_key()))
         )
+        evidence = KillList.applied(policy, artifact, evidence)
         return cls._inputs_digest(Facts.of(artifact, context, evidence, clock), policy)
 
     @staticmethod

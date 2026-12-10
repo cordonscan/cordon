@@ -229,9 +229,7 @@ class CordonRuntime:
             else resolution.artifact()
         )
         gathered = self._gatherer.gather(artifact, online=online and resolution.resolved)
-        killed = KillList.matches(KillList.entries(self._local.policy.lists), artifact)
-        if killed:
-            gathered = gathered._replace(evidence=replace(gathered.evidence, kill_listed=True))
+        killed = KillList.applied(self._local.policy, artifact, gathered.evidence).kill_listed
         if gathered.cloud_decision is not None and not killed:
             decision, source = gathered.cloud_decision, "cloud"
         else:

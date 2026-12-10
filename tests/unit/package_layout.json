@@ -1407,6 +1407,7 @@
     "test_dbsync.py": "intel/store",
     "test_decide_command.py": "cli",
     "test_decider.py": "decide/decision",
+    "test_kill_list.py": "decide/decision/kill_list",
     "test_decision_delegation.py": "cloud/agent",
     "test_decision_envelope.py": "cloud/agent",
     "test_device_signing.py": "cloud/agent",
