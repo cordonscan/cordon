@@ -1157,6 +1157,7 @@
     "test_agent_hook_command.py": "cli",
     "test_fast_start.py": "cli/command_table",
     "test_device_registry_host.py": "cloud/agent/device_runtime",
+    "test_device_intel_age.py": "cloud/agent/device_runtime",
     "test_feed_identity.py": "cloud/agent/feed/feed_identity",
     "test_agent_hook_process_p95.py": "cli/commands/decision/agent_hook",
     "test_scan_contest.py": "cli/commands/scan/contest",
