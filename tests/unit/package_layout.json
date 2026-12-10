@@ -359,6 +359,8 @@
     "decide/package_rules": "decide/package_rules",
     "decide/plugins/evaluator_plugins": "decide/plugins/evaluator_plugins",
     "decide/points": "decide/points",
+    "decide/policy_gate": "decide/policy_gate",
+    "decide/reporting_filter": "decide/reporting_filter",
     "decide/policy": "decide/policy",
     "decide/reach": "decide/reach",
     "decide/remote_control": "decide/remote_control",

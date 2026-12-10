@@ -19,7 +19,6 @@ from unittest import mock
 
 import pytest
 
-from cordon_scanner.decide.policy import PolicyGate
 from cordon_scanner.decide.verdict import Verdict, VerdictModel
 from cordon_scanner.foundation.config.policy import Policy
 from cordon_scanner.foundation.models import (
@@ -34,6 +33,7 @@ from cordon_scanner.foundation.models import (
     RiskScore,
     Severity,
 )
+from kits.trips import Trips
 
 
 class RepositoryKit:
@@ -97,7 +97,7 @@ class TestTheTwentyEighthOfOctober:
         assert summary["score"] < summary["block"] == pytest.approx(RepositoryKit.LINE)
         (finding,) = graded
         assert (finding.category, finding.severity) == (Category.MALICIOUS, Severity.CRITICAL)
-        assert PolicyGate._fails(finding, Policy())
+        assert Trips.finding(finding, Policy())
 
     def test_the_same_package_is_add_only_in_mcp_since_s6(self) -> None:
         # Until S6 a package in area mcp had this finding lowered (measured on package rows,
@@ -105,7 +105,7 @@ class TestTheTwentyEighthOfOctober:
         # add-only from 0.8.0 (lead, 2026-11-10), so it keeps its grade and blocks.
         (finding,), _ = RepositoryKit.decide(repository=False)
         assert (finding.category, finding.severity) == (Category.MALICIOUS, Severity.CRITICAL)
-        assert PolicyGate._fails(finding, Policy())
+        assert Trips.finding(finding, Policy())
 
     def test_lowers_keeps_malicious_only_in_a_repository(self) -> None:
         def lowers(category: Category, repository: bool) -> bool:

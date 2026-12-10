@@ -12,12 +12,13 @@ lists where they disagree. The harness over 50,000 pairs calls only that.
   fail_on_incomplete           defaults.on_incomplete: block (else warn)
   content gaps no acceptance covers   evidence.gaps, which `defaults.on_gaps` (block) turns into R204
 ```
-The CLI keeps `PolicyGate` until M4 and M5 move the entry points onto `decide()`.
+Every entry point now asks `decide()`; the old gate survives only as a test reference.
 """
 
 from __future__ import annotations
 
 import itertools
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import ClassVar
@@ -35,7 +36,7 @@ from cordon_scanner.decide.decision.evidence import (
 )
 from cordon_scanner.decide.decision.policy_source import PolicySource
 from cordon_scanner.decide.decision.table import CompiledPolicy
-from cordon_scanner.decide.policy import PolicyGate, SuppressionMatcher
+from cordon_scanner.decide.policy import SuppressionMatcher, Verdict
 from cordon_scanner.foundation.config.policy import DEFAULT_ADVISORY_DOMAINS, Policy
 from cordon_scanner.foundation.errors import ExitCode
 from cordon_scanner.foundation.models import Category, Confidence, Finding, Severity, Suppression
@@ -175,16 +176,18 @@ class LegacyBridge:
         policy: Policy,
         today: date | None = None,
         *,
+        reference: Callable[[ScanResult, Policy], Verdict],
         check_schema: bool = False,
     ) -> list[str]:
-        """Where `PolicyGate` and `Decider.decide` disagree on this pair; empty when they agree.
+        """Where the `reference` gate and `Decider.decide` disagree on this pair; empty when they agree. The reference is the old
+        failure gate, which the equivalence tests hold (`tests/kits/old_gate.py`); nothing in the product passes one.
 
         Agreement means: BLOCK exactly when the gate's exit code is not CLEAN; for FINDINGS, the findings
         behind the content reasons are the gate's triggering findings; for INCOMPLETE, an R204 reason; for
         CLEAN, no content reason. Also: the decision is the same bytes on a second call and when the findings
         arrive in the opposite order."""
         today = today or date.today()
-        verdict = PolicyGate.evaluate(result, policy)
+        verdict = reference(result, policy)
         artifact, context = ArtifactRef("package", "pkg:npm/legacy"), Context("cli", "dev")
         table, evidence = cls.compiled(policy), cls.evidence(result, policy, today)
         clock = datetime(today.year, today.month, today.day, 12, tzinfo=UTC)

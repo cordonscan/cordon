@@ -28,7 +28,7 @@ from pathlib import Path
 import pytest
 
 from cordon_scanner import Scanner
-from cordon_scanner.decide.policy import PolicyGate
+from cordon_scanner.decide.policy_gate import PolicyGate
 from cordon_scanner.decide.reporting_filter import ReportingFilter
 from cordon_scanner.foundation.config.policy import OrgConstraints, Policy
 from cordon_scanner.foundation.config.resolver import ConfigResolver

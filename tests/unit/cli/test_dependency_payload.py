@@ -189,7 +189,7 @@ class TestAnUnreadDependency:
     GAP = ("OPERATIONAL.ARCHIVE.MEMBER_REJECTED", "payload@1.0.0.tgz!package/inner.tgz")
 
     def test_its_gap_is_the_vehicle_s_and_blocks(self, monkeypatch, tmp_path):
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.policy_gate import PolicyGate
         from cordon_scanner.foundation.errors import ExitCode
 
         (tmp_path / "store" / "npm").mkdir(parents=True)

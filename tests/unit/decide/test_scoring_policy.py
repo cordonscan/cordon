@@ -16,9 +16,9 @@ import pytest
 
 from cordon_scanner.decide.policy import (
     Baseline,
-    PolicyGate,
     SuppressionMatcher,
 )
+from cordon_scanner.decide.policy_gate import PolicyGate
 from cordon_scanner.decide.reporting_filter import ReportingFilter
 from cordon_scanner.foundation.capabilities import Capability
 from cordon_scanner.foundation.config.policy import Policy

@@ -7,7 +7,7 @@ dependency declared there went unchecked in a complete scan."""
 from __future__ import annotations
 
 from cordon_scanner import Scanner
-from cordon_scanner.decide.policy import PolicyGate
+from cordon_scanner.decide.policy_gate import PolicyGate
 from cordon_scanner.ecosystems.packages.pypi import PypiEcosystem
 from cordon_scanner.engine.pipeline.graph import Graph
 from cordon_scanner.foundation.config.policy import Policy

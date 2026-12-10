@@ -22,6 +22,7 @@ from cordon_scanner.detect.infra.generated_policies import GeneratedPolicies
 from cordon_scanner.detect.secrets.names import NOT_A_SECRET
 from cordon_scanner.foundation.config.settings import Config
 from cordon_scanner.foundation.models import Severity
+from kits.trips import Trips
 from support import Support
 
 POLICIES = {policy.id: policy for policy in GeneratedPolicies.all_policies()}
@@ -475,7 +476,6 @@ class TestNpmsTombstoneIsNotMalware:
         assert "POLICY.DEPENDENCY.SECURITY_PLACEHOLDER.001" in found
 
     def test_the_placeholder_does_not_fail_a_build(self, tmp_path) -> None:
-        from cordon_scanner.decide.policy import PolicyGate
 
         cfg = InfrastructureNoiseHelpers.config()
         self._lockfile(tmp_path, "0.0.1-security")
@@ -484,7 +484,7 @@ class TestNpmsTombstoneIsNotMalware:
             f for f in findings if f.rule_id == "POLICY.DEPENDENCY.SECURITY_PLACEHOLDER.001"
         ]
         assert placeholder
-        assert not any(PolicyGate._fails(f, cfg.policy) for f in placeholder)
+        assert not any(Trips.finding(f, cfg.policy) for f in placeholder)
 
     @pytest.mark.parametrize("version", ["1.0.0", "0.0.1-security.1", "2.0.0-security-fix"])
     def test_a_real_version_is_still_malware(self, tmp_path, version: str) -> None:

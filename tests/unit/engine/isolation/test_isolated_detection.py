@@ -261,7 +261,7 @@ class TestALossOfAnyKindBlocks:
     def test_a_reason_the_table_does_not_list_still_names_the_file_and_blocks(
         self, worker_start
     ) -> None:
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.policy_gate import PolicyGate
         from cordon_scanner.detect.base import FileUnit
         from cordon_scanner.engine.pipeline.accumulator import Accumulator
         from cordon_scanner.engine.pipeline.detection import Detection
@@ -305,7 +305,7 @@ class TestNoWorkerCanStart:
     def test_the_scan_ends_incomplete_naming_the_files_and_blocks(
         self, tmp_path, monkeypatch, worker_patch, worker_start
     ) -> None:
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.policy_gate import PolicyGate
         from cordon_scanner.foundation.errors import ExitCode
 
         names = ["a.txt", "b.txt", "c.txt"]

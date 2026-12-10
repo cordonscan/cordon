@@ -185,7 +185,7 @@ class TestTheCommandAsksDecide:
     ) -> None:
         asked = self.forced(monkeypatch, "ALLOW")
         assert self.run(tmp_path, monkeypatch, HOSTILE) == 0
-        assert asked == ["cli"]
+        assert asked and set(asked) == {"cli"}  # the reporting filter asks too, then the verdict
 
     def test_a_clean_package_the_decision_blocks_exits_non_zero(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

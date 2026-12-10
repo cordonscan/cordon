@@ -66,7 +66,7 @@ _LAZY: dict[str, str] = {
     "Location": "cordon_scanner.foundation.models",
     "OrgConstraints": "cordon_scanner.foundation.config.policy",
     "Policy": "cordon_scanner.foundation.config.policy",
-    "PolicyGate": "cordon_scanner.decide.policy",
+    "PolicyGate": "cordon_scanner.decide.policy_gate",
     "PolicyViolationError": "cordon_scanner.foundation.errors",
     "Project": "cordon_scanner.foundation.results",
     "RedactionMode": "cordon_scanner.foundation.models",
@@ -88,7 +88,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from cordon_scanner.decide.policy import Baseline, PolicyGate, Verdict
+    from cordon_scanner.decide.policy import Baseline, Verdict
+    from cordon_scanner.decide.policy_gate import PolicyGate
     from cordon_scanner.detect.base import Detector
     from cordon_scanner.engine.progress import Progress
     from cordon_scanner.foundation.capabilities import Capability

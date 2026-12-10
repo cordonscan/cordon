@@ -20,6 +20,7 @@ from cordon_scanner.foundation.models import Confidence
 from cordon_scanner.report.facts import ScanFacts
 from cordon_scanner.rules.fact_terms import FactTerms
 from cordon_scanner.rules.loader import RuleLoader
+from kits.trips import Trips
 
 HELPER = """const { spawn } = require('child_process');
 const https = require('https');
@@ -303,17 +304,13 @@ class TestAMeasuredRateSetsTheConfidence:
         assert str(found.confidence) == "medium"
 
     def test_a_floor_above_the_confidence_holds_the_finding_at_warn(self, tmp_path) -> None:
-        from cordon_scanner.decide.policy import PolicyGate
 
         found = self.finding(tmp_path, 0.2)
         policy = Config.default().policy
         assert (
-            PolicyGate._fails(found, replace(policy, min_confidence_to_fail=Confidence.HIGH))
-            is False
+            Trips.finding(found, replace(policy, min_confidence_to_fail=Confidence.HIGH)) is False
         )
-        assert (
-            PolicyGate._fails(found, replace(policy, min_confidence_to_fail=Confidence.LOW)) is True
-        )
+        assert Trips.finding(found, replace(policy, min_confidence_to_fail=Confidence.LOW)) is True
 
     def test_the_basis_names_the_number_of_legitimate_units(self, tmp_path) -> None:
         assert "n=2000" in self.finding(tmp_path, 0.002).explanation.basis
