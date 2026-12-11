@@ -531,6 +531,7 @@ class CiJobs(CiSteps):
                         "json:cordon-result.json",
                         "junit:cordon-junit.xml",
                         "codeclimate:gl-code-quality-report.json",
+                        "gitlab:gl-sast-report.json",
                     ),
                 )
                 + mark,
@@ -566,6 +567,7 @@ class CiJobs(CiSteps):
             Line("    reports:"),
             Line("      junit: cordon-junit.xml"),
             Line("      codequality: gl-code-quality-report.json"),
+            Line("      sast: gl-sast-report.json"),
             Line("  rules:", "Merge requests, the default branch, and the nightly schedule."),
             Line('    - if: $CI_PIPELINE_SOURCE == "merge_request_event"'),
             Line("    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"),

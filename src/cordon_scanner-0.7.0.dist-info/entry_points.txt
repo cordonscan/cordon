@@ -41,6 +41,7 @@ vcs = cordon_scanner.detect.source.vcs:VcsDetector
 codeclimate = cordon_scanner.report.codeclimate:CodeClimateReporter
 facts = cordon_scanner.report.facts:FactsReporter
 github = cordon_scanner.report.github:GithubReporter
+gitlab = cordon_scanner.report.gitlab_sast:GitlabSastReporter
 json = cordon_scanner.report.json_:JsonReporter
 junit = cordon_scanner.report.junit:JunitReporter
 markdown = cordon_scanner.report.markdown:MarkdownReporter

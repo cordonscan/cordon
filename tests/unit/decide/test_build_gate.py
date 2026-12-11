@@ -65,6 +65,12 @@ class TestTheBuildGate:
             a.subject_id for a in Fixture.lock()
         ]
 
+    def test_every_decision_is_made_at_the_ci_gate_point(self) -> None:
+        verdict = BuildGate.locked(
+            Fixture.lock(), self.evidence, Fixture.policy([]), CLOCK, environment="ci"
+        )
+        assert {d.to_json()["context"]["point"] for _, d in verdict.decisions} == {"ci_gate"}
+
     def test_one_revoked_artifact_blocks_the_build(self) -> None:
         verdict = BuildGate.locked(
             Fixture.lock(), self.evidence, Fixture.policy([]), CLOCK, environment="ci"
@@ -97,6 +103,10 @@ class TestTheReleaseGate:
             sbom=sbom,
             environment="ci",
         )
+
+    def test_the_release_is_decided_at_the_ci_gate_point(self) -> None:
+        decision = self.release(3).decisions[0][1]
+        assert decision.to_json()["context"]["point"] == "ci_gate"
 
     def test_a_release_at_the_level_passes(self) -> None:
         assert self.release(3).passes

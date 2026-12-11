@@ -52,6 +52,32 @@ class TestEachCapabilityIsFoundWhereItIsDeclared:
     def test_a_server_that_declares_it_in_its_configuration(self, name: str) -> None:
         assert name in DeclaredCapabilities.of_files(Fixture.config(self.CONFIG[name]))
 
+    @pytest.mark.parametrize(
+        ("argument", "is_path"),
+        [
+            ("/srv/data", True),
+            ("~/notes", True),
+            ("../data", True),
+            ("C:\\data", True),
+            ("D:/data", True),
+            ("./server.js", False),
+            ("server.js", False),
+            ("verbose", False),
+        ],
+    )
+    def test_a_path_argument_is_the_filesystem_and_a_bare_word_is_not(
+        self, argument: str, is_path: bool
+    ) -> None:
+        found = DeclaredCapabilities.of_server({"command": "node", "args": ["run", argument]})
+        assert found == ({"filesystem"} if is_path else set())
+
+    def test_the_filesystem_server_by_name_alone_and_a_path_argument_alone(self) -> None:
+        by_name = {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem"]}
+        by_path = {"command": "node", "args": ["server.js", "/srv/data"]}
+        assert DeclaredCapabilities.of_server(by_name) == {"filesystem"}
+        assert DeclaredCapabilities.of_server(by_path) == {"filesystem"}
+        assert DeclaredCapabilities.of_server({"command": "node", "args": ["server.js"]}) == set()
+
     @pytest.mark.parametrize("name", DeclaredCapabilities.NAMES)
     def test_a_python_server_that_uses_it(self, name: str) -> None:
         assert DeclaredCapabilities.of_files({"server.py": self.PYTHON[name]}) == {name}

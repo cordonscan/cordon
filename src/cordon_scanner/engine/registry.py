@@ -155,6 +155,7 @@ BUILTIN_REPORTERS = (
     "markdown",
     "github",
     "codeclimate",
+    "gitlab",
     "vex",
     "facts",
     "statement",

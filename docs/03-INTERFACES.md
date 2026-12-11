@@ -95,7 +95,7 @@ installed system (default `/`), with `--home DIR` adding one user's own installs
 | Selection | `--include GLOB`, `--exclude GLOB` (repeat); `--staged` (the git index, not the working tree), `--tracked`, `--git-diff REF` (one of the three); `--history` (blobs no longer in the tree, for secrets); `--no-expand` (do not open archives found in a directory) |
 | Detectors, rules | `--detector ID`, `--no-detector ID` (organisation policy may forbid it: exit 3), `--rules PATH`, `--advisories PATH` (JSON advisory database in place of the bundled one), `--rule-file RULES`, `--rule-module-data MODULE=FILE`, `--clamav SOCKET` |
 | Report and gate | `--severity LEVEL`, `--confidence LEVEL`, `--fail-on LEVEL` (one severity; default `high`), `--fail-on-incomplete`, `--hardening`, `--baseline PATH`, `--vex PATH`, `--config PATH`, `--policy PATH` |
-| Output | `--format FMT[:PATH]` / `-f` (repeat; `text json sarif junit markdown github codeclimate vex facts statement`), `--output PATH` / `-o` (single format only), `--evidence none\|masked\|hash_only` (default `masked`), `--quiet`, `--verbose`, `--no-color`, `--progress auto\|always\|never`, `--audit-log PATH` |
+| Output | `--format FMT[:PATH]` / `-f` (repeat; `text json sarif junit markdown github codeclimate gitlab vex facts statement`), `--output PATH` / `-o` (single format only), `--evidence none\|masked\|hash_only` (default `masked`), `--quiet`, `--verbose`, `--no-color`, `--progress auto\|always\|never`, `--audit-log PATH` |
 | Execution | `--timeout SECONDS`, `--per-file-timeout SECONDS` (default 5; 0 none), `--jobs N` (0 or unset: automatic, at most 16), `--no-cache`, `--cache-dir PATH` |
 | Network | `--offline` (no network at all; `CORDON_OFFLINE=1` does the same), `--online` (registry lookups), `--allow-network` (only to fetch a `--policy` URL carrying `#sha256=`), `--registry-token URL=VARIABLE`, `--keyring FILE`, `--verify-secrets` (needs `--online`) |
 | Analysis | `--reachability`, `--compare-with PATH` (what this release adds over an earlier one), `--dependency-store DIR`, `--model SERVER`, `--judge MODEL`, `--judge-blocks`, `--judge-max-calls N` |
@@ -705,6 +705,7 @@ internal, not part of `__all__`.
 | `markdown` | PR comments, summaries | |
 | `github` | Actions annotations | |
 | `codeclimate` | GitLab Code Quality | |
+| `gitlab` | GitLab vulnerability report | Security report schema 15 (SAST), for `artifacts: reports: sast` |
 | `vex` | VEX consumers | |
 | `facts`, `statement` | Cordon Cloud | Facts export; in-toto statement |
 

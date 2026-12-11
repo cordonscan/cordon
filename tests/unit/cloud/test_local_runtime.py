@@ -351,15 +351,14 @@ class TestAnOfflineRunWithTheStore:
         assert Kit.runtime(platform, LocalStore(tmp_path)).resume(T0) is False
         assert Kit.runtime(platform).resume(T0) is False
 
-    def test_the_age_of_the_stored_intel_snapshot_is_the_age_the_policy_checks(
+    def test_the_age_of_the_intel_the_device_holds_is_the_age_the_policy_checks(
         self, tmp_path: Path
     ) -> None:
         platform = Platform()
         store = LocalStore(tmp_path)
-        runtime = Kit.runtime(platform, store)
+        runtime = Kit.runtime(platform, store, intel_built_at=lambda: T0.isoformat())
         policy = Kit.compiled(1, T0 + timedelta(days=1), max_intel_age=3600)
         runtime.accept([platform.publish(policy, issued=T0, expires=T0 + timedelta(days=1))], T0)
-        store.put_blob("intel", "snapshot", b"snapshot", T0.isoformat())
         stale = Kit.ask(runtime, T0 + timedelta(hours=3), "ci_gate", "production")
         fresh = Kit.ask(runtime, T0 + timedelta(minutes=30), "ci_gate", "production")
         assert "R201" not in fresh.reason_codes

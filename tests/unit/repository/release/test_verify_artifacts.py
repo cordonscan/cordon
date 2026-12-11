@@ -117,6 +117,28 @@ class TestTheVerifier:
             and f"{vsix.name}: does not open as a zip" in found
         )
 
+    def test_a_sums_entry_for_a_file_that_is_not_shipped_is_refused(self, tmp_path: Path) -> None:
+        Release.build(tmp_path)
+        sums = tmp_path / "SHA256SUMS"
+        sums.write_text(
+            sums.read_text(encoding="utf-8") + f"{'1' * 64}  extra-1.0.whl\n", encoding="utf-8"
+        )
+        assert "extra-1.0.whl: listed in SHA256SUMS but not shipped" in self.verifier.problems(
+            tmp_path
+        )
+
+    def test_a_statement_that_names_another_artifact_is_refused_though_the_digest_matches(
+        self, tmp_path: Path
+    ) -> None:
+        wheel = Release.build(tmp_path)[0]
+        path = tmp_path / (wheel.name + ".intoto.json")
+        statement = json.loads(path.read_text(encoding="utf-8"))
+        statement["subject"][0]["name"] = "another-1.0.whl"
+        path.write_text(json.dumps(statement), encoding="utf-8")
+        assert f"{wheel.name}: the statement is about different bytes" in self.verifier.problems(
+            tmp_path
+        )
+
     def test_an_empty_directory_is_not_a_release(self, tmp_path: Path) -> None:
         assert self.verifier.problems(tmp_path) == ["no artifact to verify"]
 

@@ -30,9 +30,11 @@ firewall and the gates, and a test needs no network.
 from __future__ import annotations
 
 import json
+import urllib.parse
 from typing import TYPE_CHECKING, Any
 
 from cordon_scanner.cloud.agent.decision_delegation import DecisionDelegation
+from cordon_scanner.cloud.agent.device_signing import DeviceSigning
 from cordon_scanner.cloud.bundle_chain import BundleChain, BundleError
 
 if TYPE_CHECKING:
@@ -41,6 +43,7 @@ if TYPE_CHECKING:
 
     from cordon_scanner.cloud.local_runtime import LocalRuntime
     from cordon_scanner.cloud.local_store import LocalStore
+    from cordon_scanner.intel.provenance._ed25519_signer import Ed25519Signer
 
 
 class BundlePuller:
@@ -58,11 +61,14 @@ class BundlePuller:
         root_public: bytes | None = None,
         delegation: object = None,
         tenant: str = "",
+        device_key: Ed25519Signer | None = None,
     ) -> None:
         if not 0 <= wait_s <= self.MAX_WAIT_S:
             raise ValueError(f"wait is 0 to {self.MAX_WAIT_S} seconds")
         self._url, self._fetch, self._store, self._pin, self._wait = url, fetch, store, pin, wait_s
         self._root, self._delegation, self._tenant = root_public, delegation, tenant
+        self._decider = device_key
+        self._decider_refusal: str | None = None
 
     def pull(self, runtime: LocalRuntime, now: datetime) -> str:
         """`new`, `unchanged`, `pinned` or `unreachable`; a refused bundle or an answer that is not the store's raises `BundleError`
@@ -73,6 +79,10 @@ class BundlePuller:
         if etag:
             headers["If-None-Match"] = etag
         query = f"since={held}" + (f"&wait={self._wait}" if self._wait else "")
+        if self._decider is not None:
+            query += "&decider_key=" + urllib.parse.quote(
+                DeviceSigning.request_field(self._decider), safe=""
+            )
         try:
             status, answered, body = self._fetch(f"{self._url}?{query}", headers)
         except Exception:  # noqa: BLE001 -- any failure to ask is a store that could not be reached
@@ -84,6 +94,7 @@ class BundlePuller:
             return "unreachable"
         data = self._data(body)
         self._take(data.get("delegations"), now)
+        self._take_device(data.get("decider_delegation"), now)
         self._follow_header(answered, headers, now)
         offered, held_back = self._offered(data)
         if not offered:
@@ -96,6 +107,23 @@ class BundlePuller:
         kept = validator if validator and not held_back else ""
         self._store.put_blob("etag", self.ETAG_NAME, kept.encode("utf-8"), now.isoformat())
         return state
+
+    def device_refusal(self) -> str | None:
+        """Why the device decider delegation the last answer carried was refused, or None."""
+        return self._decider_refusal
+
+    def _take_device(self, offered: object, now: datetime) -> None:
+        """Verify and keep the device decider delegation an answer carries (`decider_delegation`); a refused one is never kept."""
+        if self._root is None or self._decider is None:
+            return
+        self._decider_refusal = DeviceSigning.take(
+            self._store,
+            self._root,
+            offered,
+            tenant=self._tenant,
+            device_public=self._decider.public,
+            now=now,
+        )
 
     HEADER = "x-decision-delegation-sequence"
 

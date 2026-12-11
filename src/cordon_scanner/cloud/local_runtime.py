@@ -97,8 +97,11 @@ class LocalRuntime:
         names: NamePolicy | None = None,
         signer: Ed25519Signer | None = None,
         decision_format: str | None = None,
+        intel_built_at: Callable[[], str | None] | None = None,
     ) -> None:
         baseline.verify()
+        #: When the intel this install holds was built (ISO 8601), None when it has none: what `max_intel_age` is measured from.
+        self._intel_built_at = intel_built_at or self._feed_built_at
         self._store = store
         self._signer = signer
         #: `v1` or `v2` (`DecisionEnvelope.WRITES` when not said): how a decision is signed and uploaded.
@@ -344,7 +347,7 @@ class LocalRuntime:
             bundle_age = max(
                 0, int((clock - Instants.parse(self._held["issued_at"])).total_seconds())
             )
-        if intel_age_s is None and self._store is not None:
+        if intel_age_s is None:
             intel_age_s = self._intel_age(clock)
         arguments: dict[str, Any] = {
             "environment": environment,
@@ -508,12 +511,25 @@ class LocalRuntime:
                 document["decision"] = DecisionV2.predicate(decision)
         return ArtifactDigests.canonical_json(document)
 
-    def _intel_age(self, clock: datetime) -> int | None:
-        """Seconds since the stored intel snapshot was issued, or None when the store has none (or a damaged one)."""
-        snapshot = self._store.blob("intel", "snapshot") if self._store is not None else None
-        if snapshot is None:
+    @staticmethod
+    def _feed_built_at() -> str | None:
+        """The issue time of the feed this install last verified (`DeviceIntel.feed_built_at`); None with no feed."""
+        from cordon_scanner.cloud.agent.device_intel import DeviceIntel
+
+        try:
+            return DeviceIntel.feed_built_at()
+        except OSError:
             return None
-        return max(0, int((clock - Instants.parse(snapshot.issued_at)).total_seconds()))
+
+    def _intel_age(self, clock: datetime) -> int | None:
+        """Seconds since the intel this install holds was built, or None when it holds none (or the time is unreadable)."""
+        built = self._intel_built_at()
+        if not built:
+            return None
+        try:
+            return max(0, int((clock - Instants.parse(built)).total_seconds()))
+        except (ValueError, DecisionError):
+            return None
 
     @staticmethod
     def _policy_of(bundle: dict[str, Any]) -> CompiledPolicy:
