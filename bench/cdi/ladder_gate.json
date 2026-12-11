@@ -1,0 +1,4 @@
+{
+  "_doc": "The detection ladder gate (bench/cdi/ladder_gate.py). start: the commit that wired the gate into CI; a detection change whose patch-id its history does not hold needs ladder_records/<patch-id>.json.",
+  "start": null
+}

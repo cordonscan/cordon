@@ -1522,6 +1522,7 @@
     "test_feature_schema.py": "decide",
     "test_featureset.py": "bench/cdi",
     "test_ladder.py": "bench/cdi",
+    "test_ladder_gate.py": "bench/cdi",
     "test_feed.py": "intel/malware",
     "test_feed_analysis_verdicts.py": "intel/analysis",
     "test_feed_bundled_analysis.py": "intel/analysis",
