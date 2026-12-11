@@ -8,13 +8,12 @@ import hashlib
 from datetime import timedelta
 from pathlib import Path
 
-from kits.bundle_kit import T0, Kit, Platform
-
 from cordon_scanner.cloud.local_store import LocalStore
 from cordon_scanner.cloud.runtime import CordonRuntime, ScanEvidence, Sources
 from cordon_scanner.decide.decision.evidence import FindingFact
 from cordon_scanner.decide.resolve.action import ActionResolver
 from cordon_scanner.decide.resolve.resolution import SourceUnavailable
+from kits.bundle_kit import T0, Kit, Platform
 
 QUESTIONS = 120
 DENY = [
@@ -30,7 +29,7 @@ LEVELS = {"*": "block", "ci": "warn"}
 
 class Scm:
     def commit_of(self, owner: str, repo: str, ref: str) -> str:
-        return hashlib.sha1(f"{owner}/{repo}@{ref}".encode()).hexdigest()
+        return hashlib.sha1(f"{owner}/{repo}@{ref}".encode(), usedforsecurity=False).hexdigest()
 
 
 class ControlPlane:
@@ -44,7 +43,7 @@ class ControlPlane:
         if self.down_from is not None and self.asked > self.down_from:
             self.failed += 1
             raise SourceUnavailable("control plane")
-        return None
+        return
 
 
 class Scanner:

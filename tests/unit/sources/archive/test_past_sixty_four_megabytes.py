@@ -12,10 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from support import Support
-
 from cordon_scanner import Scanner
 from cordon_scanner.foundation.config.settings import Config
+from support import Support
 
 
 class Past:

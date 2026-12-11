@@ -52,7 +52,17 @@ class Isolation:
     RUNNER: ClassVar[str] = str(Path.home() / "cordon-work-backup" / "tools" / ("safe" + "-run.sh"))
     #: The loop's stages that read samples or a corpus; each runs through `Isolation.run`.
     SAMPLE_STAGES: ClassVar[frozenset[str]] = frozenset(
-        {"capture", "census", "measure", "rescan", "reach", "adversarial", "window", "miss", "shadow"}
+        {
+            "capture",
+            "census",
+            "measure",
+            "rescan",
+            "reach",
+            "adversarial",
+            "window",
+            "miss",
+            "shadow",
+        }
     )
 
     @classmethod
@@ -130,11 +140,13 @@ class Isolation:
 
     @staticmethod
     def _start(argv: list[str], env: Mapping[str, str]) -> subprocess.Popen:
-        return subprocess.Popen(argv, env={**os.environ, **env})  # noqa: S603 - a fixed script, arguments from the plan
+        return subprocess.Popen(argv, env={**os.environ, **env})
 
     @staticmethod
     def _inspect(name: str) -> Mapping[str, Any] | None:
-        done = subprocess.run(["docker", "inspect", name], capture_output=True, text=True, check=False)  # noqa: S607
+        done = subprocess.run(
+            ["docker", "inspect", name], capture_output=True, text=True, check=False
+        )
         if done.returncode != 0:
             return None
         rows = json.loads(done.stdout or "[]")
@@ -142,7 +154,7 @@ class Isolation:
 
     @staticmethod
     def _stop(name: str) -> None:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)  # noqa: S607
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
 
 
 class CountsOnly:
@@ -160,9 +172,34 @@ class CountsOnly:
             *Isolation.SAMPLE_STAGES,
             *("pretest", "gate", "rollback", "drill", "sign", "discover", "proposal"),
             *("base", "candidate", "dev", "held", "sealed", "eval", "train", "work", "fresh"),
-            *("pass", "fail", "ok", "refused", "blocked", "allowed", "review", "warn", "unknown", "met", "open"),
+            *(
+                "pass",
+                "fail",
+                "ok",
+                "refused",
+                "blocked",
+                "allowed",
+                "review",
+                "warn",
+                "unknown",
+                "met",
+                "open",
+            ),
             *("malicious", "legitimate", "benign", "suspect", "hazard"),
-            *("npm", "pypi", "mcp", "skills", "cargo", "gem", "maven", "nuget", "go", "vsx", "actions", "image"),
+            *(
+                "npm",
+                "pypi",
+                "mcp",
+                "skills",
+                "cargo",
+                "gem",
+                "maven",
+                "nuget",
+                "go",
+                "vsx",
+                "actions",
+                "image",
+            ),
         }
     )
 
@@ -214,7 +251,7 @@ class CountsOnly:
         if len(args) != 2 or args[0] != "check":
             print("usage: isolation check FILE", file=sys.stderr)
             return 2
-        with open(args[1], encoding="utf-8", errors="replace") as handle:
+        with Path(args[1]).open(encoding="utf-8", errors="replace") as handle:
             read, texty = cls.check_lines(handle)
         print(f"records {read} with_text {texty}")
         return 0 if texty == 0 else 1
