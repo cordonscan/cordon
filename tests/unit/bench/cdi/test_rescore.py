@@ -19,6 +19,9 @@ from bench.cdi.rescore import ClaimMismatch, Rescore
 
 CAPS = ("spawn", "egress", "read_file", "write_file", "decode", "env")
 
+#: An established package: first published years before any run.
+OLD = "2020-01-01T00:00:00Z"
+
 
 class RowsKit:
     @staticmethod
@@ -49,6 +52,7 @@ class RowsKit:
                     f"s{i % 3}",
                     split,
                     RowsKit.facts(files),
+                    first_published=OLD,
                 )
             )
         return out
