@@ -12,7 +12,7 @@ an identity not on that list is verified provenance and a refused signer, not a 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING
 
 from cordon_scanner.decide.decision.evidence import Provenance
 from cordon_scanner.intel.base import AttestationOutcome
@@ -22,7 +22,6 @@ from cordon_scanner.intel.provenance.sigstore_bundle import Rejected
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from cordon_scanner.cloud.agent.device_scan import HeldArchives
     from cordon_scanner.decide.decision.evidence import ArtifactRef
 
 
@@ -64,51 +63,6 @@ class DeviceProvenance:
                 return None
             bundle, hex_digest, algorithm = held
             return cls.of(bundle, digest_hex=hex_digest, algorithm=algorithm)
-
-        return verified
-
-    ALGORITHMS: ClassVar[Mapping[str, str]] = {"npm": "sha512", "pypi": "sha256"}
-    """The digest the registry's attestation names for an archive: npm attests the sha512 of the tarball, PyPI the sha256 of the file."""
-
-    @classmethod
-    def registry_source(
-        cls, held: HeldArchives, payload: Callable[..., dict[str, Any] | None] | None = None
-    ) -> Callable[[ArtifactRef], Provenance | None]:
-        """The provenance source for a package whose archive the resolver downloaded: the attestation its registry publishes is asked for,
-        its bundles are verified offline against the bytes held (`of`), and the first that verifies is the provenance.
-
-        `None` (missing evidence, never "no provenance") when the answer cannot be had: no archive held, an ecosystem whose attestation is
-        not read here, no version, or no document at all (a registry that served nothing cannot be told from one that was unreachable).
-        A document with no bundle that verifies is `Provenance(verified=False)`: the registry was asked and nothing proved the build."""
-        import hashlib
-
-        from cordon_scanner.intel.provenance.attest import AttestationDocuments
-
-        def verified(artifact: ArtifactRef) -> Provenance | None:
-            ecosystem = artifact.ecosystem or ""
-            algorithm = cls.ALGORITHMS.get(ecosystem)
-            archive = held.get(artifact.digest)
-            if algorithm is None or archive is None or not artifact.version:
-                return None
-            ask = payload
-            if ask is None:
-                from cordon_scanner.intel.registries.registry_client import RegistryClient
-
-                ask = RegistryClient.attestation_payload
-            name = artifact.subject_id.removeprefix(f"pkg:{ecosystem}/")
-            sha256 = hashlib.sha256(archive[1]).hexdigest()
-            try:
-                document = ask(ecosystem, name, artifact.version, sha256)
-            except Exception:  # noqa: BLE001 -- a registry that cannot be asked leaves the evidence missing
-                return None
-            if document is None:
-                return None
-            hex_digest = hashlib.new(algorithm, archive[1]).hexdigest()
-            for bundle in AttestationDocuments.extract_bundles(ecosystem, document):
-                found = cls.of(bundle, digest_hex=hex_digest, algorithm=algorithm)
-                if found.verified:
-                    return found
-            return cls.NONE
 
         return verified
 
