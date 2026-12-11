@@ -511,9 +511,26 @@ class GitRepository:
         answered, blob = self._batch_read(path, rev)
         if answered:
             return blob
+        # A name the batch protocol cannot carry is not passed to git either: Git for Windows refuses such a name in
+        # `rev:path`. The commit's tree is listed instead and the entry with exactly this name is read by its id.
+        if rev.startswith("-"):
+            return None
+        try:
+            listing = self.run(["ls-tree", "-r", "-z", "--full-tree", rev])
+        except (subprocess.TimeoutExpired, FileNotFoundError, SourceError):
+            return None
+        oid = ""
+        for record in listing.split("\0"):
+            meta, _, name = record.partition("\t")
+            parts = meta.split(" ")
+            if name == path and len(parts) == 3 and parts[1] == "blob":
+                oid = parts[2]
+                break
+        if not oid:
+            return None
         try:
             completed = subprocess.run(  # noqa: S603 - absolute path, fixed argv, no shell
-                [self.binary(), *HARDENING, "show", f"{rev}:{path}"],
+                [self.binary(), *HARDENING, "cat-file", "blob", oid],
                 cwd=self.root,
                 capture_output=True,
                 timeout=GIT_TIMEOUT,

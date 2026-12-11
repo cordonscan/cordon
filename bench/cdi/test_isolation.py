@@ -162,6 +162,6 @@ class TestCountsOnly:
 
     def test_the_check_prints_counts_only_and_fails_on_text(self, tmp_path, capsys) -> None:
         out = tmp_path / "out.jsonl"
-        out.write_text('{"units": 3}\n{"package": "left-pad"}\n')
+        out.write_text('{"units": 3}\n{"package": "left-pad"}\n', encoding="utf-8")
         assert CountsOnly.main(["check", str(out)]) == 1
         assert capsys.readouterr().out.strip() == "records 2 with_text 1"

@@ -12,13 +12,15 @@ from pathlib import Path
 
 import pytest
 
+from support import Support
+
 from cordon_scanner import Scanner
 from cordon_scanner.foundation.config.settings import Config
 
 
 class Past:
     FILLER = 70 << 20
-    KEY = "AKIA" + "QX7RT2LMN4PZ8WB3"
+    KEY = Support.assemble("AKIA", "QX7RT2LMN4PZ8WB3")
     LINE = f'const k = "{KEY}";\n'.encode()
 
     @staticmethod
