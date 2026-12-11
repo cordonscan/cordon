@@ -9,7 +9,11 @@ workload run on the same machine, so the same gate holds on a slow laptop and a 
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import random
+import subprocess
+import sys
 import time
 import tracemalloc
 from pathlib import Path
@@ -90,15 +94,63 @@ class PerfCorpus:
             best = min(best, time.perf_counter() - began)
         return best
 
+    #: Under pytest's own `faulthandler_timeout` (600 s in CI, which then ends the worker): a measurement that runs
+    #: past this fails the test with that said, never by taking the xdist worker down with it.
+    CHILD_SECONDS = 480
+
     @classmethod
     def measure(cls, root: Path) -> dict[str, Any]:
-        """`p99_ratio` (p99 package scan time over the calibration) and `peak_kb` (traced peak memory) of scanning every package."""
+        """`measure_here` in a fresh interpreter, and its answer.
+
+        Not in the test's own process: there the scan ran under the runner's coverage tracer, inside an xdist worker
+        sharing the machine, and with tracemalloc tracing every allocation of every timed scan. On a CI runner that
+        passed the 600 s per-test timeout, and faulthandler ended the worker ("worker crashed", run 48725036387). The
+        child inherits no coverage hook (`COV_CORE_*`, `COVERAGE_PROCESS_START` are dropped), so what is timed is the
+        scanner alone."""
+        env = cls.child_env()
+        code = "import sys; from kits.perf_corpus import PerfCorpus; PerfCorpus.child(sys.argv[1])"
+        try:
+            done = subprocess.run(
+                [sys.executable, "-c", code, str(root)],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=cls.CHILD_SECONDS,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise AssertionError(f"the measurement ran past {cls.CHILD_SECONDS} s") from error
+        if done.returncode != 0:
+            raise AssertionError(
+                f"the measurement failed ({done.returncode}): {done.stderr[-2000:]}"
+            )
+        return json.loads(done.stdout.strip().splitlines()[-1])
+
+    @staticmethod
+    def child_env() -> dict[str, str]:
+        """This environment without a coverage hook, and with this process's import path."""
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith("COV_CORE_") and k != "COVERAGE_PROCESS_START"
+        }
+        env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p and Path(p).is_dir())
+        return env
+
+    @classmethod
+    def child(cls, root: str) -> None:
+        print(json.dumps(cls.measure_here(Path(root))))
+
+    @classmethod
+    def measure_here(cls, root: Path) -> dict[str, Any]:
+        """`p99_ratio` (p99 package scan time over the calibration) and `peak_kb` (traced peak memory) of scanning every
+        package. Timed without tracemalloc (its hook on every allocation is not the scanner's cost); the peak is taken
+        in a second pass, one traced scan of each package."""
         scanner = Scanner(Config.default().with_overrides(use_cache=False, offline=True))
         unit = cls.calibration()
         packages = cls.write(root)
         scanner.scan(packages[0])  # warm: imports and compiled rules are not the corpus's cost
         times = []
-        tracemalloc.start()
         for package in packages:
             best = float("inf")
             for _ in range(3):
@@ -106,8 +158,16 @@ class PerfCorpus:
                 scanner.scan(package)
                 best = min(best, time.perf_counter() - began)
             times.append(best)
+        tracemalloc.start()
+        for package in packages:
+            scanner.scan(package)
         _, peak = tracemalloc.get_traced_memory()
         tracemalloc.stop()
         times.sort()
         p99 = times[min(len(times) - 1, int(len(times) * 0.99))]
-        return {"p99_ratio": p99 / unit, "peak_kb": peak // 1024, "packages": len(packages)}
+        return {
+            "p99_ratio": p99 / unit,
+            "peak_kb": peak // 1024,
+            "packages": len(packages),
+            "pid": os.getpid(),
+        }

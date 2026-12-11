@@ -9,6 +9,7 @@ which sit about 1.5 times above the worst of the measured runs: a regression of 
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from kits.perf_corpus import PerfCorpus
@@ -36,9 +37,19 @@ class TestNoRegression:
         self, tmp_path: Path
     ) -> None:
         measured = PerfCorpus.measure(tmp_path)
+        assert measured["pid"] != os.getpid()  # a fresh interpreter, not this xdist worker
         assert measured["packages"] == PerfCorpus.PACKAGES
         assert measured["p99_ratio"] <= BASELINE["budget"]["p99_ratio"], measured
         assert measured["peak_kb"] <= BASELINE["budget"]["peak_kb"], measured
+
+    def test_the_measurement_runs_without_the_runners_coverage_hook(self, monkeypatch) -> None:
+        monkeypatch.setenv("COV_CORE_SOURCE", "cordon_scanner")
+        monkeypatch.setenv("COV_CORE_CONFIG", ".coveragerc")
+        monkeypatch.setenv("COVERAGE_PROCESS_START", ".coveragerc")
+        monkeypatch.setenv("CORDON_KEPT", "1")
+        env = PerfCorpus.child_env()
+        assert not [k for k in env if k.startswith("COV_CORE_") or k == "COVERAGE_PROCESS_START"]
+        assert env["CORDON_KEPT"] == "1" and env["PYTHONPATH"]
 
     def test_the_budget_is_above_every_recorded_run(self) -> None:
         for name, runs in BASELINE["measured"].items():
