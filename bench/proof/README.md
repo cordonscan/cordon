@@ -5,8 +5,9 @@ class with a `main(argv)`, run as `python -I bench/proof/<tool>.py ...`, and eac
 
 | Tool | What it proves |
 |---|---|
+| `snapshot.py REPO SHA OUT [--old-paths] [--wheel]` | one commit frozen offline (git archive, egg-info), a smoke scan by its own scanner, its counts and, with `--wheel`, its own-backend wheel checked |
 | `proofdiff.py PARENT.jsonl AFTER.jsonl [OUT]` | two scans of the same units agree row by row, apart from the wall-clock `seconds` |
-| `wheelcheck.py SNAPSHOT WHEEL` | every data file and every module of `src/cordon_scanner` is in the built wheel |
+| `wheelcheck.py SNAPSHOT WHEEL` | every data file and every module of `src/cordon_scanner` is in the built wheel, apart from what the snapshot's own build excludes |
 | `egginfo.py SNAPSHOT` | writes the egg-info plugin registration reads, from the snapshot's own `pyproject.toml` |
 | `counts.py` | the detectors and rules a snapshot registers, as a count and a hash |
 | `oldpaths.py` | old module names (before the 0.7.0 restructure) still import, for a snapshot from before it |

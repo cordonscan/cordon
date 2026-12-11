@@ -6,14 +6,35 @@ Python module. Prints the counts and any file missing from the wheel.
 from __future__ import annotations
 
 import sys
+import tomllib
 import zipfile
 from pathlib import Path
 
 
 class WheelCheck:
-    #: The one exclusion: the third-party YARA sources the shipped pack (`rules/yara/cordon-builtin.yar`, the only YARA file the
-    #: scanner loads: `detect/binary/yara_rules.py` BUILTIN_PACK) is assembled from. They ship in the sdist, not the wheel.
+    #: For a snapshot from before Cordon's own build backend: the third-party YARA sources the shipped pack
+    #: (`rules/yara/cordon-builtin.yar`) is assembled from. They ship in the sdist, not the wheel.
     EXCLUDED = "cordon_scanner/rules/yara/upstream/"
+
+    @classmethod
+    def excluded(cls, root: Path) -> tuple[str, ...]:
+        """What the snapshot's own build leaves out of its wheel on purpose: its `[tool.cordon-build]` `exclude` folders
+        (build inputs, shipped in the sdist) and the C sources of its native modules (a wheel carries the compiled
+        module, or none and reads in Python). Read from the snapshot's pyproject, so a folder that moves moves here."""
+        found = [cls.EXCLUDED]
+        pyproject = root / "pyproject.toml"
+        build = (
+            tomllib.loads(pyproject.read_text(encoding="utf-8"))
+            .get("tool", {})
+            .get("cordon-build", {})
+            if pyproject.is_file()
+            else {}
+        )
+        source = build.get("source", "src").rstrip("/") + "/"
+        found += [entry.rstrip("/") + "/" for entry in build.get("exclude", [])]
+        for native in build.get("native", []):
+            found += [path.removeprefix(source) for path in native.get("sources", [])]
+        return tuple(found)
 
     @classmethod
     def missing(cls, root: Path, wheel: Path) -> tuple[list[str], list[str], int, int]:
@@ -31,8 +52,9 @@ class WheelCheck:
         modules = [
             path.relative_to(src).as_posix() for path in (src / "cordon_scanner").rglob("*.py")
         ]
+        excluded = cls.excluded(root)
         lost_data = sorted(
-            item for item in data if item not in names and not item.startswith(cls.EXCLUDED)
+            item for item in data if item not in names and not item.startswith(excluded)
         )
         lost_modules = sorted(item for item in modules if item not in names)
         return lost_data, lost_modules, len(data), len(modules)

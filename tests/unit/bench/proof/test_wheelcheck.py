@@ -70,3 +70,42 @@ class TestTheWheel:
     def test_with_the_wrong_number_of_arguments_it_says_how_it_is_used(self, capsys) -> None:
         assert WheelCheck.main(["one"]) == 2
         assert "SNAPSHOT_DIR WHEEL" in capsys.readouterr().out
+
+
+class TestWhatTheBuildLeavesOut:
+    PYPROJECT = """[tool.cordon-build]
+source = "src"
+exclude = ["cordon_scanner/rules/rule_files/upstream"]
+[[tool.cordon-build.native]]
+name = "cordon_scanner._native._anchors"
+sources = ["src/cordon_scanner/_native/anchors.c"]
+"""
+
+    @classmethod
+    def made(cls, root: Path) -> Path:
+        package = root / "src" / "cordon_scanner"
+        for folder in ("rules/rule_files/upstream", "_native"):
+            (package / folder).mkdir(parents=True)
+        (package / "__init__.py").write_text("", encoding="utf-8")
+        (package / "rules" / "rule_files" / "upstream" / "third-party.yar").write_text(
+            "", encoding="utf-8"
+        )
+        (package / "rules" / "rule_files" / "builtin.yar").write_text("", encoding="utf-8")
+        (package / "_native" / "anchors.c").write_text("", encoding="utf-8")
+        (root / "pyproject.toml").write_text(cls.PYPROJECT, encoding="utf-8")
+        return root
+
+    def test_the_folders_the_snapshots_own_build_excludes_and_its_c_sources_are_not_missing(
+        self, tmp_path: Path
+    ) -> None:
+        root = self.made(tmp_path / "snap")
+        wheel = Snapshot.wheel(
+            tmp_path / "a.whl",
+            ["cordon_scanner/__init__.py", "cordon_scanner/rules/rule_files/builtin.yar"],
+        )
+        assert WheelCheck.missing(root, wheel)[:2] == ([], [])
+
+    def test_a_data_file_outside_those_is_still_missing(self, tmp_path: Path) -> None:
+        root = self.made(tmp_path / "snap")
+        wheel = Snapshot.wheel(tmp_path / "a.whl", ["cordon_scanner/__init__.py"])
+        assert WheelCheck.missing(root, wheel)[0] == ["cordon_scanner/rules/rule_files/builtin.yar"]
