@@ -21,6 +21,7 @@ sys.path.insert(0, str(REPO))
 from bench.cdi.distill import Distiller, Unit
 from bench.cdi.leakage import Leakage
 from bench.model.established import Established
+
 from cordon_scanner.intel.registries.popular import PackageIntel
 
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
@@ -32,7 +33,9 @@ FACTS = {"files": [{"key": "0" * 16, "reached": True, "places": ["install_entry"
 class Kit:
     @staticmethod
     def legit(key: str = "l0", **kw) -> Unit:
-        return replace(Unit(key, "legit", "", "npm", "s0", "train", FACTS, first_published=OLD), **kw)
+        return replace(
+            Unit(key, "legit", "", "npm", "s0", "train", FACTS, first_published=OLD), **kw
+        )
 
     @staticmethod
     def iso(moment: datetime) -> str:
@@ -47,7 +50,9 @@ class TestAFreshUploadIsNotBenignEvidence:
         assert refused == {"legit_not_established": 1}
 
     def test_the_distiller_counts_it_among_its_refusals_and_never_in_its_legit_side(self):
-        fresh = [Kit.legit(f"fresh-{i}", first_published=Kit.iso(datetime.now(UTC))) for i in range(3)]
+        fresh = [
+            Kit.legit(f"fresh-{i}", first_published=Kit.iso(datetime.now(UTC))) for i in range(3)
+        ]
         result = Distiller().distill([Kit.legit(f"old-{i}") for i in range(5)] + fresh)
         assert result.refused.get("legit_not_established") == 3
 
@@ -58,8 +63,12 @@ class TestAFreshUploadIsNotBenignEvidence:
         assert Leakage.benign_reasons(just, NOW) == ()
 
     def test_a_package_whose_first_publication_is_not_recorded_is_not_read_as_old(self):
-        assert Leakage.benign_reasons(Kit.legit(first_published=None), NOW) == ("legit_not_established",)
-        assert Leakage.benign_reasons(Kit.legit(first_published="not a date"), NOW) == ("legit_not_established",)
+        assert Leakage.benign_reasons(Kit.legit(first_published=None), NOW) == (
+            "legit_not_established",
+        )
+        assert Leakage.benign_reasons(Kit.legit(first_published="not a date"), NOW) == (
+            "legit_not_established",
+        )
 
     def test_a_name_on_a_list_the_scanner_ships_is_established_without_a_date(self):
         popular = sorted(PackageIntel.POPULAR_PACKAGES["npm"])[0]
