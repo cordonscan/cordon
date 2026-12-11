@@ -131,15 +131,22 @@ jobs:
           path: .pytest_cache
           key: pytest-${{ runner.os }}-${{ matrix.python }}-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-  golden-arm64:
+  golden:
     # The decision function is the one thing every enforcement point shares, and its output must be
-    # the same bytes on every machine. The suite runs on x86_64 above; this runs the decision and
-    # contract goldens on GitHub's Linux arm64 runner, on the oldest and the newest Python.
-    name: golden decisions (linux arm64, python ${{ matrix.python }})
-    runs-on: ubuntu-24.04-arm
+    # the same bytes on every machine. This runs the decision and contract goldens, by name and as their
+    # own job, on each CPU architecture and operating system a user runs (Linux x86_64 and arm64, macOS,
+    # Windows) on the oldest and the newest Python, so a green check says these ids held there; inside
+    # the sharded suite above a pass is not shown.
+    name: golden decisions (${{ matrix.os.name }}, python ${{ matrix.python }})
+    runs-on: ${{ matrix.os.runner }}
     strategy:
       fail-fast: false
       matrix:
+        os:
+          - {name: linux x86_64, runner: ubuntu-latest}
+          - {name: linux arm64, runner: ubuntu-24.04-arm}
+          - {name: macos, runner: macos-latest}
+          - {name: windows, runner: windows-latest}
         python: ["3.11", "3.15"]
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
