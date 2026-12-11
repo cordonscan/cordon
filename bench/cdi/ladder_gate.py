@@ -135,23 +135,25 @@ class LadderGate:
         return MergeCheck.check(commits)
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--head", default="HEAD")
-    parser.add_argument("--root", default=".")
-    args = parser.parse_args(argv)
-    try:
-        config = json.loads(CONFIG.read_text(encoding="utf-8"))
-        problems = LadderGate(Path(args.root), config, RECORDS).problems(args.head)
-    except (GateRefused, OSError, ValueError) as refused:
-        print(f"ladder gate: refused: {refused}")
-        return 1
-    for line in problems:
-        print(f"ladder gate: {line}")
-    if not problems:
-        print("ladder gate: every detection change since the start has its ladder record")
-    return 1 if problems else 0
+class LadderGateCli:
+    @staticmethod
+    def main(argv: list[str] | None = None) -> int:
+        parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+        parser.add_argument("--head", default="HEAD")
+        parser.add_argument("--root", default=".")
+        args = parser.parse_args(argv)
+        try:
+            config = json.loads(CONFIG.read_text(encoding="utf-8"))
+            problems = LadderGate(Path(args.root), config, RECORDS).problems(args.head)
+        except (GateRefused, OSError, ValueError) as refused:
+            print(f"ladder gate: refused: {refused}")
+            return 1
+        for line in problems:
+            print(f"ladder gate: {line}")
+        if not problems:
+            print("ladder gate: every detection change since the start has its ladder record")
+        return 1 if problems else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(LadderGateCli.main())

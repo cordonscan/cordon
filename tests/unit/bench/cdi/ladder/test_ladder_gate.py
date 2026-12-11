@@ -73,14 +73,15 @@ class Repo:
         (self.records / f"{patch_id}.json").write_text(json.dumps(record), encoding="utf-8")
 
 
-@pytest.fixture
-def repo(tmp_path: Path) -> Repo:
-    made = Repo(tmp_path / "repo")
-    made.commit(RULE, "rule = 1\n", "the first rule")
-    return made
+class WithARepo:
+    @pytest.fixture
+    def repo(self, tmp_path: Path) -> Repo:
+        made = Repo(tmp_path / "repo")
+        made.commit(RULE, "rule = 1\n", "the first rule")
+        return made
 
 
-class TestBothSidesOfTheStart:
+class TestBothSidesOfTheStart(WithARepo):
     def test_a_detection_change_after_the_start_with_no_record_is_refused(self, repo):
         start = repo.commit(DOCS, "the gate starts here\n", "wire the gate")
         late = repo.commit(RULE, "rule = 2\n", "a new detection change")
@@ -113,7 +114,7 @@ class TestBothSidesOfTheStart:
         assert repo.gate(start).problems() == []
 
 
-class TestGrandfatheringIsByPatchId:
+class TestGrandfatheringIsByPatchId(WithARepo):
     def test_an_old_change_cherry_picked_after_the_start_is_still_grandfathered(self, repo):
         base = repo.git("rev-parse", "HEAD")
         repo.git("checkout", "-q", "-b", "side")
@@ -157,7 +158,7 @@ class TestGrandfatheringIsByPatchId:
         ]
 
 
-class TestAGateThatCannotSayWhereItStartsRefuses:
+class TestAGateThatCannotSayWhereItStartsRefuses(WithARepo):
     @pytest.mark.parametrize("start", [None, "", "HEAD", "abc123"])
     def test_no_start_or_not_a_full_sha(self, repo, start):
         with pytest.raises(GateRefused, match="names no start"):
