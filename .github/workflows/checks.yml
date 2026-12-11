@@ -183,6 +183,15 @@ jobs:
           installed-venv/bin/pip install --no-deps installed-wheel/*.whl
           site=$(installed-venv/bin/python -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
           cordon-scanner scan "$site/cordon_scanner" --fail-on high --no-color --format text
+      # The second outside scanner over the same installed package: Trivy, from an image pinned by its index digest
+      # (0.76.2, released 2026-11-05; a tag moves, a digest does not). Secrets and known vulnerabilities, HIGH and
+      # CRITICAL fail the job, so a package that a common scanner flags cannot ship.
+      - name: trivy scans an installed cordon
+        run: |
+          site=$(installed-venv/bin/python -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
+          docker run --rm -v "$site/cordon_scanner:/scan:ro" \
+            ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
+            fs --scanners secret,vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress /scan
       - if: always() && hashFiles('cordon-reports/summary.md') != ''
         run: cat cordon-reports/summary.md >> "$GITHUB_STEP_SUMMARY"
       - if: always() && hashFiles('cordon.sarif') != ''

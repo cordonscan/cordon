@@ -2357,6 +2357,7 @@
     "test_windows_branches_on_posix.py": "foundation/files",
     "test_worker_facts.py": "engine/isolation",
     "test_worker_facts_refused.py": "engine/isolation",
+    "test_workflow_images_are_pinned.py": "repository/self_scan",
     "test_workload_images.py": "ecosystems",
     "test_written_then_run.py": "detect/code",
     "test_x509_edges.py": "intel/provenance",
