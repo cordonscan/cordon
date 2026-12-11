@@ -1,7 +1,7 @@
 """The merge gate of the detection ladder: every detection change made since the gate started has its ladder record.
 
-    python3 -m bench.cdi.ladder_gate              # the commits from the start to HEAD
-    python3 -m bench.cdi.ladder_gate --head SHA   # the commits from the start to SHA
+    python -m bench.cdi.ladder_gate              # the commits from the start to HEAD
+    python -m bench.cdi.ladder_gate --head SHA   # the commits from the start to SHA
 
 The start is the commit that wired this gate into CI, named in `ladder_gate.json` beside this file. A detection change
 made before it is grandfathered: a commit is, when its change to the detection paths is one the start's own history
@@ -15,7 +15,8 @@ the commit's change to the detection paths only, so adding the record in the sam
 
 Exit 0 when every such commit has a complete record; 1 with one line per problem otherwise, and 1 when the start is
 not set, is not a commit, or is not in HEAD's history (a gate that cannot say where it starts refuses, it never passes).
-Standard library and git only; nothing here reads a unit."""
+Runs where the scanner is installed (the bench package imports it); the gate reads only git and the records,
+and nothing here reads a unit."""
 
 from __future__ import annotations
 
