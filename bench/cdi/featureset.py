@@ -52,19 +52,31 @@ class FeatureFamilies:
         "metadata": (("SUSPECT.PACKAGE", "SUSPECT.RELEASE", "SUSPECT.TYPOSQUAT"), ""),
         "hooks": (("SUSPECT.INSTALL", "MALWARE.INSTALL", "SUSPECT.CI"), ""),
         "entry_points": ((), "carried by the slot of every feature (install, build, import, when_called), not by a rule"),
-        "call_graphs": ((), "GAP: the scan row holds findings, not a call graph; the flow rules report as sources_sinks"),
+        "call_graphs": (
+            ("MALWARE.EXFIL.FLOW_TO_DROP", "SUSPECT.EXFIL.FLOW_SECRET", "SUSPECT.EXFIL.FLOW_IDENTITY"),
+            "",
+        ),
         "sources_sinks": (("MALWARE.EXFIL", "SUSPECT.EXFIL"), ""),
         "dynamic_loading": (("SUSPECT.DECODE_EXEC",), ""),
         "obfuscation": (("SUSPECT.OBFUSCATION",), ""),
         "download_execute": (("SUSPECT.DROPPER", "MALWARE.DROPPER"), ""),
         "persistence": (("SUSPECT.PERSIST",), ""),
-        "crypto_serialisation": ((), "GAP: no rule or feature reads cryptography or serialisation in its context yet"),
+        "crypto_serialisation": (
+            ("MALWARE.MODEL", "SUSPECT.MODEL", "SUSPECT.CRYPTOMINER", "MALWARE.CRYPTOMINER", "SUSPECT.WALLET"),
+            "",
+        ),
         "similarity": (("MALWARE.CODE.REUSE",), ""),
         "provenance_inconsistencies": (("SUSPECT.PROVENANCE", "SUSPECT.SOURCE"), ""),
         "agent_mcp_permissions": (("SUSPECT.AGENT", "SUSPECT.MCP", "MALWARE.AGENT"), ""),
         "language_binary": (("SUSPECT.BINARY", "SUSPECT.POLYGLOT"), ""),
     }  # fmt: skip
     SLOT_FAMILY: ClassVar[frozenset[str]] = frozenset({"install", "build", "import", "when_called"})
+    #: Package facts that are a family's features beside its rules: the call graph the scan walks from each place a
+    #: package runs from (`install`, `import`, the closure of first-party files an entry point loads) gives one fact per
+    #: source, sink and destination it reaches (`import_flow_environment_request_unknown`).
+    FACT_FAMILIES: ClassVar[dict[str, tuple[str, ...]]] = {
+        "call_graphs": ("install_flow_", "import_flow_", "closure_flow_"),
+    }
 
     @classmethod
     def of(cls, feature: Mapping[str, Any]) -> set[str]:
@@ -77,7 +89,9 @@ class FeatureFamilies:
                 if any(rule.startswith(prefix + ".") for prefix in prefixes):
                     found.add(family)
         elif name.startswith("pkg:"):
-            found.add("hooks" if name == "pkg:hook" else "metadata")
+            fact = name.removeprefix("pkg:")
+            graph = [f for f, prefixes in cls.FACT_FAMILIES.items() if fact.startswith(prefixes)]
+            found.update(graph or {"hooks" if name == "pkg:hook" else "metadata"})
         if feature.get("slot") in cls.SLOT_FAMILY:
             found.add("entry_points")
         return found

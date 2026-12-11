@@ -335,7 +335,7 @@ class TestTheSlotIsTheRowsVocabulary:
 
 
 class TestEveryListedFeatureFamilyIsPresentOrARecordedGap:
-    """SI-B1: the families the representation lists are each backed by shipped rules, carried by the slot, or a recorded gap."""
+    """SI-B1: every family the representation lists carries features: shipped rules or facts behind it, or the slot. None is a gap."""
 
     LISTED: ClassVar[tuple[str, ...]] = (
         "metadata", "hooks", "entry_points", "call_graphs", "sources_sinks", "dynamic_loading", "obfuscation",
@@ -346,12 +346,62 @@ class TestEveryListedFeatureFamilyIsPresentOrARecordedGap:
     def test_the_listed_families_are_exactly_the_registry(self) -> None:
         assert set(FeatureFamilies.FAMILIES) == set(self.LISTED)
 
-    def test_each_family_has_rules_or_says_why_it_has_none(self) -> None:
+    def test_each_family_has_rules_or_is_carried_by_the_slot(self) -> None:
         for family, (prefixes, why) in FeatureFamilies.FAMILIES.items():
-            assert prefixes or why, family
+            assert (
+                prefixes or family in FeatureFamilies.FACT_FAMILIES or why.startswith("carried by")
+            ), family
 
-    def test_a_family_with_a_gap_names_it_as_a_gap(self) -> None:
-        assert set(FeatureFamilies.gaps()) == {"call_graphs", "crypto_serialisation"}
+    def test_no_family_is_a_gap(self) -> None:
+        assert FeatureFamilies.gaps() == {}
+        assert all("GAP" not in why for _, why in FeatureFamilies.FAMILIES.values())
+
+    def test_the_call_graph_and_crypto_serialisation_families_have_features(self) -> None:
+        assert (
+            FeatureFamilies.FAMILIES["call_graphs"][0]
+            and FeatureFamilies.FACT_FAMILIES["call_graphs"]
+        )
+        assert FeatureFamilies.FAMILIES["crypto_serialisation"][0]
+
+    def test_a_reached_flow_fact_is_a_call_graph_feature_and_other_package_facts_are_not(
+        self,
+    ) -> None:
+        for place in ("install", "import", "closure"):
+            name = f"pkg:{place}_flow_environment_request_unknown"
+            assert FeatureFamilies.of({"name": name, "slot": "none"}) == {"call_graphs"}
+        assert FeatureFamilies.of({"name": "pkg:import_files", "slot": "none"}) == {"metadata"}
+
+    def test_a_model_file_finding_is_a_serialisation_feature(self) -> None:
+        for rule in (
+            "SUSPECT.MODEL.PICKLE_IMPORT.001",
+            "MALWARE.MODEL.PICKLE_EXEC.001",
+            "SUSPECT.CRYPTOMINER.001",
+        ):
+            assert "crypto_serialisation" in FeatureFamilies.of(
+                {"name": f"finding:{rule}", "slot": "none"}
+            ), rule
+
+    def test_a_scan_row_with_each_kind_of_evidence_gives_features_in_every_family(self) -> None:
+        findings = [
+            [f"{prefix}.001", "high", "high", "malware", "a/b.py", 1, "d"]
+            for _, (prefixes, _) in FeatureFamilies.FAMILIES.items()
+            for prefix in prefixes
+        ]
+        facts = {"import_flow_environment_request_unknown": 1.0, "n_deps": 3, "hook": 1}
+        built = FeatureSetBuilder.build_featureset(
+            {
+                "sha256": "a" * 64,
+                "findings": findings,
+                "places": {next(k for k, v in PLACE_SLOT.items() if v == "install"): ["a/b.py"]},
+            },
+            artifact_id="x",
+            ecosystem="npm",
+            package_features=facts,
+        )
+        seen: set[str] = set()
+        for feature in built["features"]:
+            seen |= FeatureFamilies.of(feature)
+        assert seen == set(FeatureFamilies.FAMILIES)
 
     def test_every_prefix_names_a_rule_the_scanner_ships(self) -> None:
         """Declared by a detector, or emitted by one (a rule written in its source as `"<prefix>.`)."""
