@@ -1,4 +1,4 @@
-"""A fixed, hashed corpus of invented packages may not scan slower or with more memory than the recorded budget.
+"""The fixed, hashed corpus the scan budget is measured on (`tests/perf/test_prepush_performance.py`) is the recorded one.
 
 The corpus (`tests/kits/perf_corpus.py`) is generated from a fixed seed and its content hash is held here, so changing
 the generator changes the hash and fails the first test. The p99 package scan time (read in units of a fixed pure-Python
@@ -9,8 +9,6 @@ which sit about 1.5 times above the worst of the measured runs: a regression of 
 from __future__ import annotations
 
 import json
-import os
-from pathlib import Path
 
 from kits.perf_corpus import PerfCorpus
 from support import ROOT
@@ -30,27 +28,3 @@ class TestTheCorpusIsFixed:
         assert any(n.endswith("min.js") for n in names) and any(
             n.endswith("nest.js") for n in names
         )
-
-
-class TestNoRegression:
-    def test_the_p99_scan_time_and_the_peak_memory_are_within_the_budget(
-        self, tmp_path: Path
-    ) -> None:
-        measured = PerfCorpus.measure(tmp_path)
-        assert measured["pid"] != os.getpid()  # a fresh interpreter, not this xdist worker
-        assert measured["packages"] == PerfCorpus.PACKAGES
-        assert measured["p99_ratio"] <= BASELINE["budget"]["p99_ratio"], measured
-        assert measured["peak_kb"] <= BASELINE["budget"]["peak_kb"], measured
-
-    def test_the_measurement_runs_without_the_runners_coverage_hook(self, monkeypatch) -> None:
-        monkeypatch.setenv("COV_CORE_SOURCE", "cordon_scanner")
-        monkeypatch.setenv("COV_CORE_CONFIG", ".coveragerc")
-        monkeypatch.setenv("COVERAGE_PROCESS_START", ".coveragerc")
-        monkeypatch.setenv("CORDON_KEPT", "1")
-        env = PerfCorpus.child_env()
-        assert not [k for k in env if k.startswith("COV_CORE_") or k == "COVERAGE_PROCESS_START"]
-        assert env["CORDON_KEPT"] == "1" and env["PYTHONPATH"]
-
-    def test_the_budget_is_above_every_recorded_run(self) -> None:
-        for name, runs in BASELINE["measured"].items():
-            assert max(runs) < BASELINE["budget"][name]
