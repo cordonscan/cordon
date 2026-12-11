@@ -45,7 +45,9 @@ class EntryPoint:
     #: Scripts that put finished models together or copy them (they fit nothing and make no new model).
     PACKAGING = frozenset({"bundle.py"})
     #: Scripts that fit models only to measure them (cross-validation): they write no model anyone ships.
-    EVALUATION_ONLY = frozenset({"mcp_crossval.py", "skill_crossval.py"})
+    #: `prepared_check.py` fits twice on constructed inputs inside a temporary folder, to show the two fits agree, and
+    #: deletes both.
+    EVALUATION_ONLY = frozenset({"mcp_crossval.py", "skill_crossval.py", "prepared_check.py"})
 
     @classmethod
     def refuse_inherited(cls) -> None:
