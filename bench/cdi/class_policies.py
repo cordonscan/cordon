@@ -11,8 +11,13 @@ from typing import Any, Final
 
 from bench.cdi.rule_prefixes import ADVISORY, CONTENT, OPERATIONAL, POLICY
 
+from cordon_scanner.ecosystems.registry import EcosystemRegistry
+
 CLASSES: Final = (CONTENT, POLICY, ADVISORY, OPERATIONAL)
-AREAS: Final = ("npm", "pypi", "mcp", "skills", "live-capture")
+LOOP_AREAS: Final = ("mcp", "skills", "live-capture")
+"""The areas of the loop that are not package ecosystems."""
+AREAS: Final = (*sorted(EcosystemRegistry.BY_ID), *LOOP_AREAS)
+"""Every ecosystem the scanner's registry lists, then the loop's own areas: a pair exists for each, registered in `preregistration.py`."""
 BASE: Final = "gate-policy/2"
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from cordon_scanner.ecosystems.registry import EcosystemRegistry
 from bench.cdi.class_policies import AREAS, CLASSES, ClassPolicies, UnknownPair
 from bench.cdi.gate import DEFAULT_POLICY, Gate
 from bench.cdi.preregistration import REGISTERED, Preregistration, ThresholdChanged
@@ -30,7 +31,11 @@ class PairKit:
 
 class TestEveryPairIsRegistered:
     def test_there_is_a_pair_for_every_class_and_area(self) -> None:
-        assert len(ClassPolicies.ids()) == len(CLASSES) * len(AREAS) == 20
+        assert (
+            len(ClassPolicies.ids())
+            == len(CLASSES) * len(AREAS)
+            == 4 * (len(EcosystemRegistry.BY_ID) + 3)
+        )
         assert set(ClassPolicies.ids()) <= set(REGISTERED)
 
     @pytest.mark.parametrize("detector_class", CLASSES)
@@ -64,7 +69,7 @@ class TestTheGateLooksUpThePair:
 
     def test_an_unknown_pair_is_refused(self, tmp_path: Path) -> None:
         for pair in (
-            {"class": "content", "area": "cargo"},
+            {"class": "content", "area": "nowhere"},
             {"class": "vibes", "area": "npm"},
             {},
         ):

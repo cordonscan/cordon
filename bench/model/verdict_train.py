@@ -108,18 +108,21 @@ CODE_EVIDENCE_KEPT = frozenset({"SUSPECT.CODE.MODEL.001"})
 #: Every rule shipped in `keep`, apart from the thin-support ones.
 ALWAYS_KEPT = NAME_PROVENANCE_RULES | CODE_EVIDENCE_KEPT
 GENERATED = re.compile(r"__(CI|PI|MIXED)_(B\d+)$")
+try:
+    from bench.model.ecosystem_areas import Areas
+except (
+    ModuleNotFoundError
+):  # run as a script from this folder: the repository root is two folders up
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from bench.model.ecosystem_areas import Areas
+
 #: A corpus directory and the ecosystem it is part of.
 ECOSYSTEM = {"popular-npm": "npm", "popular-pypi": "pypi"}
-#: The real-malware benchmark's ecosystem names, as the corpus names the same ecosystem.
-BENCHMARK_ECOSYSTEM = {
-    "gomod": "go",
-    "cargo": "crates",
-    "composer": "packagist",
-    "vscode": "openvsx",
-}
 #: Benchmark sources that are also `--labelled` sets (scanned with their benign side there), and
 #: description rows that are not package scans.
-AREAS = {"npm", "pypi", "openvsx", "actions", *(name for name, _ in Verdict._ECOSYSTEMS)}
+AREAS = Areas.trainer_areas()
 BENCHMARK_ELSEWHERE = {
     "maliciousskillbench",
     "malskillbench",
@@ -286,7 +289,7 @@ class VerdictTrain:
             overridden = bool(a.registry) or row["file"] in fresh
             if a.registry:
                 facts = registry.get(row["file"])
-                if facts is None or eco not in ("npm", "pypi"):
+                if facts is None:
                     return
                 if not label and row["file"] not in sampled:
                     return
@@ -374,7 +377,7 @@ class VerdictTrain:
                 if m is None or alias in excluded:
                     continue
                 row = {**row, "file": alias}
-                eco = BENCHMARK_ECOSYSTEM.get(m["ecosystem"], m["ecosystem"])
+                eco = Areas.trainer_area(m["ecosystem"]) or m["ecosystem"]
                 verdict = row.get("verdict") or {}
                 if verdict.get("area") in (None, Verdict.FALLBACK) and eco in AREAS:
                     # A scan from before every ecosystem had its own area: the manifest knows the
@@ -466,6 +469,15 @@ class VerdictTrain:
             except ValueError:
                 continue
 
+    @classmethod
+    def area_states(cls, work: list[dict]) -> list[dict[str, Any]]:
+        """The standing of every area the registry lists: `ready`, or `waiting for labelled samples: N of M` for one with too
+        few labelled malware to place its line (one with none at all included)."""
+        labelled = collections.Counter(r["area"] for r in work if r["label"])
+        return Areas.states(
+            labelled, needed=cls.RECALL_LINE_MIN, areas=sorted(Areas.trainer_areas())
+        )
+
     @staticmethod
     def area(row: dict, eco: str, rules: dict[str, int]) -> str:
         """The line a row answers to, as `Verdict.area` decides it at scan time.
@@ -474,22 +486,18 @@ class VerdictTrain:
         is then known from the ecosystem the unit came from, and the rest from what was recorded.
         """
         recorded = (row.get("verdict") or {}).get("area")
-        if recorded == Verdict.FALLBACK and eco in AREAS:
+        if recorded == Verdict.FALLBACK and Areas.trainer_area(eco) is not None:
             # Scanned before every ecosystem had an area of its own: the corpus folder names the
             # ecosystem. (A layout the scan still cannot place, Bazel's upstream source archives,
             # answers to the fallback line at scan time; round 2 trains on scans that record it.)
-            return eco
+            return Areas.trainer_area(eco) or eco
         if recorded:
             return recorded
         package = (row.get("verdict") or {}).get("package") or {}
         if eco in ("mcp", "mcpv", "mcpc") or any(r.startswith("SUSPECT.MCP.") for r in rules):
             return "mcp"
-        if (
-            eco in ("npm", "pypi", "openvsx")
-            or eco in {r for r, _ in Verdict._ECOSYSTEMS}
-            or eco == "actions"
-        ):
-            return eco
+        if (area := Areas.trainer_area(eco)) is not None:
+            return area
         if package.get("skill") or eco in ("msb", "asb", "skills", "skill"):
             return "skill"
         return Verdict.FALLBACK
@@ -1303,9 +1311,11 @@ class VerdictTrain:
         areas = sorted({r["area"] for r in work} | {Verdict.FALLBACK})
         lines = dict.fromkeys(areas, 1.01)
         grid = np.unique(np.concatenate([np.round(oof, 4), [1.01]]))
-        first = ("skill", "mcp", "npm", "pypi", "openvsx")
+        # The areas with the most labelled units are placed first; the fallback line is placed last.
+        units_of = collections.Counter(r["area"] for r in work)
+        first = sorted(set(lines) - {Verdict.FALLBACK}, key=lambda x: (-units_of[x], x))
         thin_areas: set[str] = set()
-        for area in [*first, *sorted(set(lines) - {*first, Verdict.FALLBACK}), Verdict.FALLBACK]:
+        for area in [*first, Verdict.FALLBACK]:
             if area not in lines:
                 continue
             touched = {r["eco"] for r in work if r["area"] == area and not r["label"]}
@@ -1351,6 +1361,11 @@ class VerdictTrain:
             strictest = max(measured, default=1.01)
             for x in thin_areas:
                 lines[x] = strictest
+        # Every area the registry lists has a stated standing: one with too few labelled malware to place a line is
+        # `waiting for labelled samples: N of M`, in the report beside the model, never left out and never passed.
+        area_states = cls.area_states(work)
+        for waiting in (st for st in area_states if st["state"] == "waiting"):
+            print(f"area {waiting['area']}: {waiting['text']}")
         # A package whose kind the scan cannot tell answers to the strictest package line.
         lines[Verdict.FALLBACK] = max(
             lines[x] for x in lines if x not in ("skill", "mcp") and x not in add_only_areas
@@ -1387,6 +1402,7 @@ class VerdictTrain:
         fitted = {x: fit_group(idx) for x, idx in groups.items()}
         exported = cls.export(fitted["*"], names)
         # The records of how the data was weighted and cut go to the report, not into the model: the model is trees and feature names only.
+        split_records["area_states"] = area_states
         if hard is not None:
             split_records["hard_legit"] = hard
         if a.time_cutoff:
