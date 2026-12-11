@@ -1521,6 +1521,8 @@
     "test_family_k_features.py": "engine/isolation",
     "test_feature_schema.py": "decide",
     "test_featureset.py": "bench/cdi",
+    "test_no_narrow_ecosystem_list_in_the_loop.py": "bench/ecosystems",
+    "test_the_loop_has_every_stage_for_every_ecosystem.py": "bench/ecosystems",
     "test_ladder.py": "bench/cdi/ladder",
     "test_ladder_gate.py": "bench/cdi/ladder",
     "test_feed.py": "intel/malware",
