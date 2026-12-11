@@ -65,14 +65,21 @@ class EntryPoint:
     @classmethod
     def granted(cls, parent: int | None = None) -> bool:
         """Whether this process was started by `train.py`: the grant names its parent, and where the parent's command line can be
-        read, that parent is `train.py`."""
+        read, one of the parent's arguments is a file named `train.py` (not a name that only ends so, such as
+        `verdict_train.py`, and not a test run that happens to name one: a parent that is process 1 in a container matches a
+        typed grant of "1" by its number alone)."""
         parent = os.getppid() if parent is None else parent
         if os.environ.get(cls.ENV) != str(parent):
             return False
         cmdline = Path(f"/proc/{parent}/cmdline")
         if cmdline.exists():
-            return "train.py" in cmdline.read_bytes().decode("utf-8", "replace")
+            return cls.started_by_train_py(cmdline.read_bytes())
         return True
+
+    @staticmethod
+    def started_by_train_py(cmdline: bytes) -> bool:
+        """Whether a process's command line (its arguments, NUL-separated) runs the file `train.py`."""
+        return any(Path(arg).name == "train.py" for arg in cmdline.decode("utf-8", "replace").split("\0") if arg)
 
     @classmethod
     def require(cls, script: str) -> None:
