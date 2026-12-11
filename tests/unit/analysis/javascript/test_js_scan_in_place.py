@@ -119,11 +119,30 @@ class TestTheSameTokensAsBefore:
 
 
 class TestFiveMegabytesOfNestedTemplates:
-    def test_it_is_scanned_in_linear_time(self) -> None:
-        block = Fixtures.nested(15) + ";\n"
-        text = block * (5_000_000 // len(block))
+    """Linear time, measured as a ratio on one machine: 5 MB of the same block must take about five times what 1 MB
+    takes, not twenty-five. An absolute wall-clock bound would test the runner; only a loose one (minutes) is kept, to
+    catch a hang."""
+
+    #: 5x the text; linear is about 5, quadratic about 25.
+    MOST_RATIO = 8.0
+    HANG_SECONDS = 300.0
+
+    @staticmethod
+    def timed(text: str) -> tuple[float, int]:
         began = time.perf_counter()
         count = len(JsEval._scan(text, True, 0))
-        seconds = time.perf_counter() - began
+        return time.perf_counter() - began, count
+
+    def test_it_is_scanned_in_linear_time(self) -> None:
+        block = Fixtures.nested(15) + ";\n"
+        small = block * (1_000_000 // len(block))
+        large = block * (5 * (1_000_000 // len(block)))
+        self.timed(small)  # warm the caches the first scan fills
+        one = min(self.timed(small)[0] for _ in range(2))
+        five, count = self.timed(large)
         assert count > 100_000
-        assert seconds < 30.0, f"{len(text) / 1e6:.1f} MB took {seconds:.1f} s"
+        assert five < self.HANG_SECONDS, f"{len(large) / 1e6:.1f} MB took {five:.1f} s"
+        ratio = five / one
+        assert ratio <= self.MOST_RATIO, (
+            f"5x the text took {ratio:.1f}x the time ({one:.2f} s, {five:.2f} s)"
+        )
