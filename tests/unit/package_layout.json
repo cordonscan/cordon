@@ -1354,7 +1354,7 @@
     "test_copy_budget.py": "detect/binary",
     "test_copy_permissive_fixtures.py": "repository/release",
     "test_cordon_runtime.py": "cloud",
-    "test_the_in_process_scan_goes_on_with_the_control_plane_down.py": "cloud",
+    "test_the_in_process_scan_goes_on_with_the_control_plane_down.py": "cloud/runner",
     "test_core_integrates_only.py": "repository/boundary",
     "test_counts_and_oldpaths.py": "bench/proof",
     "test_courtesy_gate.py": "detect/code/capability",
