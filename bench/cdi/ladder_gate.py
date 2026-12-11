@@ -63,6 +63,9 @@ class Git:
             "log",
             "-p",
             "--no-merges",
+            # Every commit, not git's simplified history: a path-limited log otherwise drops a side branch whose
+            # merge leaves the detection files as they were, and a change on it would never be checked.
+            "--full-history",
             "--no-color",
             "--format=commit %H",
             *revisions,

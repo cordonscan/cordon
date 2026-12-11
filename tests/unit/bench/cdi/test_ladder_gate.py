@@ -123,10 +123,29 @@ class TestGrandfatheringIsByPatchId:
         start = repo.commit(DOCS, "the gate starts here\n", "wire the gate")
         # A second branch from before the start carries the same change, picked again after the start.
         repo.git("checkout", "-q", "-b", "again", base)
+        repo.commit(
+            "docs/other.md",
+            "another parent\n",
+            "so the pick is a new commit, not the old one again",
+        )
         repo.git("cherry-pick", old)
+        picked = repo.git("rev-parse", "HEAD")
+        assert picked != old
         repo.git("checkout", "-q", "main")
         repo.git("merge", "-q", "--no-ff", "-X", "ours", "-m", "merge the branch again", "again")
+        assert picked in repo.git("rev-list", f"{start}..HEAD").split()
         assert repo.gate(start).problems() == []
+
+    def test_a_change_on_a_side_branch_the_merge_leaves_unchanged_is_still_checked(self, repo):
+        start = repo.commit(DOCS, "the gate starts here\n", "wire the gate")
+        repo.git("checkout", "-q", "-b", "side")
+        tried = repo.commit(RULE, "rule = 9\n", "a detection change on a side branch")
+        undone = repo.commit(RULE, "rule = 1\n", "and back again")
+        repo.git("checkout", "-q", "main")
+        repo.git("merge", "-q", "--no-ff", "-m", "merge the side branch", "side")
+        assert sorted(repo.gate(start).problems()) == sorted(
+            f"{sha[:12]}: a detection change has no ladder record" for sha in (tried, undone)
+        )
 
     def test_a_new_change_with_an_old_date_is_not_grandfathered(self, repo, monkeypatch):
         start = repo.commit(DOCS, "the gate starts here\n", "wire the gate")
