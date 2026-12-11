@@ -1,0 +1,18 @@
+{
+  "_doc": "The model files Cordon ships or loads, each by SHA-256 and size; a file whose pin names a signer also needs a P-256 signature by a key in `keys` (foundation/files/model_pins.py). A changed model changes its pin in the same commit.",
+  "models": {
+    "code_model.json.gz": {
+      "sha256": "721b683e11314002194afaa999d6ca353a1e7df77a2ac3c7a52644a80e0b0da8",
+      "size": 902388
+    },
+    "verdict-pypi.json.gz": {
+      "sha256": "ab43b4a89541d628371d5e2d285253ecdfe5594754626bdb2db0c7d3ed75711e",
+      "size": 164763
+    },
+    "verdict.json.gz": {
+      "sha256": "7d6c72205f5a7a40fcf3bb24a8a15e3624bcb88e1677f092c9514b50848094df",
+      "size": 121225
+    }
+  },
+  "keys": {}
+}

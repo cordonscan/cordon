@@ -8,7 +8,11 @@ The split names are the dataset manifests' (`Schemas.FACTORY_SPLITS`: train, dev
 the dev data to re-measure a chosen predicate, so a generator's list adds that one name (`GENERATOR_SPLITS`).
 
 The tier gate is about labels of MALICIOUS releases: an established legit release has no tier to fail, but its split is checked the
-same way, because a sealed legit set must not tune a legit rate either."""
+same way, because a sealed legit set must not tune a legit rate either.
+
+The benign gate (LL-11, SI-O2) is about LEGIT releases: a legit label is evidence only from an established package's own registry record
+(`bench.model.established.Established`, the rule the verdict trainer reads). A fresh upload, a package whose first publication is not
+recorded, and a label that came from an appeal alone or an allowlist are refused with their reason, never counted as benign."""
 
 from __future__ import annotations
 
@@ -16,12 +20,19 @@ from collections import Counter
 from typing import TYPE_CHECKING, Any, Final
 
 from bench.cdi.schemas import FACTORY_SPLITS, FACTORY_TIERS
+from bench.model.established import Established
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from datetime import datetime
 
 #: The splits a generator may read: the factory's, plus the distiller's own confirm carve-out of the dev rows.
 GENERATOR_SPLITS: Final = FACTORY_SPLITS | {"confirm"}
+
+#: Where a benign label may come from: an established package's own registry record, and nothing else.
+BENIGN_FROM: Final = frozenset({"registry"})
+#: The other sources a label is known to come from, each refused under its own name; anything else is `legit_from_unknown`.
+NOT_BENIGN_FROM: Final = frozenset({"appeal", "allowlist", "upload"})
 
 
 class LeakageRefused(ValueError):
@@ -48,6 +59,18 @@ class Leakage:
         return tuple(out)
 
     @staticmethod
+    def benign_reasons(unit: Any, now: datetime | None = None) -> tuple[str, ...]:
+        """Why a legit unit is not benign evidence (empty: it is). Its label must come from the registry, and its package must be
+        established: first published at least `Established.MIN_DAYS` before `now`, or on a list the scanner ships."""
+        source = str(getattr(unit, "benign_from", "") or "")
+        if source not in BENIGN_FROM:
+            return (f"legit_from_{source if source in NOT_BENIGN_FROM else 'unknown'}",)
+        name = str(getattr(unit, "name", "") or "")
+        if not Established.accepts(unit.ecosystem, name, getattr(unit, "first_published", None), now):
+            return ("legit_not_established",)
+        return ()
+
+    @staticmethod
     def require(
         split: str, tier: str | None = None, splits: frozenset[str] = GENERATOR_SPLITS
     ) -> None:
@@ -58,15 +81,17 @@ class Leakage:
 
     @staticmethod
     def admit(
-        units: Iterable[Any], splits: frozenset[str] = GENERATOR_SPLITS
+        units: Iterable[Any], splits: frozenset[str] = GENERATOR_SPLITS, now: datetime | None = None
     ) -> tuple[list[Any], Counter[str]]:
         """The units a generator may read, and the count of each reason for the rest. A unit has `split`, `label`
-        (`mal` for a malicious release) and `label_tier`."""
+        (`mal` for a malicious release) and `label_tier`; a legit one also passes the benign gate (`benign_reasons`)."""
         kept: list[Any] = []
         refused: Counter[str] = Counter()
         for unit in units:
             tier = unit.label_tier if unit.label == "mal" else None
             reasons = Leakage.reasons(unit.split, tier, splits)
+            if unit.label == "legit":
+                reasons += Leakage.benign_reasons(unit, now)
             if reasons:
                 refused.update(reasons)
             else:

@@ -20,6 +20,9 @@ from bench.cdi.pairs import PairFacts, PairTerms
 
 from cordon_scanner.report.facts import FACTS_VERSION
 
+#: An established package: first published years before any run.
+OLD = "2020-01-01T00:00:00Z"
+
 
 class PairKit:
     @staticmethod
@@ -349,7 +352,7 @@ class TestAChangeDetectorIsLearnedFromPairs:
         split: str = "train",
     ) -> list[Unit]:
         out = [
-            Unit(f"{split}-legit-{i}", "legit", "", "npm", f"s{i % 3}", split, record)
+            Unit(f"{split}-legit-{i}", "legit", "", "npm", f"s{i % 3}", split, record, first_published=OLD)
             for i, record in zip(
                 range(12_000 if split == "train" else 9_000), cycle(legit), strict=False
             )

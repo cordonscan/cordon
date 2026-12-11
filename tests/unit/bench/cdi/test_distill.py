@@ -17,6 +17,8 @@ from bench.cdi.distill import Distiller, Terms, Unit
 from bench.cdi.leakage import Leakage, LeakageRefused
 
 CAPS = ("spawn", "egress", "read_file", "write_file", "decode", "env")
+#: An established package: first published years before any run.
+OLD = "2020-01-01T00:00:00Z"
 
 
 class FactsKit:
@@ -50,6 +52,7 @@ class FactsKit:
                     f"s{i % strata}",
                     split,
                     FactsKit.facts(files),
+                    first_published=OLD,
                 )
             )
         return out
@@ -142,7 +145,7 @@ class TestNothingIsLearnedFromNoise:
                 )
             else:
                 units.append(
-                    Unit(f"l{i}", "legit", "", "npm", "s0", "train", FactsKit.facts(files))
+                    Unit(f"l{i}", "legit", "", "npm", "s0", "train", FactsKit.facts(files), first_published=OLD)
                 )
         assert Distiller().distill(units).candidate is None
 
@@ -234,6 +237,7 @@ class TestAChoiceIsConfirmedOnRowsNeverUsedToMakeIt:
                 FactsKit.facts(
                     [(True, ["install_entry"], ["read_file"]), (False, [], ["spawn", "egress"])]
                 ),
+                first_published=OLD,
             )
             for i in range(200)
         ] + FactsKit.legit(2_000, split="confirm", seed=9)
@@ -313,6 +317,7 @@ class TestOneDistillationReadsOneFactsVersion:
             "s0",
             "train",
             {**FactsKit.facts([(True, [], ["spawn"])]), "facts_version": "1"},
+            first_published=OLD,
         )
         new = Unit(
             "new",
@@ -322,6 +327,7 @@ class TestOneDistillationReadsOneFactsVersion:
             "s0",
             "train",
             {**FactsKit.facts([(True, [], ["spawn"])]), "facts_version": "2"},
+            first_published=OLD,
         )
         with pytest.raises(ValueError, match="versions"):
             Distiller().distill([*units, old, new])

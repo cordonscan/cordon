@@ -19,6 +19,9 @@ from bench.cdi.siblings import KIND, Siblings
 
 from cordon_scanner.report.facts import FACTS_VERSION
 
+#: An established package: first published years before any run.
+OLD = "2020-01-01T00:00:00Z"
+
 
 class SiblingKit:
     @staticmethod
@@ -82,6 +85,7 @@ class SiblingKit:
                     f"s{i % 3}",
                     "train",
                     SiblingKit.facts([(True, ("import_entry",), caps)]),
+                    first_published=OLD,
                 )
             )
         return out
@@ -291,7 +295,7 @@ class TestWhatMutationFoundLoose:
         units = (
             SiblingKit.family("fam-a", 4)
             + SiblingKit.legit(1_000)
-            + [replace(holding[0], label="legit")]
+            + [replace(holding[0], label="legit", first_published=OLD)]
         )
         cores, _ = Siblings(budget=0.02).families(units)
         assert [(c.family, c.legit_fires, c.legit_units) for c in cores] == [("fam-a", 1, 1_001)]
