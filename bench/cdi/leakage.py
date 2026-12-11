@@ -10,7 +10,7 @@ the dev data to re-measure a chosen predicate, so a generator's list adds that o
 The tier gate is about labels of MALICIOUS releases: an established legit release has no tier to fail, but its split is checked the
 same way, because a sealed legit set must not tune a legit rate either.
 
-The benign gate (LL-11, SI-O2) is about LEGIT releases: a legit label is evidence only from an established package's own registry record
+The benign gate is about LEGIT releases: a legit label is evidence only from an established package's own registry record
 (`bench.model.established.Established`, the rule the verdict trainer reads). A fresh upload, a package whose first publication is not
 recorded, and a label that came from an appeal alone or an allowlist are refused with their reason, never counted as benign."""
 
@@ -66,7 +66,9 @@ class Leakage:
         if source not in BENIGN_FROM:
             return (f"legit_from_{source if source in NOT_BENIGN_FROM else 'unknown'}",)
         name = str(getattr(unit, "name", "") or "")
-        if not Established.accepts(unit.ecosystem, name, getattr(unit, "first_published", None), now):
+        if not Established.accepts(
+            unit.ecosystem, name, getattr(unit, "first_published", None), now
+        ):
             return ("legit_not_established",)
         return ()
 

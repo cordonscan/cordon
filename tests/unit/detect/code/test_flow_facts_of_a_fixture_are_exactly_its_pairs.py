@@ -1,4 +1,4 @@
-"""Input family D, data flow (SI-T6): the flow facts the verdict reads for a fixture are EXACTLY the source-sink pairs
+"""Input family D, data flow: the flow facts the verdict reads for a fixture are EXACTLY the source-sink pairs
 it makes, no pair missing and none added, each with its destination kind, in JavaScript and in Python alike; and no
 string of the file (a host, a path, a variable name) is ever part of a fact: two files that differ only in a string of
 the same kind give the same facts.
