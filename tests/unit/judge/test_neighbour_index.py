@@ -9,6 +9,7 @@ import copy
 import gzip
 import importlib.util
 import json
+import sys
 from pathlib import Path
 from typing import ClassVar
 
@@ -179,32 +180,26 @@ class TestTheBuild:
         {"half": "holdout", "label": 1, "f": {"max": 4.0}, "file": "npm/held-pkg-1.0.0.tgz"},
         {"half": "work", "label": None, "f": {"max": 4.0}, "file": "npm/unlabelled-1.0.0.tgz"},
         {"half": "work", "label": 1, "f": {"r:NOT.ON.THE.LIST": 4.0}, "file": "npm/offlist-1.0.0.tgz"},
+        {},
     ]  # fmt: skip
 
-    def rows(self, tmp_path: Path) -> Path:
-        path = tmp_path / "rows.jsonl"
-        path.write_text(
-            json.dumps({"__size__": {"work": {}}})
-            + "\n"
-            + "".join(json.dumps(r) + "\n" for r in self.ROWS)
-            + "nope\n",
-            encoding="utf-8",
-        )
-        return path
-
-    def test_only_labelled_work_half_rows_with_a_listed_feature_are_taken_and_no_string_of_a_row_is_written(
-        self, tmp_path, capsys, monkeypatch
-    ) -> None:
-        models = Kit.models(tmp_path / "models")
+    @staticmethod
+    def built(tmp_path, monkeypatch, features=FEATURES):
+        models = tmp_path / "models"
+        models.mkdir()
+        with gzip.open(models / "verdict.json.gz", "wt", encoding="utf-8") as handle:
+            json.dump({"features": list(features)}, handle)
         monkeypatch.setattr(NeighbourIndex, "models_folder", staticmethod(lambda: models))
-        out = tmp_path / "out"
-        out.mkdir()
-        assert BUILD.NeighbourBuild.main(["--out", str(out), str(self.rows(tmp_path))]) == 0
-        written = (out / "neighbours.json.gz").read_bytes()
-        index = IndexShape.read(written)
+        return BUILD.NeighbourBuild()
+
+    def test_only_labelled_work_half_rows_with_a_listed_feature_are_taken_and_no_string_of_a_row_is_kept(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        build = self.built(tmp_path, monkeypatch)
+        index = build.build(self.ROWS)
         IndexShape.check(index, FEATURES, NeighbourIndex.fold())
         assert sorted(e["label"] for e in index["entries"]) == ["benign", "malicious"]
-        plain = gzip.decompress(written).decode()
+        text = json.dumps(index)
         for planted in (
             "evil-pkg",
             "good-pkg",
@@ -214,37 +209,66 @@ class TestTheBuild:
             "index.js",
             ".tgz",
         ):
-            assert planted not in plain
-        printed = capsys.readouterr().out
-        assert (
-            "taken_malicious=1" in printed
-            and "taken_benign=1" in printed
-            and "left_out_not_work_half=1" in printed
-        )
-        assert (
-            "left_out_no_feature_on_the_list=1" in printed
-            and "left_out_unlabelled_or_malformed=2" in printed
-        )
-        assert "evil-pkg" not in printed
+            assert planted not in text
+        assert build.counts == {
+            "rows": 6, "taken_malicious": 1, "taken_benign": 1, "left_out_not_work_half": 1,
+            "left_out_no_feature_on_the_list": 1, "left_out_unlabelled_or_malformed": 2, "entries": 2,
+        }  # fmt: skip
 
-    def test_a_folder_that_is_not_empty_is_refused(self, tmp_path, monkeypatch) -> None:
-        monkeypatch.setattr(
-            NeighbourIndex, "models_folder", staticmethod(lambda: Kit.models(tmp_path / "m"))
+    def test_the_trainers_own_reading_gives_the_halves_and_no_held_out_row_is_kept(
+        self, tmp_path, capsys, monkeypatch
+    ) -> None:
+        """The constructed scans of `bench/model/prepared_check.py`, read by `VerdictTrain.load` as the refit read its
+        inputs: every row the trainer put on its held-out half is left out, and no unit's name reaches the file."""
+        sys.path.insert(0, str(ROOT / "bench" / "model"))
+        from prepared_check import PreparedCheck
+
+        rows, _ = PreparedCheck.load(PreparedCheck.inputs(tmp_path))
+        held = sum(1 for r in rows if r["half"] != "work")
+        work = sum(1 for r in rows if r["half"] == "work" and r["label"] in (0, 1))
+        assert held and work
+        self.built(
+            tmp_path, monkeypatch, ["max", "r:MALWARE.X.001", "r:SUSPECT.A.001", "r:SUSPECT.B.001"]
         )
         out = tmp_path / "out"
         out.mkdir()
-        (out / "other").write_text("x", encoding="utf-8")
-        assert BUILD.NeighbourBuild.main(["--out", str(out), str(self.rows(tmp_path))]) == 2
-
-    def test_a_file_that_is_not_prepared_rows_is_refused(self, tmp_path, monkeypatch) -> None:
-        monkeypatch.setattr(
-            NeighbourIndex, "models_folder", staticmethod(lambda: Kit.models(tmp_path / "m"))
+        argv = ["--out", str(out), *PreparedCheck.inputs(tmp_path)]
+        assert BUILD.NeighbourBuild.main(argv) == 0
+        printed = dict(line.split("=") for line in capsys.readouterr().out.split())
+        assert int(printed["left_out_not_work_half"]) == held
+        assert int(printed["entries"]) == work - int(
+            printed.get("left_out_no_feature_on_the_list", 0)
         )
-        out, bad = tmp_path / "out", tmp_path / "scan.jsonl"
+        plain = gzip.decompress((out / "neighbours.json.gz").read_bytes()).decode()
+        assert "bn" not in plain.replace("benign", "") and "mw" not in plain and ".tgz" not in plain
+
+    @pytest.mark.parametrize(
+        "option", ["--split", "--leave-out", "--prepared", "--p8-split", "--scope"]
+    )
+    def test_no_option_that_moves_a_row_to_another_half_is_taken(self, tmp_path, option) -> None:
+        with pytest.raises(SystemExit):
+            BUILD.NeighbourBuild.options(
+                [
+                    "--out",
+                    str(tmp_path),
+                    "--corpus",
+                    "c",
+                    "--benign",
+                    "b",
+                    "--malware",
+                    "m",
+                    option,
+                    "x",
+                ]
+            )
+
+    def test_a_folder_that_is_not_empty_is_refused(self, tmp_path, monkeypatch) -> None:
+        self.built(tmp_path, monkeypatch)
+        out = tmp_path / "out"
         out.mkdir()
-        bad.write_text('{"file": "npm/x.tgz"}\n', encoding="utf-8")
-        with pytest.raises(SystemExit, match="not a prepared-rows file"):
-            BUILD.NeighbourBuild.main(["--out", str(out), str(bad)])
+        (out / "other").write_text("x", encoding="utf-8")
+        argv = ["--out", str(out), "--corpus", "c", "--benign", "b", "--malware", "m"]
+        assert BUILD.NeighbourBuild.main(argv) == 2
 
 
 class TestTheNearest:

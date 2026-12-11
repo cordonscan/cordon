@@ -94,9 +94,10 @@ class PerfCorpus:
             best = min(best, time.perf_counter() - began)
         return best
 
-    #: Under pytest's own `faulthandler_timeout` (600 s in CI, which then ends the worker): a measurement that runs
-    #: past this fails the test with that said, never by taking the xdist worker down with it.
-    CHILD_SECONDS = 480
+    #: A hang guard only: the measurement runs in the serial perf job (about 160 s), where no per-test timeout ends the
+    #: process, and a scan twice as slow (about 320 s) must reach the budget's assertion, not this one. Past it the
+    #: test fails with that said, never by taking a worker down with it.
+    CHILD_SECONDS = 900
 
     @classmethod
     def measure(cls, root: Path) -> dict[str, Any]:
