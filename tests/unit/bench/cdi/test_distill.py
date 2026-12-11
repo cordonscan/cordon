@@ -145,7 +145,16 @@ class TestNothingIsLearnedFromNoise:
                 )
             else:
                 units.append(
-                    Unit(f"l{i}", "legit", "", "npm", "s0", "train", FactsKit.facts(files), first_published=OLD)
+                    Unit(
+                        f"l{i}",
+                        "legit",
+                        "",
+                        "npm",
+                        "s0",
+                        "train",
+                        FactsKit.facts(files),
+                        first_published=OLD,
+                    )
                 )
         assert Distiller().distill(units).candidate is None
 

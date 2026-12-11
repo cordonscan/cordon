@@ -16,7 +16,6 @@ from typing import ClassVar
 import pytest
 
 from cordon_scanner.ecosystems.registry import EcosystemRegistry
-
 from support import ROOT
 
 
@@ -72,7 +71,7 @@ class Walker:
     @classmethod
     def _members(cls, node: ast.AST) -> tuple[str, ...] | None:
         if isinstance(node, (ast.Set, ast.Tuple, ast.List)):
-            return cls._narrow([e for e in node.elts])
+            return cls._narrow(list(node.elts))
         if isinstance(node, ast.Dict):
             if cls._alias_table(node):
                 return None

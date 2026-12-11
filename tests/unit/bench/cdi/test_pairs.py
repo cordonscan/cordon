@@ -352,7 +352,16 @@ class TestAChangeDetectorIsLearnedFromPairs:
         split: str = "train",
     ) -> list[Unit]:
         out = [
-            Unit(f"{split}-legit-{i}", "legit", "", "npm", f"s{i % 3}", split, record, first_published=OLD)
+            Unit(
+                f"{split}-legit-{i}",
+                "legit",
+                "",
+                "npm",
+                f"s{i % 3}",
+                split,
+                record,
+                first_published=OLD,
+            )
             for i, record in zip(
                 range(12_000 if split == "train" else 9_000), cycle(legit), strict=False
             )

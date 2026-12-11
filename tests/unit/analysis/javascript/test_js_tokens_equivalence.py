@@ -166,7 +166,15 @@ class TestAQuotedStringEndsAtItsLine:
     def test_an_unterminated_string_stops_at_the_newline(self, quote: str) -> None:
         text = f"a = {quote}x\ny{quote};\nb = 1;"
         got = [(t.kind, t.value) for t in JsEval.tokens(text, templates=True)]
-        assert got == [("name", "a"), ("punct", "="), ("name", "y"), ("name", "b"), ("punct", "="), ("num", 1), ("punct", ";")]
+        assert got == [
+            ("name", "a"),
+            ("punct", "="),
+            ("name", "y"),
+            ("name", "b"),
+            ("punct", "="),
+            ("num", 1),
+            ("punct", ";"),
+        ]
 
     def test_an_escaped_backslash_does_not_carry_the_string_past_the_newline(self) -> None:
         got = [(t.kind, t.value) for t in JsEval.tokens('f("a\\\\\n b", c);', templates=True)]

@@ -8,14 +8,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from bench.cdi.candidate import CandidateFactory
+from bench.cdi.capture import CaptureIntake
 from bench.cdi.census import FACTS_VERSION, Census, MissRow
 from bench.cdi.class_policies import ClassPolicies
-from bench.cdi.capture import CaptureIntake
 from bench.cdi.pretest import PreTest
 from bench.cdi.stages import Stages
-from bench.cdi.test_cdi_skeleton import Build
 from bench.cdi.test_cdi_skeleton import Build
 from bench.model.ecosystem_areas import Areas
 

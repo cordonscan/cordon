@@ -93,7 +93,16 @@ class TestTheLoopLearnsShipsAndCatches:
             path = LoopKit.tarball(tmp_path, f"ordinary-{j}", LOADS)
             split = "train" if j < 10 else "confirm"
             units.append(
-                Unit(f"l{j}", "legit", "", "npm", "s0", split, LoopKit.facts(scanner, path), first_published=OLD)
+                Unit(
+                    f"l{j}",
+                    "legit",
+                    "",
+                    "npm",
+                    "s0",
+                    split,
+                    LoopKit.facts(scanner, path),
+                    first_published=OLD,
+                )
             )
 
         run = Distiller(min_families=3, budget=0.5, alpha=0.5).distill(units)

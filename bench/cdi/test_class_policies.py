@@ -5,11 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from cordon_scanner.ecosystems.registry import EcosystemRegistry
 from bench.cdi.class_policies import AREAS, CLASSES, ClassPolicies, UnknownPair
 from bench.cdi.gate import DEFAULT_POLICY, Gate
 from bench.cdi.preregistration import REGISTERED, Preregistration, ThresholdChanged
 from bench.cdi.test_gate import MAL, GateKit
+
+from cordon_scanner.ecosystems.registry import EcosystemRegistry
 
 
 class PairKit:

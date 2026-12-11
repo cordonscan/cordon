@@ -8,5 +8,5 @@
     "p99_ratio": 63.0,
     "peak_kb": 16000
   },
-  "note": "p99_ratio is the p99 of per-package scan times (best of three, timed without tracemalloc) over a fixed pure-Python workload on the same machine, measured in a fresh interpreter without coverage and serially, as the latency job runs it (tests/perf/test_prepush_performance.py; six runs, Linux, 4 CPUs); peak_kb is the traced peak of a separate one-scan pass. A budget is about 1.5x the worst measured value."
+  "note": "p99_ratio is the p99 of per-package scan times (best of three, timed without tracemalloc) over a fixed pure-Python workload on the same machine, measured in a fresh interpreter without coverage and serially, as the latency job runs it (tests/perf/test_prepush_scan_budget.py; six runs, Linux, 4 CPUs); peak_kb is the traced peak of a separate one-scan pass. A budget is about 1.5x the worst measured value."
 }
