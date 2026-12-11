@@ -39,6 +39,7 @@ recursive-include scripts *.py
 recursive-include src/cordon_scanner/rules/builtin *.yaml derivations-*.json
 recursive-include src/cordon_scanner/rules/rule_files *.yar *.json COMMIT
 recursive-include src/cordon_scanner/detect/data *.json *.json.gz
+include src/cordon_scanner/judge/data/neighbours.json.gz
 recursive-include src/cordon_scanner/images/data *.json
 recursive-include src/cordon_scanner/model/data *.json
 recursive-include src/cordon_scanner/integrate/data *.txt
