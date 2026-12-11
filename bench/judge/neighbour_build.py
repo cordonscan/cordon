@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Builds the judge's neighbour index from the labelled DEV halves' prepared rows. Runs ONLY inside safe-run
-(--network none), never on the host:
+"""Builds the judge's neighbour index from the labelled DEV half the shipped verdict model was refitted on. Runs ONLY
+inside safe-run (--network none), never on the host, with only the DEV refit inputs mounted (cordon-refit-inputs at
+/in, this repository read-only at /code, the output volume cordon-neighbour-out at /out):
 
-    SAFE_PURPOSE=other SAFE_REASON="neighbour index build" \\
-      safe-run.sh neighbour-build IMAGE cordon-neighbour-out -c VOLUME:/in1 ... -r SCANNER_REPO:/code \\
-      -- python -I /code/bench/judge/neighbour_build.py --out /out /in1/rows.jsonl ...
+    python -I /code/bench/judge/neighbour_build.py --out /out --corpus /in/corpus.txt
+        --benign /in/benign.jsonl --malware /in/malware.jsonl --family-map /in/families.json
+        --labelled skills=/in/skills.jsonl
 
-Each input is a prepared-rows file as `verdict_train.py --dump-prepared` writes it (a size line, then one row a line).
-A row is taken only when it is on the work (DEV) half and labelled 0 or 1; a held-out row, an unlabelled one, one
-whose features reach nothing on the shipped feature list, or any file that is not prepared rows, is counted and left
-out. What is written is the label and the sparse folded vector of each row; never the row's file, family, source,
-findings or any other string. The output folder must be empty (a fresh volume holding nothing else) and the file is
-checked with the same `IndexShape.check` the loader and the landing use before it is written.
+The rows are read the way the refit read them: `VerdictTrain.load` from the same inputs (reviews/release-080/34), so
+each row's `half` is the one the refit trained and held out by (`load`'s own split; the refit gave no `--split`). The
+options that would move a row to another half are not offered here. A row is taken only when it is on the work half
+and labelled 0 or 1; a held-out row, an unlabelled one, or one whose features reach nothing on the shipped feature list
+is counted and left out. The held-out half's own inputs are never mounted, so the work-half filter is the second guard,
+not the first. What is written is the label and the sparse folded vector of each row; never the row's file, family,
+source, findings or any other string. The output folder must be empty (a fresh volume holding nothing else) and the
+file is checked with the same `IndexShape.check` the loader and the landing use before it is written.
 
 It prints counts only: rows read, taken per label, left out per reason, entries written. Never a value from a row.
 """
@@ -19,10 +22,8 @@ It prints counts only: rows read, taken per label, left out per reason, entries 
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from collections import Counter
-from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,25 +41,34 @@ class NeighbourBuild:
         self.counts: Counter[str] = Counter()
 
     @staticmethod
-    def rows(path: Path) -> Iterator[dict]:
-        """The rows of one prepared-rows file; a file without its size line is not one, and yields nothing."""
-        with path.open(encoding="utf-8") as handle:
-            head = handle.readline()
-            try:
-                first = json.loads(head)
-            except ValueError:
-                first = None
-            if not isinstance(first, dict) or set(first) != {"__size__"}:
-                raise SystemExit("refused: an input is not a prepared-rows file (no size line)")
-            for line in handle:
-                if not line.strip():
-                    continue
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    yield {}
-                    continue
-                yield row if isinstance(row, dict) else {}
+    def options(argv: list[str] | None) -> argparse.Namespace:
+        """The refit's inputs, and nothing that changes a row's half."""
+        p = argparse.ArgumentParser(
+            description="Build the judge's neighbour index (counts only printed)."
+        )
+        p.add_argument("--out", type=Path, required=True)
+        p.add_argument("--corpus", type=Path, required=True)
+        p.add_argument("--benign", type=Path, required=True)
+        p.add_argument("--malware", type=Path, required=True)
+        p.add_argument("--family-map", type=Path)
+        p.add_argument("--labelled", nargs="*", default=[])
+        p.add_argument("--adjudication", type=Path, nargs="*", default=[])
+        p.add_argument("--eco")
+        a = p.parse_args(argv)
+        # What `load` reads that the refit did not give, at its defaults in `verdict_train.main`.
+        for name in ("features", "override", "registry", "registry_scans"):
+            setattr(a, name, [])
+        for name in ("benchmark", "registry_units", "established"):
+            setattr(a, name, None)
+        return a
+
+    @staticmethod
+    def load(a: argparse.Namespace) -> list[dict]:
+        """`VerdictTrain.load`'s rows: the trainer's own reading, halves included."""
+        sys.path.insert(0, str(ROOT / "bench" / "model"))
+        from verdict_train import VerdictTrain
+
+        return VerdictTrain.load(a)[0]
 
     def entry(self, row: dict) -> tuple[str, list[list[float]]] | None:
         self.counts["rows"] += 1
@@ -74,9 +84,10 @@ class NeighbourBuild:
             self.counts["left_out_unlabelled_or_malformed"] += 1
             return None
         numeric = {
-            k: float(v) for k, v in features.items() if isinstance(k, str) and isinstance(v, int | float)
-            and not isinstance(v, bool)
-        }  # fmt: skip
+            k: float(v)
+            for k, v in features.items()
+            if isinstance(k, str) and isinstance(v, int | float) and not isinstance(v, bool)
+        }
         vector = self.space.vector(numeric)
         if not vector:
             self.counts["left_out_no_feature_on_the_list"] += 1
@@ -85,13 +96,12 @@ class NeighbourBuild:
         self.counts[f"taken_{label}"] += 1
         return label, [[at, round(value, 6)] for at, value in pairs]
 
-    def build(self, inputs: list[Path]) -> dict:
+    def build(self, rows: list[dict]) -> dict:
         entries = []
-        for path in inputs:
-            for row in self.rows(path):
-                found = self.entry(row)
-                if found is not None:
-                    entries.append({"label": found[0], "v": found[1]})
+        for row in rows:
+            found = self.entry(row)
+            if found is not None:
+                entries.append({"label": found[0], "v": found[1]})
         if len(entries) > IndexShape.MAX_ENTRIES:
             raise SystemExit("refused: more entries than the index takes")
         index = {**self.empty, "entries": entries}
@@ -101,18 +111,13 @@ class NeighbourBuild:
 
     @classmethod
     def main(cls, argv: list[str] | None = None) -> int:
-        parser = argparse.ArgumentParser(
-            description="Build the judge's neighbour index (counts only printed)."
-        )
-        parser.add_argument("--out", type=Path, required=True)
-        parser.add_argument("inputs", type=Path, nargs="+")
-        args = parser.parse_args(argv)
-        if not args.out.is_dir() or any(args.out.iterdir()):
+        a = cls.options(argv)
+        if not a.out.is_dir() or any(a.out.iterdir()):
             print("refused: the output folder must be an empty, fresh volume")
             return 2
         build = cls()
-        index = build.build(args.inputs)
-        NeighbourIndex.write(index, args.out / NeighbourIndex.FILE)
+        index = build.build(cls.load(a))
+        NeighbourIndex.write(index, a.out / NeighbourIndex.FILE)
         for key in sorted(build.counts):
             print(f"{key}={build.counts[key]}")
         return 0
