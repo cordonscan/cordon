@@ -391,6 +391,12 @@ class TestSelfScan(CorpusFixtures):
             # tests' credential-shaped fixtures, one rule pack and the rule-material markers. The
             # decided cost of that fix, as on other rule corpora; listed here, file by file.
             and f.location.path != "tests/unit/detect/secrets/test_review_defects.py"
+            # The release key checks' own fixtures: a private-key block assembled from parts (runs of
+            # one letter between the headers) that the tracked-key check and the image key scan must
+            # find. Fabricated, reviewed 2026-12-12; the history baseline records the same two.
+            and f.location.path != "tests/unit/repository/signing_keys/test_image_key_scan.py"
+            and f.location.path
+            != "tests/unit/repository/signing_keys/test_no_private_key_tracked.py"
             and f.location.path != "src/cordon_scanner/rules/builtin/capabilities-javascript.yaml"
             # The MCP technique tables hold the patterns the reader uses, as the rule packs beside them do (the CI
             # self-scan excludes that folder); their attack-shaped fixtures are test data, as other tests' are.
