@@ -212,7 +212,10 @@ class TestReadsWhenTheBatchCannotAnswer:
         commit = plumb("commit-tree", plumb("write-tree"), "-m", "one")
         plumb("update-ref", "HEAD", commit)
         git = GitRepository(root)
-        assert git.blob_at("HEAD", self.NAME) == b"const staged = 1;\n"
+        read = git.blob_at("HEAD", self.NAME)
+        # What git listed is in the message: on Windows this read once came back absent with no reason given.
+        listed = git.run(["ls-tree", "-r", "-z", "--full-tree", "HEAD"], check=False)
+        assert read == b"const staged = 1;\n", f"HEAD lists {listed!r} for {self.NAME!r}"
         assert git.blob_at("HEAD", "not\nthere.js") is None
 
     def test_a_single_shot_read_that_cannot_run_reads_as_absent(
