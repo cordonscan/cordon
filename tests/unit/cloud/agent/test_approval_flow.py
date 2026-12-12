@@ -748,3 +748,21 @@ class TestTheDeviceTellsTheAgeOfWhatItHolds(Fixtures):
         assert DeviceRuntime.open(tmp_path / "device", NOW, cloud=ask) is not None
         assert len(given) == 1 and callable(given[0])
         assert given[0]()["bundle_age_s"] == 300
+
+    def test_the_question_the_device_asks_is_exactly_this(self, flow: Flow) -> None:
+        """The backend parses this very shape and records the asking token's `feed_freshness` from it (its test
+        `TestTheDevicesOwnQuestionFeedsIt` holds the same literal): a change here fails there too."""
+        artifact = flow.resolve("x").artifact()
+        ask = CloudAsk("dt", "production", url="https://api.cordon.test")
+        question = CloudDecisions.question(
+            artifact, ask, {"bundle_age_s": 300, "intel_age_s": 3900}
+        )
+        assert question["context"] == {
+            "point": "agent_hook",
+            "environment": "production",
+            "actor": "agent:claude-code",
+            "bundle_age_s": 300,
+            "intel_age_s": 3900,
+        }
+        assert question["mode"] == "cached_only"
+        assert set(question["artifacts"][0]) == {"subject", "version", "digest"}
