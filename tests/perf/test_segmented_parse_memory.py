@@ -2,7 +2,10 @@
 under half of what a whole-file parse of the same file needs.
 
 The file is generated here, never read from a corpus. Each side runs in its own child process and
-the peak is that child's own `ru_maxrss`."""
+the peak is that child's own `ru_maxrss`.
+
+A peak-memory assertion cannot share a machine with parallel workers, so this is a `perf` test: it is out of the unit
+run (`-n auto` workers) and runs alone, one test at a time, in the latency workflow's `pytest -m perf tests/perf/`."""
 
 from __future__ import annotations
 
@@ -12,6 +15,8 @@ import sys
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.perf
 
 #: Statements with arrays, objects and strings (many nodes) and a call every fifty (few calls): the
 #: nodes, not the calls, are what a whole parse holds.
@@ -58,7 +63,6 @@ class Peak:
         return usage.ru_maxrss // divisor
 
 
-@pytest.mark.slow
 class TestAFileFarPastTheSegmentIsParsedInBoundedMemory:
     def test_the_scan_of_25_mb_peaks_below_half_of_a_whole_parse(self, tmp_path: Path) -> None:
         package = tmp_path / "pkg"
