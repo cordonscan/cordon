@@ -192,6 +192,41 @@ class TestTheCeremony(CeremonyFixtures):
         assert result["analysis_root_sha256"] == pin
         assert f"sandbox root   sha256:{pin}" in result["fingerprints"]
 
+    @pytest.mark.parametrize("drawn", [0, 1, 2**255, "top"])
+    def test_the_root_scalar_is_one_uniform_draw_over_exactly_1_to_n_minus_1(
+        self, monkeypatch, drawn
+    ) -> None:
+        """`secrets.randbelow(n - 1) + 1`: one rejection-sampled draw over the whole range, no modulo of random bytes
+        (which would favour small scalars), and both ends reachable. A fake `secrets` records the bound and refuses every
+        other source of randomness."""
+        import base64
+
+        ceremony = CeremonyKit.ceremony()
+        p256 = ceremony._p256()
+        value = p256.N - 2 if drawn == "top" else drawn
+        bounds: list[int] = []
+
+        class OnlyRandbelow:
+            @staticmethod
+            def randbelow(bound: int) -> int:
+                bounds.append(bound)
+                return value
+
+            def __getattr__(self, name: str):
+                raise AssertionError(
+                    f"the scalar must come from randbelow alone, not secrets.{name}"
+                )
+
+        monkeypatch.setitem(ceremony._analysis_root.__globals__, "secrets", OnlyRandbelow())
+        pem, public = ceremony._analysis_root()
+        der = base64.b64decode(
+            "".join(row for row in pem.decode().splitlines() if not row.startswith("-----"))
+        )
+        assert bounds == [p256.N - 1]
+        assert int.from_bytes(der[36:68], "big") == value + 1
+        point = p256._mul(value + 1, p256.G)
+        assert public[-64:] == point[0].to_bytes(32, "big") + point[1].to_bytes(32, "big")
+
     def test_two_ceremonies_make_different_sandbox_keys(self, ran, tmp_path) -> None:
         _, first = ran
         second = CeremonyKit.ceremony()(tmp_path / "again", now=NOW).run()
