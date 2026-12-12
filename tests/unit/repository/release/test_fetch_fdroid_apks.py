@@ -11,6 +11,7 @@ import importlib.util
 import io
 import re
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -27,6 +28,7 @@ sys.modules["fetch_fdroid_apks"] = fetcher
 _spec.loader.exec_module(fetcher)
 Apps = fetcher.Apps
 Mismatch = fetcher.Mismatch
+Unavailable = fetcher.Unavailable
 
 TABLE = (
     ROOT / "tests" / "unit" / "data" / "rule_reference" / "android" / "fdroid" / "PROVENANCE.tsv"
@@ -114,3 +116,109 @@ class TestARowThatAsksForAnotherPlace:
         )
         with pytest.raises(Mismatch, match="plain file name"):
             Apps.rows(table)
+
+
+class Answers:
+    """A stand-in host that gives, for each request, the next answer in turn: bytes, or an exception to raise."""
+
+    def __init__(self, *answers: object) -> None:
+        self.answers = list(answers)
+        self.asked = 0
+
+    def __call__(self, url: str, timeout: float = 0):
+        self.asked += 1
+        answer = self.answers.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        if isinstance(answer, Broken):
+            return answer
+        return io.BytesIO(answer)
+
+
+class Broken(io.RawIOBase):
+    """A download whose connection drops after the first bytes have been written."""
+
+    def __init__(self) -> None:
+        self.sent = False
+
+    def read(self, size: int = -1) -> bytes:
+        if not self.sent:
+            self.sent = True
+            return b"part of the file"
+        raise ConnectionResetError("dropped mid-download")
+
+    def __enter__(self) -> Broken:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+
+def http(code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError(GPL, code, "status", {}, None)  # type: ignore[arg-type]
+
+
+class TestAnOutageOfFDroid:
+    @pytest.fixture
+    def waited(self, monkeypatch) -> list[int]:
+        waits: list[int] = []
+        monkeypatch.setattr(Apps, "sleep", staticmethod(waits.append))
+        return waits
+
+    def test_a_server_error_is_tried_again_and_the_file_arrives(
+        self, tmp_path, monkeypatch, waited
+    ) -> None:
+        table = Table.write(tmp_path, ("a.gpl_1.apk", b"gpl", GPL, "GPL-3.0-only"))
+        host = Answers(http(502), http(503), b"gpl")
+        monkeypatch.setattr(urllib.request, "urlopen", host)
+        fetched = Apps.fetch(table, tmp_path / "apks")
+        assert fetched[0].read_bytes() == b"gpl" and host.asked == 3 and waited == [5, 15]
+
+    @pytest.mark.parametrize(
+        "failure",
+        [http(429), urllib.error.URLError("refused"), TimeoutError("slow"), ConnectionResetError()],
+    )
+    def test_a_rate_limit_or_a_lost_connection_is_tried_again(
+        self, tmp_path, monkeypatch, waited, failure
+    ) -> None:
+        table = Table.write(tmp_path, ("a.gpl_1.apk", b"gpl", GPL, "GPL-3.0-only"))
+        monkeypatch.setattr(urllib.request, "urlopen", Answers(failure, b"gpl"))
+        assert Apps.fetch(table, tmp_path / "apks")[0].read_bytes() == b"gpl" and waited == [5]
+
+    def test_an_outage_that_lasts_fails_as_unavailable_after_four_attempts(
+        self, tmp_path, monkeypatch, waited
+    ) -> None:
+        table = Table.write(tmp_path, ("a.gpl_1.apk", b"gpl", GPL, "GPL-3.0-only"))
+        host = Answers(http(502), http(502), http(502), http(502))
+        monkeypatch.setattr(urllib.request, "urlopen", host)
+        with pytest.raises(Unavailable, match="did not answer after 4 attempts"):
+            Apps.fetch(table, tmp_path / "apks")
+        assert host.asked == 4 and waited == [5, 15, 45]
+        assert list((tmp_path / "apks").iterdir()) == []
+
+    def test_a_missing_file_is_not_tried_again(self, tmp_path, monkeypatch, waited) -> None:
+        table = Table.write(tmp_path, ("a.gpl_1.apk", b"gpl", GPL, "GPL-3.0-only"))
+        host = Answers(http(404), b"gpl")
+        monkeypatch.setattr(urllib.request, "urlopen", host)
+        with pytest.raises(urllib.error.HTTPError):
+            Apps.fetch(table, tmp_path / "apks")
+        assert host.asked == 1 and waited == []
+
+    def test_a_changed_file_is_not_tried_again(self, tmp_path, monkeypatch, waited) -> None:
+        table = Table.write(tmp_path, ("a.gpl_1.apk", b"gpl", GPL, "GPL-3.0-only"))
+        host = Answers(b"changed", b"gpl")
+        monkeypatch.setattr(urllib.request, "urlopen", host)
+        with pytest.raises(Mismatch, match="expected"):
+            Apps.fetch(table, tmp_path / "apks")
+        assert host.asked == 1 and waited == []
+
+    def test_a_download_cut_off_part_way_leaves_no_partial_file(
+        self, tmp_path, monkeypatch, waited
+    ) -> None:
+        table = Table.write(tmp_path, ("a.gpl_1.apk", b"gpl", GPL, "GPL-3.0-only"))
+        monkeypatch.setattr(
+            urllib.request, "urlopen", Answers(Broken(), Broken(), Broken(), Broken())
+        )
+        with pytest.raises(Unavailable):
+            Apps.fetch(table, tmp_path / "apks")
+        assert list((tmp_path / "apks").iterdir()) == []

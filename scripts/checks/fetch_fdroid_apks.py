@@ -8,7 +8,9 @@ folder, where the tests read them (`CORDON_ANDROID_APKS`) and the runner discard
     python scripts/checks/fetch_fdroid_apks.py PROVENANCE.tsv DIRECTORY
 
 A file whose SHA-256 is not the recorded one is deleted and the script exits non-zero, so a changed file fails the job and
-is never read. Only https://f-droid.org/repo/ is fetched. It prints `CORDON_ANDROID_APKS=<DIRECTORY>` for the file GitHub
+is never read. An outage of f-droid.org (a server error, a rate limit, a refused or timed-out connection) is tried again
+after 5, 15 and 45 seconds; if it still fails, the job fails saying the upstream was unavailable, not that a test failed.
+A missing file (404 and the like) and a hash mismatch are never retried. Only https://f-droid.org/repo/ is fetched. It prints `CORDON_ANDROID_APKS=<DIRECTORY>` for the file GitHub
 Actions reads environment variables from. Nothing fetched is committed or shipped.
 """
 
@@ -17,6 +19,8 @@ from __future__ import annotations
 import csv
 import hashlib
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -30,7 +34,15 @@ class Mismatch(Exception):
     """A fetched file is not the recorded one, or a row asks for a place other than F-Droid's repository."""
 
 
+class Unavailable(Exception):
+    """f-droid.org did not answer with the file after every attempt: an upstream outage, not a failing test."""
+
+
 class Apps:
+    #: Seconds to wait before the second, third and fourth attempt at a file.
+    WAITS: tuple[int, ...] = (5, 15, 45)
+    sleep = staticmethod(time.sleep)
+
     @staticmethod
     def rows(table: Path) -> list[dict[str, str]]:
         """The rows of the provenance table that are not under a permissive licence: the ones to fetch."""
@@ -62,12 +74,33 @@ class Apps:
         return digest.hexdigest()
 
     @classmethod
+    def download_patiently(cls, url: str, target: Path) -> str:
+        """`download`, tried again after each of `WAITS` when the host is down or refusing for now; a missing file or
+        any other answer is raised at once."""
+        last: Exception | None = None
+        for wait in (0, *cls.WAITS):
+            if wait:
+                cls.sleep(wait)
+            try:
+                return cls.download(url, target)
+            except urllib.error.HTTPError as error:
+                if error.code != 429 and error.code < 500:
+                    raise
+                last = error
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+                last = error
+            target.unlink(missing_ok=True)
+        raise Unavailable(
+            f"{url}: f-droid.org did not answer after {len(cls.WAITS) + 1} attempts ({last})"
+        )
+
+    @classmethod
     def fetch(cls, table: Path, directory: Path) -> list[Path]:
         directory.mkdir(parents=True, exist_ok=True)
         fetched: list[Path] = []
         for row in cls.rows(table):
             target = directory / row["file"]
-            found = cls.download(row["source"], target)
+            found = cls.download_patiently(row["source"], target)
             if found != row["sha256"]:
                 target.unlink(missing_ok=True)
                 raise Mismatch(f"{row['file']}: expected {row['sha256']}, the download is {found}")
@@ -78,6 +111,9 @@ class Apps:
 if __name__ == "__main__":
     try:
         Apps.fetch(Path(sys.argv[1]), Path(sys.argv[2]))
+    except Unavailable as error:
+        print(f"f-droid apps: upstream unavailable: {error}", file=sys.stderr)
+        sys.exit(1)
     except (Mismatch, OSError, KeyError) as error:
         print(f"f-droid apps: {error}", file=sys.stderr)
         sys.exit(1)
