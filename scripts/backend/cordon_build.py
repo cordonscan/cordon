@@ -292,7 +292,15 @@ class Native:
     ELF_LINK: ClassVar[tuple[str, ...]] = ("-Wl,-z,relro,-z,now,-z,noexecstack",)
     #: `/Brepro` makes the objects and the image deterministic: the PE header's time stamp, which differs on every link, is
     #: replaced by a hash of the content, so the same tree builds the same bytes (the MSVC counterpart of the file-prefix map).
-    MSVC_FLAGS: ClassVar[tuple[str, ...]] = ("/nologo", "/O2", "/GS", "/guard:cf", "/W4", "/WX", "/Brepro")
+    MSVC_FLAGS: ClassVar[tuple[str, ...]] = (
+        "/nologo",
+        "/O2",
+        "/GS",
+        "/guard:cf",
+        "/W4",
+        "/WX",
+        "/Brepro",
+    )
     MSVC_LINK: ClassVar[tuple[str, ...]] = (
         "/Brepro",
         "/guard:cf",
