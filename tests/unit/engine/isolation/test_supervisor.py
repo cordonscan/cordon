@@ -63,10 +63,11 @@ class Workloads:
 
     @staticmethod
     def setup_that_starts_once(marker: str) -> None:
-        """The first worker to get here becomes ready; every later one hangs."""
+        """The first worker to get here becomes ready; every later one says it hangs (`Harness.hung_ends_at_once`) and hangs."""
         try:
             os.close(os.open(marker, os.O_CREAT | os.O_EXCL))
         except FileExistsError:
+            os.close(os.open(f"{marker}.hung.{os.getpid()}", os.O_CREAT | os.O_EXCL))
             time.sleep(600)
 
     @staticmethod
@@ -124,6 +125,26 @@ class Workloads:
 
 
 class Harness:
+    @staticmethod
+    def hung_ends_at_once(monkeypatch: pytest.MonkeyPatch, marker: Path) -> None:
+        """A worker not ready is overdue exactly when it has written its own `<marker>.hung.<pid>` file, so a worker that hangs
+        ends without waiting for wall time, and the one that is meant to start is never cut short however loaded the machine is
+        (the backstop stays at its long default)."""
+
+        def hung(worker: Worker) -> bool:
+            return Path(f"{marker}.hung.{worker.process.pid}").exists()
+
+        real_overdue, real_due = Worker.overdue, Worker.due
+
+        def overdue(self: Worker, bounds: Bounds, now: float) -> bool:
+            return hung(self) if not self.ready else real_overdue(self, bounds, now)
+
+        def due(self: Worker, bounds: Bounds, now: float) -> float | None:
+            return (0.0 if hung(self) else 0.05) if not self.ready else real_due(self, bounds, now)
+
+        monkeypatch.setattr(Worker, "overdue", overdue)
+        monkeypatch.setattr(Worker, "due", due)
+
     @staticmethod
     def supervisor(
         bounds: Bounds, workers: int = 2, setup: str = "setup", args: tuple[str, ...] = ()
@@ -669,7 +690,7 @@ class TestStartingUnderLoad:
     def test_a_slot_whose_workers_never_become_ready_is_replaced_twice_then_dropped(
         self, monkeypatch, tmp_path
     ) -> None:
-        monkeypatch.setattr(Worker, "START_BACKSTOP", 2.0)
+        Harness.hung_ends_at_once(monkeypatch, tmp_path / "first")
         starts: list[int] = []
         real = Supervisor._start
 
@@ -689,7 +710,7 @@ class TestStartingUnderLoad:
     def test_a_pool_that_shrinks_to_nothing_reports_each_unit_left_as_lost(
         self, monkeypatch, tmp_path
     ) -> None:
-        monkeypatch.setattr(Worker, "START_BACKSTOP", 2.0)
+        Harness.hung_ends_at_once(monkeypatch, tmp_path / "first")
         supervisor = Harness.supervisor(
             Bounds(), workers=2, setup="setup_that_starts_once", args=(str(tmp_path / "first"),)
         )
