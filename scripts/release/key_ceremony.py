@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Cordon's signing keys: the feed's root and online roles, and the advisory-bundle key.
+"""Generate Cordon's signing keys: the feed's root and online roles, the advisory-bundle key and the sandbox's two keys.
 
 A RELEASE-side script, run once by the maintainer and again only to rotate. Never imported by the
 scanner, never run during a scan. Run it on a machine with no network, ideally in a container:
@@ -15,8 +15,16 @@ What it writes:
     <out>/private/timestamp.seed, snapshot.seed, targets.seed
                                                  ONLINE. The cloud's FEED_*_KEYS secrets.
     <out>/private/advisories.seed                The release workflow's CORDON_DB_SIGNING_KEY.
+    <out>/private/analysis-root.pem              OFFLINE. The isolated analysis service's root (ECDSA P-256, PKCS#8):
+                                                 it signs the service's revocation lists. Never online.
+    <out>/private/guest-images.seed              OFFLINE. Signs the sandbox's guest-image manifest at each release
+                                                 (`sign_image_manifest.py` in the backend's host image tools).
     <out>/public/feed-root.json                  Commit to src/cordon_scanner/intel/data/.
     <out>/public/advisory-signing-key.json       Commit to src/cordon_scanner/intel/data/.
+    <out>/public/analysis-root.pub               The root's public half (DER SubjectPublicKeyInfo): the sandbox host's
+                                                 root_public_key build input; its sha256 is the host lock's
+                                                 analysis_root_public_key_sha256.
+    <out>/public/guest-image-key.json            The image key's public half: the host's image_key_hex.
     <out>/public/fingerprints.txt                What `docs/12-SIGNING-KEYS.md` will publish.
 
 The output directory must not be inside a git working tree: a private seed one `git add -A` away
@@ -28,8 +36,11 @@ the script reports success, so what is committed is what a client will accept.
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import json
 import os
+import secrets
 import sys
 import time
 from pathlib import Path
@@ -89,9 +100,73 @@ class KeyCeremony:
 
     @staticmethod
     def _write_private(path: Path, seed: bytes) -> None:
+        KeyCeremony._write_private_bytes(path, seed.hex().encode("ascii") + b"\n")
+
+    @staticmethod
+    def _write_private_bytes(path: Path, data: bytes) -> None:
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w") as handle:
-            handle.write(seed.hex() + "\n")
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
+
+    @staticmethod
+    def _analysis_root() -> tuple[bytes, bytes]:
+        """The analysis root: an ECDSA P-256 key pair (what the service's signer and its revocation check take), made with
+        the standard library alone like everything that signs a release. The private key is PKCS#8 PEM, the public key
+        DER SubjectPublicKeyInfo; both are the fixed-form encodings any library reads. The scalar comes from `secrets`;
+        the arithmetic is not constant-time, which is why this runs only on the offline ceremony machine."""
+        p256 = KeyCeremony._p256()
+        scalar = secrets.randbelow(p256.N - 1) + 1
+        point = p256._mul(scalar, p256.G)
+        if point is None:
+            raise SystemExit("the analysis root has no public point; nothing is valid")
+        xy = point[0].to_bytes(32, "big") + point[1].to_bytes(32, "big")
+        algorithm = bytes.fromhex("301306072a8648ce3d020106082a8648ce3d030107")
+        ec_private = (
+            bytes.fromhex("306b020101" + "0420")
+            + scalar.to_bytes(32, "big")
+            + bytes.fromhex("a14403420004")
+            + xy
+        )
+        pkcs8 = bytes.fromhex("308187020100") + algorithm + bytes.fromhex("046d") + ec_private
+        body = base64.b64encode(pkcs8).decode("ascii")
+        pem = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(
+            body[i : i + 64] for i in range(0, len(body), 64)
+        )
+        return (pem + "\n-----END PRIVATE KEY-----\n").encode("ascii"), p256.SPKI + b"\x04" + xy
+
+    @staticmethod
+    def _p256():  # type: ignore[no-untyped-def]
+        """The release verifier's own P-256 (verify_artifacts.py): the curve the root is made on and checked with."""
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "verify_artifacts", Path(__file__).with_name("verify_artifacts.py")
+        )
+        if spec is None or spec.loader is None:
+            raise SystemExit("verify_artifacts.py is missing beside the ceremony; nothing is valid")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.P256
+
+    @staticmethod
+    def _p256_sign(p256, scalar: int, message: bytes) -> bytes:  # type: ignore[no-untyped-def]
+        """One DER ECDSA signature over SHA-256, for the self-check only (the root signs nothing at the ceremony)."""
+        z = int.from_bytes(hashlib.sha256(message).digest(), "big")
+        while True:
+            k = secrets.randbelow(p256.N - 1) + 1
+            point = p256._mul(k, p256.G)
+            r = point[0] % p256.N
+            s = pow(k, -1, p256.N) * (z + r * scalar) % p256.N
+            if r and s:
+                break
+
+        def integer(value: int) -> bytes:
+            raw = value.to_bytes(33, "big").lstrip(b"\x00")
+            raw = b"\x00" + raw if raw[0] & 0x80 else raw
+            return b"\x02" + bytes([len(raw)]) + raw
+
+        body = integer(r) + integer(s)
+        return b"\x30" + bytes([len(body)]) + body
 
     def run(self) -> dict[str, object]:
         sys.path.insert(0, str(ROOT / "src"))
@@ -134,16 +209,34 @@ class KeyCeremony:
         seed, advisory_key = self._key()
         self._write_private(private / "advisories.seed", seed)
 
+        image_seed, image_key = self._key()
+        self._write_private(private / "guest-images.seed", image_seed)
+        root_private, root_public = self._analysis_root()
+        self._write_private_bytes(private / "analysis-root.pem", root_private)
+
         self.verify(root_document, advisory_key, seed)
+        self.verify_sandbox(image_key, image_seed, root_private, root_public)
         (public / "feed-root.json").write_text(
             json.dumps(root_document, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
         (public / "advisory-signing-key.json").write_text(
             json.dumps(advisory_key, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
-        fingerprints = self.fingerprints(root_document, advisory_key)
+        (public / "guest-image-key.json").write_text(
+            json.dumps(image_key, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        (public / "analysis-root.pub").write_bytes(root_public)
+        fingerprints = self.fingerprints(root_document, advisory_key) + self.sandbox_fingerprints(
+            image_key, root_public
+        )
         (public / "fingerprints.txt").write_text("\n".join(fingerprints) + "\n", encoding="utf-8")
-        return {"root": root_document, "advisory_key": advisory_key, "fingerprints": fingerprints}
+        return {
+            "root": root_document,
+            "advisory_key": advisory_key,
+            "image_key": image_key,
+            "analysis_root_sha256": hashlib.sha256(root_public).hexdigest(),
+            "fingerprints": fingerprints,
+        }
 
     @staticmethod
     def verify(
@@ -161,6 +254,52 @@ class KeyCeremony:
         signature = bytes.fromhex(KeyCeremony._sign(advisory_seed, probe))
         if not _ed25519.Ed25519.verify(bytes.fromhex(advisory_key["public"]), probe, signature):
             raise SystemExit("the advisory key failed its own verification; nothing is valid")
+
+    @staticmethod
+    def verify_sandbox(
+        image_key: dict[str, str], image_seed: bytes, root_private: bytes, root_public: bytes
+    ) -> None:
+        """Each sandbox key signs a probe and its public half verifies it, in the form its consumer reads it: the image
+        key as raw Ed25519 (the host's image_key_hex), the root as the DER P-256 file the service and the host lock pin,
+        read back from the PEM and checked by the release verifier's own P-256. Nothing is reported valid otherwise."""
+        from cordon_scanner.intel.provenance import _ed25519
+
+        probe = b"cordon key ceremony self-check"
+        signature = bytes.fromhex(KeyCeremony._sign(image_seed, probe))
+        if not _ed25519.Ed25519.verify(bytes.fromhex(image_key["public"]), probe, signature):
+            raise SystemExit("the guest-image key failed its own verification; nothing is valid")
+        p256 = KeyCeremony._p256()
+        public_pem = (
+            "-----BEGIN PUBLIC KEY-----\n"
+            + base64.b64encode(root_public).decode("ascii")
+            + "\n-----END PUBLIC KEY-----"
+        )
+        point = p256.key(public_pem)
+        body = "".join(
+            line
+            for line in root_private.decode("ascii").splitlines()
+            if not line.startswith("-----")
+        )
+        der = base64.b64decode(body, validate=True)
+        scalar = int.from_bytes(der[36:68], "big")
+        if (
+            point is None
+            or len(der) != 138
+            or not 0 < scalar < p256.N
+            or p256._mul(scalar, p256.G) != point
+            or der[-64:] != root_public[-64:]
+            or not p256.verify(point, probe, KeyCeremony._p256_sign(p256, scalar, probe))
+        ):
+            raise SystemExit("the analysis root failed its own verification; nothing is valid")
+
+    @staticmethod
+    def sandbox_fingerprints(image_key: dict[str, str], root_public: bytes) -> list[str]:
+        """The sandbox's two pins: the image key as the host's image_key_hex, the root as the sha256 of its public
+        file (the host lock's analysis_root_public_key_sha256)."""
+        return [
+            f"sandbox images {image_key['public']}",
+            f"sandbox root   sha256:{hashlib.sha256(root_public).hexdigest()}",
+        ]
 
     @staticmethod
     def fingerprints(root_document: dict[str, object], advisory_key: dict[str, str]) -> list[str]:
@@ -196,7 +335,10 @@ class Main:
             "  2. Set the cloud's FEED_TIMESTAMP_KEYS, FEED_SNAPSHOT_KEYS, FEED_TARGETS_KEYS from the\n"
             "     matching seeds, and the release workflow's CORDON_DB_SIGNING_KEY from advisories.seed.\n"
             f"  3. Copy {args.out / 'public'}/feed-root.json and advisory-signing-key.json to\n"
-            "     src/cordon_scanner/intel/data/, then run: python tests/kits/signing_keys.py > docs/12-SIGNING-KEYS.md"
+            "     src/cordon_scanner/intel/data/, then run: python tests/kits/signing_keys.py > docs/12-SIGNING-KEYS.md\n"
+            f"  4. Move {args.out / 'private'}/analysis-root.pem and guest-images.seed to offline storage, like the\n"
+            "     root seeds. Give the backend lead public/analysis-root.pub (the sandbox host's root_public_key; its\n"
+            "     sha256 goes in the host lock) and the image key's public half (the host's image_key_hex)."
         )
         return 0
 

@@ -113,6 +113,8 @@ class TestTheCeremony(CeremonyFixtures):
             "snapshot.seed",
             "targets.seed",
             "advisories.seed",
+            "guest-images.seed",
+            "analysis-root.pem",
         }
         for path in (out / "private").iterdir():
             if (
@@ -121,16 +123,109 @@ class TestTheCeremony(CeremonyFixtures):
                 assert oct(path.stat().st_mode & 0o777) == "0o600"
         if os.name != "nt":
             assert oct((out / "private").stat().st_mode & 0o777) == "0o700"
-        published = "".join(p.read_text(encoding="utf-8") for p in (out / "public").iterdir())
-        assert not any(seed in published for seed in seeds.values())
+        published = b"".join(p.read_bytes() for p in (out / "public").iterdir())
+        assert not any(seed.encode() in published for seed in seeds.values())
+        assert b"PRIVATE" not in published
+        # The root's private scalar (in the PKCS#8 file) appears nowhere public, in hex or raw.
+        import base64
+
+        pem = seeds["analysis-root.pem"]
+        scalar = base64.b64decode(
+            "".join(row for row in pem.splitlines() if not row.startswith("-----"))
+        )[36:68]
+        assert scalar not in published and scalar.hex().encode() not in published
 
     def test_fingerprints_name_every_key(self, ran) -> None:
         out, result = ran
         lines = (out / "public/fingerprints.txt").read_text(encoding="utf-8").splitlines()
-        assert len(lines) == 7 and lines == result["fingerprints"]
+        assert len(lines) == 9 and lines == result["fingerprints"]
         document = json.loads((out / "public/feed-root.json").read_text(encoding="utf-8"))
         for keyid in document["signed"]["keys"]:
             assert any(keyid in line for line in lines)
+
+    def test_the_guest_image_key_signs_what_its_public_half_verifies_as_the_hosts_raw_key(
+        self, ran
+    ) -> None:
+        from cordon_scanner.intel.provenance import _ed25519
+        from cordon_scanner.intel.provenance._ed25519_signer import Ed25519Signer
+
+        out, result = ran
+        seed = bytes.fromhex(
+            (out / "private/guest-images.seed").read_text(encoding="utf-8").strip()
+        )
+        public = json.loads((out / "public/guest-image-key.json").read_text(encoding="utf-8"))
+        assert public == result["image_key"] and public["keytype"] == "ed25519"
+        raw = bytes.fromhex(public["public"])
+        assert len(raw) == 32  # the host's image_key_hex is these 32 bytes in hex
+        manifest = b'{"kind":"cordon-guest-images/1"}'
+        signature = Ed25519Signer(seed).sign(manifest)
+        assert _ed25519.Ed25519.verify(raw, manifest, signature)
+        assert not _ed25519.Ed25519.verify(raw, manifest + b" ", signature)
+        assert f"sandbox images {public['public']}" in result["fingerprints"]
+
+    def test_the_analysis_root_is_a_p256_pair_whose_public_file_the_host_lock_pins(
+        self, ran
+    ) -> None:
+        import hashlib
+
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives.asymmetric.utils import Prehashed
+
+        out, result = ran
+        der = (out / "public/analysis-root.pub").read_bytes()
+        public = serialization.load_der_public_key(der)
+        private = serialization.load_pem_private_key(
+            (out / "private/analysis-root.pem").read_bytes(), password=None
+        )
+        assert isinstance(public, ec.EllipticCurvePublicKey) and public.curve.name == "secp256r1"
+        assert (
+            len(der) <= 512 and b"PRIVATE" not in der
+        )  # what the service and the payload build accept
+        digest = hashlib.sha256(b"a revocation list").digest()
+        public.verify(  # raises if not
+            private.sign(digest, ec.ECDSA(Prehashed(hashes.SHA256()))),
+            digest,
+            ec.ECDSA(Prehashed(hashes.SHA256())),
+        )
+        pin = hashlib.sha256(der).hexdigest()
+        assert result["analysis_root_sha256"] == pin
+        assert f"sandbox root   sha256:{pin}" in result["fingerprints"]
+
+    def test_two_ceremonies_make_different_sandbox_keys(self, ran, tmp_path) -> None:
+        _, first = ran
+        second = CeremonyKit.ceremony()(tmp_path / "again", now=NOW).run()
+        assert first["image_key"] != second["image_key"]
+        assert first["analysis_root_sha256"] != second["analysis_root_sha256"]
+
+    @pytest.mark.parametrize("broken", ["image", "root"])
+    def test_a_sandbox_key_that_fails_its_self_check_reports_nothing_valid(
+        self, tmp_path, monkeypatch, broken
+    ) -> None:
+        ceremony = CeremonyKit.ceremony()
+        if broken == "image":
+            real = ceremony._key
+            calls = {"n": 0}
+
+            def key():
+                calls["n"] += 1
+                seed, public = real()
+                if (
+                    calls["n"] == 8
+                ):  # the eighth key made (after 3 root, 3 online, 1 advisory) is the image key
+                    public = {**public, "public": real()[1]["public"]}
+                return seed, public
+
+            monkeypatch.setattr(ceremony, "_key", staticmethod(key))
+        else:
+            real_root = ceremony._analysis_root
+            # The private key of one pair with the public file of another.
+            monkeypatch.setattr(
+                ceremony, "_analysis_root", staticmethod(lambda: (real_root()[0], real_root()[1]))
+            )
+        with pytest.raises(SystemExit, match="nothing is valid"):
+            ceremony(tmp_path / "k", now=NOW).run()
+        assert not (tmp_path / "k/public/fingerprints.txt").exists()
 
     def test_it_refuses_a_directory_inside_a_git_working_tree(self, tmp_path) -> None:
         (tmp_path / "repo/.git").mkdir(parents=True)
@@ -160,7 +255,9 @@ class TestTheCeremony(CeremonyFixtures):
         )
         seeds = [p.read_text(encoding="utf-8").strip() for p in (out / "private").iterdir()]
         assert "feed root" in completed.stdout and "advisories" in completed.stdout
-        assert not any(seed in completed.stdout + completed.stderr for seed in seeds)
+        assert "sandbox images" in completed.stdout and "sandbox root" in completed.stdout
+        printed = completed.stdout + completed.stderr
+        assert not any(seed in printed for seed in seeds) and "PRIVATE KEY" not in printed
 
 
 class TestThePublishedPage(CeremonyFixtures):
@@ -186,7 +283,10 @@ class TestThePublishedPage(CeremonyFixtures):
         monkeypatch.setattr(dbsync, "PUBLIC_KEY_HEX", "")
         page = CeremonyKit.page().render()
         assert "Not pinned" not in page
-        for line in result["fingerprints"]:
+        # The sandbox's two keys are pinned by the analysis host, not by a scanner client: the page does not list them.
+        scanner = [line for line in result["fingerprints"] if not line.startswith("sandbox ")]
+        assert len(scanner) == 7
+        for line in scanner:
             assert line.split()[-1] in page
 
     def test_the_release_identity_is_this_repositorys_release_workflow(self) -> None:
