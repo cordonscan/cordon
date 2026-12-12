@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import stat
 import urllib.parse
 from datetime import datetime, timedelta
@@ -24,6 +25,7 @@ from cordon_scanner.cloud.agent.device_signing import (
 )
 from cordon_scanner.cloud.bundle_chain import BundleError, Dsse
 from cordon_scanner.cloud.local_store import LocalStore
+from cordon_scanner.foundation.files.ownership import Ownership
 from cordon_scanner.intel.provenance._ed25519_signer import Ed25519Signer
 from kits.bundle_kit import BUNDLE, T0, TENANT, Kit, Platform, Upstream
 from unit.cli.test_agent_hook_command import Registry, Run
@@ -127,7 +129,13 @@ class TestTheKeyIsMadeAtThePull:
         store = Device.pulled(tmp_path, issuer)
         key = store / DeviceSigning.KEY_FILE
         signer = DeviceSigning.signer(store)
-        assert signer is not None and stat.S_IMODE(key.stat().st_mode) == 0o600
+        assert signer is not None
+        # POSIX: mode 0600. Windows has no mode bits (`st_mode` is 0o666 whatever the access list says), so the key's own
+        # access list answers: closed to everyone but this user.
+        if os.name == "nt":
+            assert Ownership.private(key.stat(), key)
+        else:
+            assert stat.S_IMODE(key.stat().st_mode) == 0o600
         asked = urllib.parse.parse_qs(urllib.parse.urlsplit(issuer.requests[0]).query)
         assert base64.b64decode(asked["decider_key"][0]) == signer.public
         assert len(signer.public) == 32 and signer.seed.hex() not in "".join(issuer.requests)
