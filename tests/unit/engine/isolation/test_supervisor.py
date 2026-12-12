@@ -743,3 +743,24 @@ class TestAReadyWorkersMemoryLimit:
         assert worker.ready is True
         assert worker.footprint_limit == 1500
         assert sup.outcome.isolation == {"sandbox": "on", "memory_limit": "enforced"}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the Windows Job Object cap")
+class TestTheWindowsJobCap:
+    """Whether the Job Object memory cap a Windows worker puts on itself is what ends a worker at its start: one worker
+    starts with the cap and one without, and each says how it ended. The run itself reports the difference."""
+
+    @staticmethod
+    def started(memory_bytes: int) -> str:
+        supervisor = Harness.supervisor(Bounds(memory_bytes=memory_bytes), workers=1)
+        try:
+            outcome = supervisor.run([Unit(0, ("echo", "ok"), 1)])
+        except IsolationUnavailable as error:
+            return f"memory_bytes={memory_bytes}: no worker started: {error}"
+        return f"memory_bytes={memory_bytes}: results={outcome.results} failed={outcome.failed} isolation={outcome.isolation}"
+
+    def test_a_worker_starts_with_the_cap_and_without_it(self) -> None:
+        with_cap = self.started(4 << 30)
+        without = self.started(0)
+        report = f"\n  with the cap:    {with_cap}\n  without the cap: {without}"
+        assert "results={0: 'ok'}" in with_cap and "results={0: 'ok'}" in without, report

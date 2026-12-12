@@ -59,6 +59,12 @@ rules:
         )
         return scanner.scan(tmp_path).to_dict()
 
+    @staticmethod
+    def why(result: dict) -> str:
+        """The scan's own account when a finding is missing: everything it says but the findings' bodies."""
+        kept = {k: v for k, v in result.items() if k not in ("findings", "intel")}
+        return f"scan said (findings {len(result['findings'])}): {str(kept)[:1500]}"
+
 
 class TestTheReviewState:
     @pytest.mark.parametrize(
@@ -105,14 +111,14 @@ class TestTheScanSaysSo:
         result = Pack.scan(tmp_path, "      review_due: 2020-01-01")
         assert result["intel"]["learned_review"]["overdue"] == ["LEARNED.EDGE.001"]
         assert result["intel"]["learned_review"]["status"] == "alarm"
-        assert "LEARNED.EDGE.001" in str(result["findings"])
+        assert "LEARNED.EDGE.001" in str(result["findings"]), Pack.why(result)
 
     def test_a_rule_not_yet_due_raises_no_alarm(self, tmp_path) -> None:
         result = Pack.scan(tmp_path, "      review_due: 2099-01-01")
         assert result["intel"]["learned_review"]["status"] == "ok"
-        assert "LEARNED.EDGE.001" in str(result["findings"])
+        assert "LEARNED.EDGE.001" in str(result["findings"]), Pack.why(result)
 
     def test_a_rule_with_no_date_is_reported_and_still_fires(self, tmp_path) -> None:
         result = Pack.scan(tmp_path, "")
         assert result["intel"]["learned_review"]["unreviewed_without_date"] == ["LEARNED.EDGE.001"]
-        assert "LEARNED.EDGE.001" in str(result["findings"])
+        assert "LEARNED.EDGE.001" in str(result["findings"]), Pack.why(result)

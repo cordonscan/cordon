@@ -32,7 +32,9 @@ class TestThePackCache:
         cache = PackCache(tmp_path)
         first = Rules.compile(RULES, cache=cache)
         second = Rules.compile(RULES, cache=cache)
-        assert cache.loaded == 1
+        assert cache.loaded == 1, (
+            f"loaded {cache.loaded}; the cache folder holds {sorted(p.name for p in tmp_path.rglob('*'))}"
+        )
         data = b"xxEVILxx"
         assert [(m.rule, m.strings) for m in second.match(data)] == [
             (m.rule, m.strings) for m in first.match(data)

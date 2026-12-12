@@ -38,6 +38,8 @@ jobs:
     # The native matcher is built in place by a step below: the tests that need a C compiler fail, not skip, when it is not there.
     env:
       CORDON_TEST_REQUIRE_NATIVE: "1"
+      # A worker that ends with an access violation prints the stacks of its threads to its standard error, from its first line.
+      PYTHONFAULTHANDLER: "1"
     # A test that hangs fails the job here instead of at GitHub's six-hour limit (a part takes up to two and a half hours).
     timeout-minutes: 180
     strategy:

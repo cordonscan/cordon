@@ -178,6 +178,17 @@ class TestReadsWhenTheBatchCannotAnswer:
 
     NAME = "odd\nname.js"
 
+    @staticmethod
+    def listed(root: Path) -> str:
+        """What git itself says of the index, for a failure on a platform this cannot be run on."""
+        out = subprocess.run(
+            [shutil.which("git"), "ls-files", "--stage", "-z"],
+            cwd=root,
+            capture_output=True,
+            check=False,
+        )
+        return f"git ls-files --stage -z: exit {out.returncode}, stdout {out.stdout!r}, stderr {out.stderr!r}"
+
     def staged(self, tmp_path: Path) -> Path:
         root = Repo.indexed(tmp_path, self.NAME, b"const staged = 1;\n")
         if (
@@ -187,8 +198,9 @@ class TestReadsWhenTheBatchCannotAnswer:
         return root
 
     def test_a_staged_path_the_protocol_cannot_name_is_read_from_the_index(self, tmp_path) -> None:
-        git = GitRepository(self.staged(tmp_path))
-        assert git.staged_content(self.NAME) == b"const staged = 1;\n"
+        root = self.staged(tmp_path)
+        git = GitRepository(root)
+        assert git.staged_content(self.NAME) == b"const staged = 1;\n", self.listed(root)
 
     def test_a_path_that_is_not_staged_reads_as_absent(self, tmp_path) -> None:
         git = GitRepository(self.staged(tmp_path))
