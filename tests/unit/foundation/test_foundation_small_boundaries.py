@@ -125,6 +125,45 @@ class TestEvidenceKey:
         assert EvidenceKey._read_published(path) == written
         assert sleeps
 
+    def test_a_key_that_cannot_be_read_for_a_moment_is_waited_for_not_replaced(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Windows refuses a read of a file another process is linking or closing (a sharing violation): the process
+        waits and reads the same key, never taking one of its own that no other process shares."""
+        monkeypatch.setattr(
+            evidence_key_module.StatePaths, "key_dir", staticmethod(lambda: tmp_path)
+        )
+        published = EvidenceKey._load_or_create()
+        assert published is not None
+        refused = {"left": 3}
+        real = Path.read_bytes
+
+        def busy(self: Path) -> bytes:
+            if self.name == evidence_key_module.KEY_NAME and refused["left"]:
+                refused["left"] -= 1
+                raise PermissionError("the process cannot access the file: it is being used")
+            return real(self)
+
+        monkeypatch.setattr(Path, "read_bytes", busy)
+        monkeypatch.setattr(evidence_key_module.time, "sleep", lambda seconds: None)
+        assert EvidenceKey._load_or_create() == published
+        assert refused["left"] == 0
+
+    def test_a_key_that_stays_unreadable_gives_no_stored_key(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setattr(
+            evidence_key_module.StatePaths, "key_dir", staticmethod(lambda: tmp_path)
+        )
+        assert EvidenceKey._load_or_create() is not None
+
+        def never(self: Path) -> bytes:
+            raise PermissionError("locked")
+
+        monkeypatch.setattr(Path, "read_bytes", never)
+        monkeypatch.setattr(evidence_key_module.time, "sleep", lambda seconds: None)
+        assert EvidenceKey._read_published(tmp_path / evidence_key_module.KEY_NAME) is None
+
     def test_the_key_is_then_a_random_one_held_for_the_process(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

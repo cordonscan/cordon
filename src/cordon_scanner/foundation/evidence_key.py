@@ -46,8 +46,8 @@ class EvidenceKey:
             directory = StatePaths.key_dir()
             path = directory / KEY_NAME
             if path.is_file() and not path.is_symlink():
-                raw = path.read_bytes()
-                if len(raw) == KEY_BYTES:
+                raw = cls._read_published(path)
+                if raw is not None:
                     return raw
             directory.mkdir(parents=True, exist_ok=True)
             return cls._create(path)
@@ -100,11 +100,18 @@ class EvidenceKey:
 
     @classmethod
     def _read_published(cls, path: Path) -> bytes | None:
-        """The key another process published; a writer still mid-way is waited for, briefly."""
+        """The key another process published; a writer still mid-way is waited for, briefly.
+
+        A read that fails is waited out the same way: on Windows a file another process is linking or closing refuses a
+        read for a moment (a sharing violation, `PermissionError`). Giving up on it left this process with a key of its
+        own, and every seal another process made, and every seal this one made for another to check, then failed."""
         for pause in (0.0, *cls.PUBLISH_WAIT):
             if pause:
                 time.sleep(pause)
-            raw = path.read_bytes()
+            try:
+                raw = path.read_bytes()
+            except OSError:
+                continue
             if len(raw) == KEY_BYTES:
                 return raw
         return None
