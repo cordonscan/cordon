@@ -154,8 +154,10 @@ class Broken(io.RawIOBase):
         return None
 
 
-def http(code: int) -> urllib.error.HTTPError:
-    return urllib.error.HTTPError(GPL, code, "status", {}, None)  # type: ignore[arg-type]
+class Http:
+    @staticmethod
+    def error(code: int) -> urllib.error.HTTPError:
+        return urllib.error.HTTPError(GPL, code, "status", {}, None)  # type: ignore[arg-type]
 
 
 class TestAnOutageOfFDroid:
@@ -169,14 +171,19 @@ class TestAnOutageOfFDroid:
         self, tmp_path, monkeypatch, waited
     ) -> None:
         table = Table.write(tmp_path, ("a.gpl_1.apk", b"gpl", GPL, "GPL-3.0-only"))
-        host = Answers(http(502), http(503), b"gpl")
+        host = Answers(Http.error(502), Http.error(503), b"gpl")
         monkeypatch.setattr(urllib.request, "urlopen", host)
         fetched = Apps.fetch(table, tmp_path / "apks")
         assert fetched[0].read_bytes() == b"gpl" and host.asked == 3 and waited == [5, 15]
 
     @pytest.mark.parametrize(
         "failure",
-        [http(429), urllib.error.URLError("refused"), TimeoutError("slow"), ConnectionResetError()],
+        [
+            Http.error(429),
+            urllib.error.URLError("refused"),
+            TimeoutError("slow"),
+            ConnectionResetError(),
+        ],
     )
     def test_a_rate_limit_or_a_lost_connection_is_tried_again(
         self, tmp_path, monkeypatch, waited, failure
@@ -189,7 +196,7 @@ class TestAnOutageOfFDroid:
         self, tmp_path, monkeypatch, waited
     ) -> None:
         table = Table.write(tmp_path, ("a.gpl_1.apk", b"gpl", GPL, "GPL-3.0-only"))
-        host = Answers(http(502), http(502), http(502), http(502))
+        host = Answers(Http.error(502), Http.error(502), Http.error(502), Http.error(502))
         monkeypatch.setattr(urllib.request, "urlopen", host)
         with pytest.raises(Unavailable, match="did not answer after 4 attempts"):
             Apps.fetch(table, tmp_path / "apks")
@@ -198,7 +205,7 @@ class TestAnOutageOfFDroid:
 
     def test_a_missing_file_is_not_tried_again(self, tmp_path, monkeypatch, waited) -> None:
         table = Table.write(tmp_path, ("a.gpl_1.apk", b"gpl", GPL, "GPL-3.0-only"))
-        host = Answers(http(404), b"gpl")
+        host = Answers(Http.error(404), b"gpl")
         monkeypatch.setattr(urllib.request, "urlopen", host)
         with pytest.raises(urllib.error.HTTPError):
             Apps.fetch(table, tmp_path / "apks")
