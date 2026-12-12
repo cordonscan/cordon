@@ -44,7 +44,7 @@ import secrets
 import sys
 import time
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 ROOT = next(
     (p for p in (Path.cwd(), *Path.cwd().parents) if (p / "src" / "cordon_scanner").is_dir()), None
@@ -135,7 +135,7 @@ class KeyCeremony:
         return (pem + "\n-----END PRIVATE KEY-----\n").encode("ascii"), p256.SPKI + b"\x04" + xy
 
     @staticmethod
-    def _p256():  # type: ignore[no-untyped-def]
+    def _p256() -> Any:
         """The release verifier's own P-256 (verify_artifacts.py): the curve the root is made on and checked with."""
         import importlib.util
 
@@ -149,7 +149,7 @@ class KeyCeremony:
         return module.P256
 
     @staticmethod
-    def _p256_sign(p256, scalar: int, message: bytes) -> bytes:  # type: ignore[no-untyped-def]
+    def _p256_sign(p256: Any, scalar: int, message: bytes) -> bytes:
         """One DER ECDSA signature over SHA-256, for the self-check only (the root signs nothing at the ceremony)."""
         z = int.from_bytes(hashlib.sha256(message).digest(), "big")
         while True:
