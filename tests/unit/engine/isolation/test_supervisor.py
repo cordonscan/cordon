@@ -41,6 +41,12 @@ class Workloads:
         time.sleep(600)
 
     @staticmethod
+    def setup_that_crashes_in_native_code() -> None:
+        import faulthandler
+
+        faulthandler._sigsegv()  # type: ignore[attr-defined]  # a segmentation fault; on Windows, an access violation
+
+    @staticmethod
     def setup_that_hangs_beside_a_helper_thread() -> None:
         import threading
 
@@ -283,6 +289,15 @@ class TestTheSupervisor:
         said = str(raised.value)
         assert "setup_that_hangs_beside_a_helper_thread" in said
         assert "helper_thread_that_waits" in said
+
+    def test_a_worker_the_system_ends_before_it_is_ready_says_where_it_was(self) -> None:
+        """An access violation in native code left "died, exit 3221225477" and nothing else (Windows CI): the fatal error's
+        own stack goes to the worker's stack file, so the report names the setup that was running."""
+        with pytest.raises(IsolationUnavailable) as raised:
+            Harness.supervisor(Bounds(), workers=1, setup="setup_that_crashes_in_native_code").run(
+                [Unit(0, ("echo", 1), 1)]
+            )
+        assert "setup_that_crashes_in_native_code" in str(raised.value)
 
     def test_a_worker_that_starts_leaves_no_stack_file(self, tmp_path, monkeypatch) -> None:
         monkeypatch.setattr("tempfile.tempdir", str(tmp_path))

@@ -377,6 +377,9 @@ class StartStacks:
         getattr(signal, "SIGALRM", None) if hasattr(signal, "setitimer") else None
     )
 
+    #: Whether a fatal-error handler was already on when the worker armed its own (the host's, which is put back).
+    _crash_was_watched: ClassVar[bool] = False
+
     @classmethod
     def _dump_after(cls, seconds: float, handle: Any) -> Any:
         """The threads written to `handle` in `seconds`; what `_cancel` needs to undo it."""
@@ -448,6 +451,10 @@ class StartStacks:
         previous = cls._dump_after(
             min(max(deadline - time.time(), 0.1), Worker.START_BACKSTOP), handle
         )
+        # A worker the system ends with a fatal error (an access violation, a segmentation fault) before it is ready
+        # leaves only an exit code; its threads' stacks go to the same file, so the report says where it was.
+        cls._crash_was_watched = faulthandler.is_enabled()
+        faulthandler.enable(file=handle, all_threads=True)
         return handle, path, previous
 
     @classmethod
@@ -456,6 +463,10 @@ class StartStacks:
             return
         handle, path, previous = armed
         cls._cancel(previous)
+        if cls._crash_was_watched:
+            faulthandler.enable(all_threads=True)  # back to the host's own (standard error)
+        else:
+            faulthandler.disable()
         handle.close()
         with contextlib.suppress(OSError):
             path.unlink()

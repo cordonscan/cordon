@@ -37,6 +37,7 @@ from cordon_scanner.engine.pipeline.dependencies import Dependencies
 from cordon_scanner.engine.pipeline.hooks import Hooks
 from cordon_scanner.engine.pipeline.units import Units
 from cordon_scanner.foundation.config.settings import Config
+from cordon_scanner.foundation.files.ownership import Ownership
 from cordon_scanner.foundation.formats.served_json import ServedJson
 from cordon_scanner.foundation.results import Dependency
 from support import ROOT
@@ -1031,7 +1032,7 @@ class TestTheParentOpensNoArchive:
 
         monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
         stale = tmp_path / f"{PREFIX}deadbeef"
-        stale.mkdir()
+        Ownership.make_directory(stale)  # as the scan that was killed made it
         (stale / ("0" * 32)).write_bytes(b"x")
         os.utime(stale, (0, 0))
         fresh = SpillDirectory()

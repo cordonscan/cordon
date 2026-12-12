@@ -26,6 +26,7 @@ from cordon_scanner.engine.isolation.expander import (
 )
 from cordon_scanner.foundation.errors import ArchiveError
 from cordon_scanner.foundation.files.locks import FileLocks
+from cordon_scanner.foundation.files.ownership import Ownership
 from cordon_scanner.foundation.limits import DEFAULT_LIMITS
 from support import Private
 
@@ -42,7 +43,9 @@ class Spills:
 
     def abandoned(self, *, ready: bool, locked: bool, age: float = 0.0) -> Path:
         entry = self.area / f"{PREFIX}{os.urandom(4).hex()}"
-        entry.mkdir(mode=0o700)
+        Ownership.make_directory(
+            entry
+        )  # as the product makes it: closed to others by its own access list
         if ready:
             (entry / SpillDirectory.READY).write_text("", encoding="utf-8")
         if locked:

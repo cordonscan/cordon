@@ -159,6 +159,7 @@ class ExpandWork:
         target = directory / name
         if isinstance(data, SpilledBytes):
             shutil.move(data.path, target)
+            Ownership.restrict(target)
             return [name, data.size, SpilledMember.digest(target), len(data)]
         flags = (
             os.O_WRONLY
@@ -169,6 +170,8 @@ class ExpandWork:
         )
         with os.fdopen(os.open(target, flags, 0o600), "wb") as fh:
             fh.write(data)
+        # A mode means nothing on Windows, where the file takes its folder's access list: closed by its own.
+        Ownership.restrict(target)
         return [name, len(data), hashlib.sha256(data).hexdigest(), -1]
 
     @staticmethod
