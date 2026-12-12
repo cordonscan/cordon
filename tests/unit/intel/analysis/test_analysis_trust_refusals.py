@@ -250,6 +250,16 @@ class TestCertificates(Fixtures):
         with pytest.raises(AnalysisRefused, match=r"certificate (fields|window)"):
             EpochCertificate.from_document(Kit.canon({**self.EPOCH, **change}))
 
+    def test_an_epoch_of_seven_days_is_read_and_one_second_more_is_refused(self) -> None:
+        start = self.EPOCH["not_before"]
+        week = 7 * 86_400
+        assert EpochCertificate.from_document(Kit.canon({**self.EPOCH, "not_after": start + week}))
+        with pytest.raises(AnalysisRefused, match="certificate span"):
+            EpochCertificate.from_document(Kit.canon({**self.EPOCH, "not_after": start + week + 1}))
+
+    def test_the_vector_epoch_is_inside_the_cap(self) -> None:
+        assert self.EPOCH["not_after"] - self.EPOCH["not_before"] <= EpochCertificate.MAX_SPAN
+
     def test_a_certificate_with_a_missing_field_is_refused(self) -> None:
         value = {k: v for k, v in self.EPOCH.items() if k != "epoch"}
         with pytest.raises(AnalysisRefused, match="certificate fields"):

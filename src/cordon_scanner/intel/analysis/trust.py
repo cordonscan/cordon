@@ -234,6 +234,8 @@ class EpochCertificate:
 
     DOMAIN: ClassVar[bytes] = b"cordon-analysis/epoch/v1\x00"
     TYPE: ClassVar[str] = "cordon-analysis/epoch/v1"
+    #: The longest an epoch key may live: seven days. A certificate with a longer window is refused when it is read.
+    MAX_SPAN: ClassVar[int] = 7 * 86_400
     KEYS: ClassVar[frozenset[str]] = frozenset(
         {"algorithm", "epoch", "not_after", "not_before", "public_key", "signature", "type"}
     )
@@ -269,6 +271,8 @@ class EpochCertificate:
         )
         if made.not_before >= made.not_after:
             raise AnalysisRefused("certificate window")
+        if made.not_after - made.not_before > cls.MAX_SPAN:
+            raise AnalysisRefused("certificate span")
         return made
 
     def signed_by(self, root: RootKey) -> bool:
