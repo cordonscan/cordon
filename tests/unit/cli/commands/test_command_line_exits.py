@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import runpy
 import sys
+import types
 
 import pytest
 
@@ -66,8 +67,15 @@ class TestHowItEnds:
             runpy.run_module("cordon_scanner.cli.main", run_name="__main__")
         assert ended.value.code == int(ExitCode.CLEAN)
 
-    def test_run_as_the_package_it_exits_with_the_code(self, monkeypatch) -> None:
+    @pytest.mark.parametrize("imported_earlier", [False, True])
+    def test_run_as_the_package_it_exits_with_the_code(
+        self, monkeypatch, imported_earlier: bool
+    ) -> None:
         monkeypatch.setattr(sys, "argv", ["cordon"])
+        if imported_earlier:  # what another test of the same worker leaves behind
+            monkeypatch.setitem(sys.modules, "cordon_scanner.cli.__main__", types.ModuleType("x"))
+        # another test of the same worker may have imported the module already; runpy then warns, and the suite turns warnings into errors
+        monkeypatch.delitem(sys.modules, "cordon_scanner.cli.__main__", raising=False)
         with pytest.raises(SystemExit) as ended:
             runpy.run_module("cordon_scanner.cli.__main__", run_name="__main__")
         assert ended.value.code == int(ExitCode.CLEAN)
