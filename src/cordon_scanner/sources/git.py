@@ -471,9 +471,27 @@ class GitRepository:
         if answered:
             return blob
 
+        # A name the batch protocol cannot carry is not passed to git either: Git for Windows refuses such a name in
+        # `:path`. The index is listed instead and the entry with exactly this name is read by its id.
+        try:
+            listing = self.run(["ls-files", "--stage", "-z"])
+        except (subprocess.TimeoutExpired, FileNotFoundError, SourceError):
+            return None
+        oid = ""
+        for record in listing.split("\0"):
+            meta, _, name = record.partition("\t")
+            parts = meta.split(" ")
+            if name == path and len(parts) == 3 and parts[2] == "0":
+                oid = parts[1]
+                break
+        if not oid:
+            return None
+        return self._blob_by_id(oid)
+
+    def _blob_by_id(self, oid: str) -> bytes | None:
         try:
             completed = subprocess.run(  # noqa: S603 - absolute path, fixed argv, no shell
-                [self.binary(), *HARDENING, "show", f":{path}"],
+                [self.binary(), *HARDENING, "cat-file", "blob", oid],
                 cwd=self.root,
                 capture_output=True,
                 timeout=GIT_TIMEOUT,
@@ -483,9 +501,7 @@ class GitRepository:
             )
         except (subprocess.TimeoutExpired, FileNotFoundError, SourceError):
             return None
-        if completed.returncode != 0:
-            return None
-        return completed.stdout
+        return completed.stdout if completed.returncode == 0 else None
 
     def tree_files(self, rev: str) -> list[str]:
         """Every regular file in a commit's tree, without a working tree.
@@ -526,21 +542,7 @@ class GitRepository:
             if name == path and len(parts) == 3 and parts[1] == "blob":
                 oid = parts[2]
                 break
-        if not oid:
-            return None
-        try:
-            completed = subprocess.run(  # noqa: S603 - absolute path, fixed argv, no shell
-                [self.binary(), *HARDENING, "cat-file", "blob", oid],
-                cwd=self.root,
-                capture_output=True,
-                timeout=GIT_TIMEOUT,
-                check=False,
-                text=False,
-                env=GitRepository._environment(),
-            )
-        except (subprocess.TimeoutExpired, FileNotFoundError, SourceError):
-            return None
-        return completed.stdout if completed.returncode == 0 else None
+        return self._blob_by_id(oid) if oid else None
 
     # -- Batched blob reads ----------------------------------------------
 
