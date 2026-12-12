@@ -1,31 +1,31 @@
-"""BP-15-14: an independent verifier accepts a recorded signed image and its attestation offline, and refuses a modified one.
+"""The offline image verifier: a recorded signed image and its attestation verify, and each way of breaking one is refused.
 
-The record is built here with the `cryptography` package as the signer, and checked by `scripts/release/verify_artifacts.py`,
-which holds its own stdlib P-256 and shares no code with the signer. Nothing here needs a registry or a network."""
+The records are read from `tests/unit/data/image_signing` (made once by the script beside them, with the `cryptography`
+package as the signer, then committed). The verifier under test is stdlib P-256, and so is this test: it imports nothing
+outside the standard library, so it runs on every job whether or not that package is installed.
+"""
 
 from __future__ import annotations
 
+import ast
 import base64
 import hashlib
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
 
 import pytest
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.asymmetric.utils import (
-    decode_dss_signature,
-    encode_dss_signature,
-)
 
 from support import ROOT
 
+RECORDS = ROOT / "tests" / "unit" / "data" / "image_signing"
 REPOSITORY = "ghcr.io/cordonscan/cordon"
 DIGEST = "sha256:" + hashlib.sha256(b"the image manifest").hexdigest()
+CLI = [sys.executable, str(ROOT / "scripts/release/verify_artifacts.py"), "--image"]
 
 
 class Loaded:
@@ -40,68 +40,108 @@ class Loaded:
         return module
 
 
+class Der:
+    """The two integers of an ECDSA signature, read and written as DER (what cosign records)."""
+
+    @staticmethod
+    def length(data: bytes, at: int) -> tuple[int, int]:
+        first = data[at]
+        if first < 0x80:
+            return first, at + 1
+        count = first & 0x7F
+        return int.from_bytes(data[at + 1 : at + 1 + count], "big"), at + 1 + count
+
+    @classmethod
+    def decode(cls, data: bytes) -> tuple[int, int]:
+        assert data[0] == 0x30
+        _, at = cls.length(data, 1)
+        numbers = []
+        for _ in range(2):
+            assert data[at] == 0x02
+            size, start = cls.length(data, at + 1)
+            numbers.append(int.from_bytes(data[start : start + size], "big"))
+            at = start + size
+        return numbers[0], numbers[1]
+
+    @staticmethod
+    def integer(value: int) -> bytes:
+        body = value.to_bytes((value.bit_length() + 8) // 8, "big")
+        return b"\x02" + Der.size(len(body)) + body
+
+    @staticmethod
+    def size(length: int) -> bytes:
+        if length < 0x80:
+            return bytes([length])
+        raw = length.to_bytes((length.bit_length() + 7) // 8, "big")
+        return bytes([0x80 | len(raw)]) + raw
+
+    @classmethod
+    def encode(cls, r: int, s: int) -> bytes:
+        body = cls.integer(r) + cls.integer(s)
+        return b"\x30" + cls.size(len(body)) + body
+
+
 class Recorded:
-    """What a release records for one image, signed by a key made here."""
+    """A folder holding what a release records for one image: a copy of the committed `valid` records, then the variant a case needs."""
 
     @staticmethod
-    def key() -> ec.EllipticCurvePrivateKey:
-        return ec.generate_private_key(ec.SECP256R1())
-
-    @staticmethod
-    def pem(key: ec.EllipticCurvePrivateKey) -> str:
-        public = key.public_key().public_bytes(
-            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-        )
-        return public.decode()
-
-    @staticmethod
-    def sign(key: ec.EllipticCurvePrivateKey, message: bytes) -> str:
-        return base64.b64encode(key.sign(message, ec.ECDSA(hashes.SHA256()))).decode()
+    def build(directory: Path) -> None:
+        shutil.copytree(RECORDS / "valid", directory, dirs_exist_ok=True)
 
     @classmethod
-    def build(
-        cls, directory: Path, key: ec.EllipticCurvePrivateKey | None = None
-    ) -> ec.EllipticCurvePrivateKey:
-        key = key or cls.key()
-        (directory / "image.json").write_text(
-            json.dumps({"repository": REPOSITORY, "digest": DIGEST}), encoding="utf-8"
-        )
-        (directory / "cosign.pub").write_text(cls.pem(key), encoding="utf-8")
-        payload = json.dumps(
-            {
-                "critical": {
-                    "identity": {"docker-reference": REPOSITORY},
-                    "image": {"docker-manifest-digest": DIGEST},
-                    "type": "cosign container image signature",
-                },
-                "optional": None,
-            }
-        ).encode()
-        (directory / "signature.payload").write_bytes(payload)
-        (directory / "signature.sig").write_text(cls.sign(key, payload), encoding="utf-8")
-        cls.attest(directory, key, DIGEST)
-        return key
+    def with_variant(cls, directory: Path, variant: str, *names: str) -> None:
+        cls.build(directory)
+        for name in names:
+            shutil.copy(RECORDS / variant / name, directory / name)
 
-    @classmethod
-    def attest(cls, directory: Path, key: ec.EllipticCurvePrivateKey, digest: str) -> None:
-        kind = "application/vnd.in-toto+json"
-        statement = json.dumps(
-            {
-                "_type": "https://in-toto.io/Statement/v1",
-                "subject": [
-                    {"name": REPOSITORY, "digest": {"sha256": digest.removeprefix("sha256:")}}
-                ],
-                "predicateType": "https://slsa.dev/provenance/v1",
-                "predicate": {},
-            }
-        ).encode()
-        pae = b"DSSEv1 %d %s %d %s" % (len(kind), kind.encode(), len(statement), statement)
-        envelope = {
-            "payloadType": kind,
-            "payload": base64.b64encode(statement).decode(),
-            "signatures": [{"sig": cls.sign(key, pae)}],
+    @staticmethod
+    def command(directory: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([*CLI, str(directory)], capture_output=True, text=True, check=False)
+
+
+class TestTheRecordsAreWhatTheScriptSays:
+    def test_the_folders_hold_exactly_the_files_the_cases_read(self) -> None:
+        found = {
+            path.relative_to(RECORDS).as_posix() for path in RECORDS.rglob("*") if path.is_file()
         }
-        (directory / "attestation.dsse.json").write_text(json.dumps(envelope), encoding="utf-8")
+        assert found == {
+            "generate.py",
+            *(
+                f"valid/{n}"
+                for n in (
+                    "image.json",
+                    "cosign.pub",
+                    "signature.payload",
+                    "signature.sig",
+                    "attestation.dsse.json",
+                )
+            ),
+            *(
+                f"{v}/{n}"
+                for v in ("other_digest", "other_repository", "other_type")
+                for n in ("signature.payload", "signature.sig")
+            ),
+            "attestation_other_image/attestation.dsse.json",
+            "other_key/cosign.pub",
+        }
+
+    def test_this_module_imports_no_package_that_is_not_the_standard_library_pytest_or_the_project(
+        self,
+    ) -> None:
+        tree = ast.parse(
+            (ROOT / "tests/unit/repository/signing_keys/test_verify_image.py").read_text(
+                encoding="utf-8"
+            )
+        )
+        names = {
+            (node.module or "").split(".")[0]
+            if isinstance(node, ast.ImportFrom)
+            else alias.name.split(".")[0]
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.Import, ast.ImportFrom))
+            for alias in (node.names if isinstance(node, ast.Import) else [node])
+        }
+        assert names - set(sys.stdlib_module_names) == {"pytest", "support"}
 
 
 class TestAcceptance:
@@ -115,17 +155,7 @@ class TestAcceptance:
 
     def test_the_command_line_accepts_it_and_exits_zero(self, tmp_path: Path) -> None:
         Recorded.build(tmp_path)
-        run = subprocess.run(
-            [
-                sys.executable,
-                str(ROOT / "scripts/release/verify_artifacts.py"),
-                "--image",
-                str(tmp_path),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        run = Recorded.command(tmp_path)
         assert run.returncode == 0 and "the image verifies" in run.stdout
 
 
@@ -143,28 +173,15 @@ class TestRefusal:
     def test_a_signature_that_names_another_digest_is_refused_even_when_it_verifies(
         self, tmp_path: Path
     ) -> None:
-        key = Recorded.build(tmp_path)
-        payload = (
-            (tmp_path / "signature.payload")
-            .read_bytes()
-            .replace(DIGEST.encode(), b"sha256:" + b"0" * 64)
-        )
-        (tmp_path / "signature.payload").write_bytes(payload)
-        (tmp_path / "signature.sig").write_text(Recorded.sign(key, payload), encoding="utf-8")
-        found = self.verifier.problems(tmp_path)
-        assert found == ["signature: signs a different digest than the image shipped"]
+        Recorded.with_variant(tmp_path, "other_digest", "signature.payload", "signature.sig")
+        assert self.verifier.problems(tmp_path) == [
+            "signature: signs a different digest than the image shipped"
+        ]
 
     def test_a_signature_for_another_repository_is_refused_even_when_it_verifies(
         self, tmp_path: Path
     ) -> None:
-        key = Recorded.build(tmp_path)
-        payload = (
-            (tmp_path / "signature.payload")
-            .read_bytes()
-            .replace(REPOSITORY.encode(), b"ghcr.io/evil/cordon")
-        )
-        (tmp_path / "signature.payload").write_bytes(payload)
-        (tmp_path / "signature.sig").write_text(Recorded.sign(key, payload), encoding="utf-8")
+        Recorded.with_variant(tmp_path, "other_repository", "signature.payload", "signature.sig")
         assert self.verifier.problems(tmp_path) == [
             "signature: signs a different repository than the image shipped"
         ]
@@ -181,8 +198,7 @@ class TestRefusal:
         assert "attestation: is about a different digest than the image shipped" in found
 
     def test_a_signature_by_another_key_is_refused(self, tmp_path: Path) -> None:
-        Recorded.build(tmp_path)
-        (tmp_path / "cosign.pub").write_text(Recorded.pem(Recorded.key()), encoding="utf-8")
+        Recorded.with_variant(tmp_path, "other_key", "cosign.pub")
         found = self.verifier.problems(tmp_path)
         assert "signature: does not verify under the release key" in found
         assert "attestation: no signature verifies under the release key" in found
@@ -201,8 +217,7 @@ class TestRefusal:
         ]
 
     def test_an_attestation_signed_for_another_image_is_refused(self, tmp_path: Path) -> None:
-        key = Recorded.build(tmp_path)
-        Recorded.attest(tmp_path, key, "sha256:" + "2" * 64)
+        Recorded.with_variant(tmp_path, "attestation_other_image", "attestation.dsse.json")
         assert self.verifier.problems(tmp_path) == [
             "attestation: is about a different digest than the image shipped"
         ]
@@ -221,26 +236,19 @@ class TestRefusal:
     def test_a_signature_that_is_not_for_a_container_image_is_refused_even_when_it_verifies(
         self, tmp_path: Path
     ) -> None:
-        key = Recorded.build(tmp_path)
-        payload = (
-            (tmp_path / "signature.payload")
-            .read_bytes()
-            .replace(b"container image signature", b"something else")
-        )
-        (tmp_path / "signature.payload").write_bytes(payload)
-        (tmp_path / "signature.sig").write_text(Recorded.sign(key, payload), encoding="utf-8")
+        Recorded.with_variant(tmp_path, "other_type", "signature.payload", "signature.sig")
         assert self.verifier.problems(tmp_path) == ["signature: not a container image signature"]
 
     def test_a_malleated_signature_with_s_out_of_range_is_refused_though_it_equals_the_valid_one_mod_n(
         self, tmp_path: Path
     ) -> None:
         Recorded.build(tmp_path)
-        r, s = decode_dss_signature(
+        r, s = Der.decode(
             base64.b64decode((tmp_path / "signature.sig").read_text(encoding="utf-8"))
         )
         order = Loaded.verifier().P256.N
         (tmp_path / "signature.sig").write_text(
-            base64.b64encode(encode_dss_signature(r, s + order)).decode(), encoding="utf-8"
+            base64.b64encode(Der.encode(r, s + order)).decode(), encoding="utf-8"
         )
         assert "signature: does not verify under the release key" in self.verifier.problems(
             tmp_path
@@ -258,19 +266,8 @@ class TestRefusal:
         assert self.verifier.problems(tmp_path) != []
 
     def test_the_command_line_refuses_a_modified_image_and_exits_one(self, tmp_path: Path) -> None:
-        Recorded.build(tmp_path)
-        (tmp_path / "cosign.pub").write_text(Recorded.pem(Recorded.key()), encoding="utf-8")
-        run = subprocess.run(
-            [
-                sys.executable,
-                str(ROOT / "scripts/release/verify_artifacts.py"),
-                "--image",
-                str(tmp_path),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        Recorded.with_variant(tmp_path, "other_key", "cosign.pub")
+        run = Recorded.command(tmp_path)
         assert run.returncode == 1 and "does not verify" in run.stdout
 
     def test_a_key_that_is_not_a_p256_public_key_is_refused(self, tmp_path: Path) -> None:
