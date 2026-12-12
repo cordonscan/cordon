@@ -140,7 +140,7 @@ class KeyCeremony:
         import importlib.util
 
         spec = importlib.util.spec_from_file_location(
-            "verify_artifacts", Path(__file__).with_name("verify_artifacts.py")
+            "verify_artifacts", ROOT / "scripts" / "release" / "verify_artifacts.py"
         )
         if spec is None or spec.loader is None:
             raise SystemExit("verify_artifacts.py is missing beside the ceremony; nothing is valid")
