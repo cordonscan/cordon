@@ -57,11 +57,21 @@ class TestTheBudgetIsCpuTime:
         assert not MatchDeadline.passed(None)
         assert MatchDeadline.left(None) == -1.0
 
-    def test_a_native_call_is_given_the_cpu_budget_and_the_wall_backstop(self) -> None:
+    def test_a_native_call_is_given_the_cpu_budget_and_the_wall_backstop(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Both clocks are fixed at values a float holds exactly (a real reading plus ten seconds, minus the reading, is
+        # not ten on a coarse clock such as Windows' and came out 10.000000000000057), so the sums are exact.
+        wall, cpu = [1000.0], [500.0]
+        monkeypatch.setattr(time, "monotonic", lambda: wall[0])
+        monkeypatch.setattr(time, "thread_time", lambda: cpu[0])
         deadline = MatchDeadline(1.0)
-        assert 0.9 < MatchDeadline.left(deadline) <= 1.0
-        assert 9.0 < MatchDeadline.wall_left(deadline) <= 10.0
-        assert MatchDeadline.wall_left(time.monotonic() + 5) == -1.0
+        assert MatchDeadline.left(deadline) == 1.0
+        assert MatchDeadline.wall_left(deadline) == 10.0
+        wall[0], cpu[0] = 1004.0, 500.25
+        assert MatchDeadline.left(deadline) == 0.75
+        assert MatchDeadline.wall_left(deadline) == 6.0
+        assert MatchDeadline.wall_left(wall[0] + 5) == -1.0
 
 
 class TestAMatchUnderLoad:
