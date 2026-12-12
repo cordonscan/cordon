@@ -284,6 +284,12 @@ class AgentHook:
             )
             if contest is not None:
                 message += " " + CloudContests.sentence(contest)
+            named = (
+                source.approver_of(outcome.resolution.digest)
+                if isinstance(source, CloudSource)
+                else ""
+            )
+            approver = named or approver
         if call.what == "add_mcp" or decision.state == "REVIEW":
             request = ApprovalRequests.create(store, outcome, call, clock, approver)
             message += (

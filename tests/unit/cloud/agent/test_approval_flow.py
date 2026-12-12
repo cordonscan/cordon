@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import io
 import json
 from datetime import timedelta
 from pathlib import Path
@@ -15,6 +16,7 @@ from typing import Any, ClassVar
 
 import pytest
 
+from cordon_scanner.cli.commands.decision.agent_hook import AgentHookCommand
 from cordon_scanner.cli.commands.policy import PolicyCommand
 from cordon_scanner.cloud.agent.agent_hook import AgentCalls, AgentHook
 from cordon_scanner.cloud.agent.cloud_decisions import CloudAsk, CloudDecisions
@@ -189,6 +191,7 @@ class Flow:
         extra_first: bool = False,
         approve: bool = True,
         contest: dict[str, Any] | None = None,
+        explanation: dict[str, Any] | None = None,
     ) -> tuple[int, dict[str, Any]]:
         """The platform's recorded answer once the approver has approved the digest: the decision it makes, signed.
         With `approve` False, the answer before any approval (the policy's REVIEW), and `contest` beside it."""
@@ -235,6 +238,7 @@ class Flow:
             "decision_id": "dec-1",
             "envelope": envelope,
             **({"contest": contest} if contest is not None else {}),
+            **({"explanation": explanation} if explanation is not None else {}),
         }
         return 200, {
             "status": True,
@@ -276,6 +280,69 @@ class TestTheAgentAddsAnMcpServer(Fixtures):
         flow.hook(retry_online=True)
         flow.hook(retry_online=True)
         assert len(flow.requests()) == 1
+
+
+class TestTheClaudeCodeHookCommand(Fixtures):
+    """BP-9-4 through the command Claude Code runs: its PreToolUse input on stdin, its answer on stdout."""
+
+    REVIEWED: ClassVar[dict[str, Any]] = {
+        "decision_id": "dec-1",
+        "reasons": [],
+        "review": {
+            "approver_group": "team payments",
+            "approval_request": {"id": "ap_1", "url": "/api/v1/approvals/ap_1/", "console_url": "https://x.test/"},
+            "ticket": {"destination": "Security board", "kind": "jira"},
+        },
+    }
+
+    @staticmethod
+    def run(flow: Flow) -> tuple[int, dict[str, Any]]:
+        text = json.dumps(
+            {
+                "session_id": "s",
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "tool_input": {"command": ADD},
+            }
+        )
+        out = io.StringIO()
+        code = AgentHookCommand.run(
+            argparse.Namespace(),
+            io.StringIO(text),
+            out,
+            io.StringIO(),
+            runtime=(flow.runtime(), flow.store),
+            clock=NOW,
+            cloud=object(),
+        )
+        return code, json.loads(out.getvalue())
+
+    def test_an_mcp_add_sent_to_review_is_denied_naming_the_platforms_approver_and_the_ticket(
+        self, flow: Flow
+    ) -> None:
+        flow.answer = flow.approved(approve=False, explanation=self.REVIEWED)
+        code, answer = self.run(flow)
+        body = answer["hookSpecificOutput"]
+        (request,) = flow.requests()
+        assert code == 0 and body["hookEventName"] == "PreToolUse" and body["permissionDecision"] == "deny"
+        reason = body["permissionDecisionReason"]
+        assert "R700" in reason and "created for team payments" in reason and request["ticket"] in reason
+        assert request["approver"] == "team payments" and request["state"] == "REVIEW"
+        assert "claude mcp" not in json.dumps(request)
+
+    def test_a_platform_that_names_no_approver_leaves_the_devices_own_words(self, flow: Flow) -> None:
+        flow.answer = flow.approved(approve=False)
+        _, answer = self.run(flow)
+        reason = answer["hookSpecificOutput"]["permissionDecisionReason"]
+        (request,) = flow.requests()
+        assert "created for your approver" in reason and request["ticket"] in reason
+
+    def test_an_approver_group_is_cut_short_and_stripped_of_control_characters(self, flow: Flow) -> None:
+        loud = {**self.REVIEWED, "review": {**self.REVIEWED["review"], "approver_group": "x\n" + "y" * 500}}
+        flow.answer = flow.approved(approve=False, explanation=loud)
+        _, answer = self.run(flow)
+        (request,) = flow.requests()
+        assert "\n" not in request["approver"] and len(request["approver"]) <= 80
 
 
 class TestARefusalSaysHowToContestIt(Fixtures):

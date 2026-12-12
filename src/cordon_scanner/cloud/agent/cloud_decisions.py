@@ -55,6 +55,7 @@ class CloudDecisions:
         Under a root the customer holds, `decision_delegation` is the one the policy key signed (kept by the bundle puller): a decision
         verifies through it. Without one, a decision key the root did not name itself is not trusted."""
         root, delegation, tenant = pins
+        reviews: dict[str, str] = {}
 
         def decide(artifact: ArtifactRef) -> tuple[Decision | None, dict[str, Any] | None]:
             if artifact.digest is None:
@@ -70,6 +71,9 @@ class CloudDecisions:
                 if response.status != 200:
                     return None, None
                 contest = CloudContests.kept(cls.row(response.body, artifact).get("contest"))
+                group = CloudReviews.approver_group(cls.row(response.body, artifact))
+                if group and len(reviews) < CloudSource.LIMIT:
+                    reviews[str(artifact.digest)] = group
                 statement = DecisionEnvelope.verify(
                     cls.envelope(response.body, artifact),
                     root_public=root,
@@ -83,7 +87,7 @@ class CloudDecisions:
                 # S2: an answer the device cannot trust is no answer; the local decision stands.
                 return None, None
 
-        return CloudSource(decide)
+        return CloudSource(decide, reviews)
 
     @classmethod
     def question(cls, artifact: ArtifactRef, ask: CloudAsk) -> dict[str, Any]:
@@ -145,6 +149,22 @@ class CloudDecisions:
         return Decision.from_json(statement["predicate"])
 
 
+class CloudReviews:
+    """Who decides a call the platform sent to review: the approver group its answer names, cut short. It is not part
+    of the signed decision and decides nothing; the hook only says it."""
+
+    TEXT: ClassVar[int] = 80
+
+    @classmethod
+    def approver_group(cls, row: dict[str, Any]) -> str:
+        explanation = row.get("explanation")
+        review = explanation.get("review") if isinstance(explanation, dict) else None
+        group = review.get("approver_group") if isinstance(review, dict) else None
+        if not isinstance(group, str):
+            return ""
+        return "".join(c for c in group if c.isprintable())[: cls.TEXT].strip()
+
+
 class CloudContests:
     """What the platform said beside a refusal it answered: how the person stopped can contest it (an allowed version to
     use instead, an exception, a false-positive report, the appeal). It is not part of the signed decision and decides
@@ -197,9 +217,12 @@ class CloudSource:
     LIMIT: ClassVar[int] = 64
 
     def __init__(
-        self, decide: Callable[[ArtifactRef], tuple[Decision | None, dict[str, Any] | None]]
+        self,
+        decide: Callable[[ArtifactRef], tuple[Decision | None, dict[str, Any] | None]],
+        reviews: dict[str, str] | None = None,
     ) -> None:
         self._decide = decide
+        self._reviews = reviews if reviews is not None else {}
         self._contests: dict[str, dict[str, Any]] = {}
 
     def __call__(self, artifact: ArtifactRef) -> Decision | None:
@@ -211,5 +234,9 @@ class CloudSource:
     def contest_of(self, digest: str | None) -> dict[str, Any] | None:
         return self._contests.get(digest) if digest else None
 
+    def approver_of(self, digest: str | None) -> str:
+        """The approver group the platform named for a call it sent to review, or empty."""
+        return self._reviews.get(digest, "") if digest else ""
 
-__all__ = ["CloudAsk", "CloudContests", "CloudDecisions", "CloudSource"]
+
+__all__ = ["CloudAsk", "CloudContests", "CloudDecisions", "CloudReviews", "CloudSource"]
