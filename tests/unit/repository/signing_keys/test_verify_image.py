@@ -64,9 +64,9 @@ class Recorded:
     ) -> ec.EllipticCurvePrivateKey:
         key = key or cls.key()
         (directory / "image.json").write_text(
-            json.dumps({"repository": REPOSITORY, "digest": DIGEST})
+            json.dumps({"repository": REPOSITORY, "digest": DIGEST}), encoding="utf-8"
         )
-        (directory / "cosign.pub").write_text(cls.pem(key))
+        (directory / "cosign.pub").write_text(cls.pem(key), encoding="utf-8")
         payload = json.dumps(
             {
                 "critical": {
@@ -78,7 +78,7 @@ class Recorded:
             }
         ).encode()
         (directory / "signature.payload").write_bytes(payload)
-        (directory / "signature.sig").write_text(cls.sign(key, payload))
+        (directory / "signature.sig").write_text(cls.sign(key, payload), encoding="utf-8")
         cls.attest(directory, key, DIGEST)
         return key
 
@@ -101,7 +101,7 @@ class Recorded:
             "payload": base64.b64encode(statement).decode(),
             "signatures": [{"sig": cls.sign(key, pae)}],
         }
-        (directory / "attestation.dsse.json").write_text(json.dumps(envelope))
+        (directory / "attestation.dsse.json").write_text(json.dumps(envelope), encoding="utf-8")
 
 
 class TestAcceptance:
@@ -150,7 +150,7 @@ class TestRefusal:
             .replace(DIGEST.encode(), b"sha256:" + b"0" * 64)
         )
         (tmp_path / "signature.payload").write_bytes(payload)
-        (tmp_path / "signature.sig").write_text(Recorded.sign(key, payload))
+        (tmp_path / "signature.sig").write_text(Recorded.sign(key, payload), encoding="utf-8")
         found = self.verifier.problems(tmp_path)
         assert found == ["signature: signs a different digest than the image shipped"]
 
@@ -164,7 +164,7 @@ class TestRefusal:
             .replace(REPOSITORY.encode(), b"ghcr.io/evil/cordon")
         )
         (tmp_path / "signature.payload").write_bytes(payload)
-        (tmp_path / "signature.sig").write_text(Recorded.sign(key, payload))
+        (tmp_path / "signature.sig").write_text(Recorded.sign(key, payload), encoding="utf-8")
         assert self.verifier.problems(tmp_path) == [
             "signature: signs a different repository than the image shipped"
         ]
@@ -174,7 +174,7 @@ class TestRefusal:
     ) -> None:
         Recorded.build(tmp_path)
         (tmp_path / "image.json").write_text(
-            json.dumps({"repository": REPOSITORY, "digest": "sha256:" + "1" * 64})
+            json.dumps({"repository": REPOSITORY, "digest": "sha256:" + "1" * 64}), encoding="utf-8"
         )
         found = self.verifier.problems(tmp_path)
         assert "signature: signs a different digest than the image shipped" in found
@@ -182,7 +182,7 @@ class TestRefusal:
 
     def test_a_signature_by_another_key_is_refused(self, tmp_path: Path) -> None:
         Recorded.build(tmp_path)
-        (tmp_path / "cosign.pub").write_text(Recorded.pem(Recorded.key()))
+        (tmp_path / "cosign.pub").write_text(Recorded.pem(Recorded.key()), encoding="utf-8")
         found = self.verifier.problems(tmp_path)
         assert "signature: does not verify under the release key" in found
         assert "attestation: no signature verifies under the release key" in found
@@ -190,12 +190,12 @@ class TestRefusal:
     def test_a_modified_attestation_is_refused(self, tmp_path: Path) -> None:
         Recorded.build(tmp_path)
         path = tmp_path / "attestation.dsse.json"
-        envelope = json.loads(path.read_text())
+        envelope = json.loads(path.read_text(encoding="utf-8"))
         body = base64.b64decode(envelope["payload"]).replace(
             b"slsa.dev/provenance/v1", b"slsa.dev/provenance/v9"
         )
         envelope["payload"] = base64.b64encode(body).decode()
-        path.write_text(json.dumps(envelope))
+        path.write_text(json.dumps(envelope), encoding="utf-8")
         assert self.verifier.problems(tmp_path) == [
             "attestation: no signature verifies under the release key"
         ]
@@ -209,9 +209,11 @@ class TestRefusal:
 
     def test_a_flipped_byte_in_the_signature_is_refused(self, tmp_path: Path) -> None:
         Recorded.build(tmp_path)
-        raw = bytearray(base64.b64decode((tmp_path / "signature.sig").read_text()))
+        raw = bytearray(base64.b64decode((tmp_path / "signature.sig").read_text(encoding="utf-8")))
         raw[-1] ^= 0x01
-        (tmp_path / "signature.sig").write_text(base64.b64encode(bytes(raw)).decode())
+        (tmp_path / "signature.sig").write_text(
+            base64.b64encode(bytes(raw)).decode(), encoding="utf-8"
+        )
         assert "signature: does not verify under the release key" in self.verifier.problems(
             tmp_path
         )
@@ -226,17 +228,19 @@ class TestRefusal:
             .replace(b"container image signature", b"something else")
         )
         (tmp_path / "signature.payload").write_bytes(payload)
-        (tmp_path / "signature.sig").write_text(Recorded.sign(key, payload))
+        (tmp_path / "signature.sig").write_text(Recorded.sign(key, payload), encoding="utf-8")
         assert self.verifier.problems(tmp_path) == ["signature: not a container image signature"]
 
     def test_a_malleated_signature_with_s_out_of_range_is_refused_though_it_equals_the_valid_one_mod_n(
         self, tmp_path: Path
     ) -> None:
         Recorded.build(tmp_path)
-        r, s = decode_dss_signature(base64.b64decode((tmp_path / "signature.sig").read_text()))
+        r, s = decode_dss_signature(
+            base64.b64decode((tmp_path / "signature.sig").read_text(encoding="utf-8"))
+        )
         order = Loaded.verifier().P256.N
         (tmp_path / "signature.sig").write_text(
-            base64.b64encode(encode_dss_signature(r, s + order)).decode()
+            base64.b64encode(encode_dss_signature(r, s + order)).decode(), encoding="utf-8"
         )
         assert "signature: does not verify under the release key" in self.verifier.problems(
             tmp_path
@@ -255,7 +259,7 @@ class TestRefusal:
 
     def test_the_command_line_refuses_a_modified_image_and_exits_one(self, tmp_path: Path) -> None:
         Recorded.build(tmp_path)
-        (tmp_path / "cosign.pub").write_text(Recorded.pem(Recorded.key()))
+        (tmp_path / "cosign.pub").write_text(Recorded.pem(Recorded.key()), encoding="utf-8")
         run = subprocess.run(
             [
                 sys.executable,
@@ -272,6 +276,6 @@ class TestRefusal:
     def test_a_key_that_is_not_a_p256_public_key_is_refused(self, tmp_path: Path) -> None:
         Recorded.build(tmp_path)
         (tmp_path / "cosign.pub").write_text(
-            "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n"
+            "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n", encoding="utf-8"
         )
         assert self.verifier.problems(tmp_path) == ["cosign.pub: missing or not a P-256 public key"]

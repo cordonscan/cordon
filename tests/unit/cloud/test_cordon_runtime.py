@@ -12,7 +12,7 @@ import sys
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from cordon_scanner.cloud.local_store import LocalStore
 from cordon_scanner.cloud.runtime import CordonRuntime, ScanEvidence, Sources
@@ -240,7 +240,7 @@ class TestProvenance:
 class TestAllFourSourcesInTheOrderOfTheSpec:
     """Spec 8.3 across the four sources at once, with a policy that reads provenance: the order, what each stop skips, and the fall-through."""
 
-    FULL = ["intel", "cloud", "scan", "provenance"]
+    FULL: ClassVar[list[str]] = ["intel", "cloud", "scan", "provenance"]
 
     def test_online_with_no_cloud_decision_all_four_are_asked_in_the_order_of_the_spec(
         self, tmp_path: Path

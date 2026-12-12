@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, ClassVar
 
 from cordon_scanner.foundation.models import Category, Severity, Suppression
 from cordon_scanner.report.base import ReportOptions
@@ -28,7 +28,7 @@ GITHUB_MAX_RULES = 25_000
 class Doc:
     """The reporter's real document, built once."""
 
-    _cache: dict[str, Any] = {}
+    _cache: ClassVar[dict[str, Any]] = {}
 
     @classmethod
     def get(cls) -> dict[str, Any]:
@@ -75,8 +75,12 @@ class Doc:
         ]
 
 
-def whole(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
+class Whole:
+    """A JSON whole number: an int that is not a bool."""
+
+    @staticmethod
+    def of(value: Any) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool)
 
 
 class TestSarifLog:
@@ -165,7 +169,7 @@ class TestResults:
     ) -> None:
         rules = Doc.rules()
         for result in Doc.results():
-            assert whole(result["ruleIndex"]) and 0 <= result["ruleIndex"] < len(rules)
+            assert Whole.of(result["ruleIndex"]) and 0 <= result["ruleIndex"] < len(rules)
             assert rules[result["ruleIndex"]]["id"] == result["ruleId"]
 
     def test_a_level_is_one_the_specification_names(self) -> None:
@@ -228,7 +232,7 @@ class TestLocations:
         for region in regions:
             for key in ("startLine", "startColumn", "endLine", "endColumn"):
                 if key in region:
-                    assert whole(region[key]) and region[key] >= 1
+                    assert Whole.of(region[key]) and region[key] >= 1
             if "endLine" in region:
                 assert region["endLine"] >= region["startLine"]
 
@@ -236,11 +240,11 @@ class TestLocations:
         self,
     ) -> None:
         for region in Doc.regions():
-            assert not ("byteOffset" in region) or (
-                whole(region["byteOffset"]) and region["byteOffset"] >= 0
+            assert "byteOffset" not in region or (
+                Whole.of(region["byteOffset"]) and region["byteOffset"] >= 0
             )
-            assert not ("byteLength" in region) or (
-                whole(region["byteLength"]) and region["byteLength"] >= 0
+            assert "byteLength" not in region or (
+                Whole.of(region["byteLength"]) and region["byteLength"] >= 0
             )
 
     def test_a_region_says_where_it_starts(self) -> None:
