@@ -4,6 +4,7 @@ workloads are planted here: a worker resolves them by name, as it resolves the e
 
 from __future__ import annotations
 
+import faulthandler
 import multiprocessing
 import os
 import signal
@@ -298,6 +299,23 @@ class TestTheSupervisor:
                 [Unit(0, ("echo", 1), 1)]
             )
         assert "setup_that_crashes_in_native_code" in str(raised.value)
+
+    def test_a_standard_error_with_no_descriptor_does_not_end_the_worker_that_is_ready(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        """A host whose standard error has no file descriptor (a test runner's capture) cannot be put back as the fatal
+        error handler's file: that was an error in the worker, which a forked worker turned into "died, exit 0"."""
+        import io
+
+        from cordon_scanner.engine.isolation.supervisor import StartStacks
+
+        faulthandler.enable()
+        try:
+            armed = StartStacks.arm((str(tmp_path), time.time() + 60))
+            monkeypatch.setattr(sys, "stderr", io.StringIO())
+            StartStacks.disarm(armed)  # must not raise
+        finally:
+            faulthandler.disable()
 
     def test_a_worker_that_starts_leaves_no_stack_file(self, tmp_path, monkeypatch) -> None:
         monkeypatch.setattr("tempfile.tempdir", str(tmp_path))

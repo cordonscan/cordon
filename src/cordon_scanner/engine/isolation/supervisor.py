@@ -390,6 +390,20 @@ class StartStacks:
         return signal.setitimer(signal.ITIMER_REAL, seconds), time.monotonic()
 
     @classmethod
+    def _unwatch(cls) -> None:
+        """The fatal-error watch ended: the host's own (standard error) back when it had one, else none. Never an error:
+        a standard error with no file descriptor (a test runner's capture, a host that replaced it) cannot be written
+        by the handler, and the worker, which is ready by now, must not end for it."""
+        try:
+            if cls._crash_was_watched:
+                faulthandler.enable(all_threads=True)
+                return
+        except (OSError, ValueError, AttributeError):
+            pass
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            faulthandler.disable()
+
+    @classmethod
     def _cancel(cls, previous: Any) -> None:
         """The timer `_dump_after` set, ended; a real-time timer the process had before, set again for what it had
         left (one already due falls due at once)."""
@@ -454,7 +468,10 @@ class StartStacks:
         # A worker the system ends with a fatal error (an access violation, a segmentation fault) before it is ready
         # leaves only an exit code; its threads' stacks go to the same file, so the report says where it was.
         cls._crash_was_watched = faulthandler.is_enabled()
-        faulthandler.enable(file=handle, all_threads=True)
+        with contextlib.suppress(
+            OSError, ValueError, AttributeError
+        ):  # a watch that cannot be set leaves the start as it was
+            faulthandler.enable(file=handle, all_threads=True)
         return handle, path, previous
 
     @classmethod
@@ -463,10 +480,7 @@ class StartStacks:
             return
         handle, path, previous = armed
         cls._cancel(previous)
-        if cls._crash_was_watched:
-            faulthandler.enable(all_threads=True)  # back to the host's own (standard error)
-        else:
-            faulthandler.disable()
+        cls._unwatch()
         handle.close()
         with contextlib.suppress(OSError):
             path.unlink()
