@@ -49,6 +49,7 @@ class CloudDecisions:
         now: datetime,
         ask: CloudAsk,
         decision_delegation: object = None,
+        ages: Callable[[], dict[str, int]] | None = None,
     ) -> CloudSource:
         """A decision source for the runtime: the verified platform decision for an artifact, or None.
 
@@ -64,7 +65,7 @@ class CloudDecisions:
                 response = CloudTransport.request(
                     "POST",
                     f"{CloudEndpoint.base_url(ask.url)}/v1/decide",
-                    json_body=cls.question(artifact, ask),
+                    json_body=cls.question(artifact, ask, ages() if ages else None),
                     token=ask.token,
                     transport=ask.transport,
                 )
@@ -90,7 +91,11 @@ class CloudDecisions:
         return CloudSource(decide, reviews)
 
     @classmethod
-    def question(cls, artifact: ArtifactRef, ask: CloudAsk) -> dict[str, Any]:
+    def question(
+        cls, artifact: ArtifactRef, ask: CloudAsk, ages: dict[str, int] | None = None
+    ) -> dict[str, Any]:
+        """The question for `POST /v1/decide`; `ages` are the device's bundle and intel ages, sent on every call so the
+        platform's `feed_freshness{client}` has its input."""
         return {
             "artifacts": [
                 {
@@ -103,6 +108,7 @@ class CloudDecisions:
                 "point": cls.POINT,
                 "environment": ask.environment,
                 "actor": f"agent:{ask.product}",
+                **(ages or {}),
             },
             "mode": "cached_only",
         }

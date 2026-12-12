@@ -96,7 +96,9 @@ class DeviceRuntime:
         )
         local.resume(now)
         asked = (
-            CloudDecisions.source(pinned, now, cloud, DecisionDelegation.stored(store))
+            CloudDecisions.source(
+                pinned, now, cloud, DecisionDelegation.stored(store), lambda: local.ages(now)
+            )
             if cloud is not None
             else None
         )

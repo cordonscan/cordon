@@ -628,20 +628,17 @@ class TestUnderARootTheCustomerHolds(Fixtures):
         given: list[object] = []
         real = CloudDecisions.source
 
-        def spy(pins, now, ask, decision_delegation=None):
+        def spy(pins, now, ask, decision_delegation=None, ages=None):
             given.append(decision_delegation)
-            return real(pins, now, ask, decision_delegation)
+            return real(pins, now, ask, decision_delegation, ages)
 
         monkeypatch.setattr(CloudDecisions, "source", staticmethod(spy))
         ask = CloudAsk("dt", "production", url="https://api.cordon.test", transport=flow.transport)
         assert DeviceRuntime.open(tmp_path / "device", NOW, cloud=ask) is not None
         assert given == [flow.decision_delegation]
 
-    def test_a_bundle_and_a_decision_under_a_customer_root_verify_at_a_device_from_the_pull_alone(
-        self, flow: Flow, tmp_path: Path
-    ) -> None:
-        """The whole path: the root signs only the policy key; `policy pull` verifies the bundle and keeps the second link; the device's
-        pins and the kept delegation verify a decision signed by a key only the policy key delegated."""
+    def pulled(self, flow: Flow, tmp_path: Path) -> None:
+        """`policy pull` into `tmp_path/device` of a bundle issued at T0, under a root the customer holds."""
         self.customer_root(flow)
         bundle = flow.platform.publish(flow.policy, issued=T0, expires=flow.expires)
         body = json.dumps(
@@ -668,6 +665,13 @@ class TestUnderARootTheCustomerHolds(Fixtures):
         )
         pulled = PolicyCommand.run(args, fetch=lambda url, headers: (200, {}, body), now=NOW)
         assert pulled == 0
+
+    def test_a_bundle_and_a_decision_under_a_customer_root_verify_at_a_device_from_the_pull_alone(
+        self, flow: Flow, tmp_path: Path
+    ) -> None:
+        """The whole path: the root signs only the policy key; `policy pull` verifies the bundle and keeps the second link; the device's
+        pins and the kept delegation verify a decision signed by a key only the policy key delegated."""
+        self.pulled(flow, tmp_path)
         store = LocalStore(tmp_path / "device")
         pins = DeviceRuntime.pins(store)
         assert pins is not None and DecisionDelegation.stored(store) is not None
@@ -680,3 +684,67 @@ class TestUnderARootTheCustomerHolds(Fixtures):
         source = CloudDecisions.source(pins, NOW, ask, DecisionDelegation.stored(store))
         decision = source(flow.resolve(call.reference).artifact())
         assert decision is not None and decision.state == "ALLOW"
+
+
+class TestTheDeviceTellsTheAgeOfWhatItHolds(Fixtures):
+    """BP-19-6s: every decide call carries `context.bundle_age_s` and `context.intel_age_s`, so the platform's
+    `feed_freshness{client}` has its input."""
+
+    def test_the_ages_are_seconds_since_the_bundle_was_issued_and_the_intel_was_built(
+        self, flow: Flow
+    ) -> None:
+        local = Kit.runtime(
+            flow.platform,
+            flow.store,
+            delegation=flow.delegation,
+            intel_built_at=lambda: (T0 - timedelta(hours=1)).isoformat(),
+        )
+        local.accept([flow.platform.publish(flow.policy, issued=T0, expires=flow.expires)], T0)
+        assert local.ages(NOW) == {"bundle_age_s": 300, "intel_age_s": 3600 + 300}
+
+    def test_a_figure_the_device_does_not_have_is_left_out_not_guessed(
+        self, flow: Flow, tmp_path: Path
+    ) -> None:
+        bare = Kit.runtime(flow.platform, LocalStore(tmp_path / "bare"), delegation=flow.delegation)
+        assert bare.ages(NOW) == {}
+        no_intel = Kit.runtime(flow.platform, flow.store, delegation=flow.delegation)
+        no_intel.accept([flow.platform.publish(flow.policy, issued=T0, expires=flow.expires)], T0)
+        assert no_intel.ages(NOW) == {"bundle_age_s": 300}
+
+    def test_every_decide_call_carries_them_and_one_without_them_carries_none(
+        self, flow: Flow
+    ) -> None:
+        flow.answer = flow.approved()
+        pins = (flow.platform.root.public, flow.delegation, TENANT)
+        ask = CloudAsk("dt", "production", url="https://api.cordon.test", transport=flow.transport)
+        artifact = flow.resolve("x").artifact()
+        with_ages = CloudDecisions.source(
+            pins, NOW, ask, None, lambda: {"bundle_age_s": 300, "intel_age_s": 7}
+        )
+        with_ages(artifact)
+        with_ages(artifact)
+        without = CloudDecisions.source(pins, NOW, ask)
+        without(artifact)
+        contexts = [call["body"]["context"] for call in flow.asked]
+        assert [(c.get("bundle_age_s"), c.get("intel_age_s")) for c in contexts] == [
+            (300, 7),
+            (300, 7),
+            (None, None),
+        ]
+
+    def test_the_device_runtime_sends_the_age_of_the_bundle_it_pulled(
+        self, flow: Flow, tmp_path: Path, monkeypatch
+    ) -> None:
+        TestUnderARootTheCustomerHolds().pulled(flow, tmp_path)
+        given: list[Any] = []
+        real = CloudDecisions.source
+
+        def spy(pins, now, ask, decision_delegation=None, ages=None):
+            given.append(ages)
+            return real(pins, now, ask, decision_delegation, ages)
+
+        monkeypatch.setattr(CloudDecisions, "source", staticmethod(spy))
+        ask = CloudAsk("dt", "production", url="https://api.cordon.test", transport=flow.transport)
+        assert DeviceRuntime.open(tmp_path / "device", NOW, cloud=ask) is not None
+        assert len(given) == 1 and callable(given[0])
+        assert given[0]()["bundle_age_s"] == 300

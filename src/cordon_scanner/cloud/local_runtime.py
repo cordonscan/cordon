@@ -344,9 +344,7 @@ class LocalRuntime:
         else:
             asked = evidence
             policy = self._policy
-            bundle_age = max(
-                0, int((clock - Instants.parse(self._held["issued_at"])).total_seconds())
-            )
+            bundle_age = self._bundle_age(clock)
         if intel_age_s is None:
             intel_age_s = self._intel_age(clock)
         arguments: dict[str, Any] = {
@@ -520,6 +518,18 @@ class LocalRuntime:
             return DeviceIntel.feed_built_at()
         except OSError:
             return None
+
+    def _bundle_age(self, clock: datetime) -> int | None:
+        """Seconds since the policy bundle this install holds was issued, or None when it holds none."""
+        if self._policy is None or self._held is None:
+            return None
+        return max(0, int((clock - Instants.parse(self._held["issued_at"])).total_seconds()))
+
+    def ages(self, clock: datetime) -> dict[str, int]:
+        """What this install tells the platform of how old its bundle and its intel are, on every decide call
+        (`context.bundle_age_s`, `context.intel_age_s`): a figure it does not have is left out, not guessed."""
+        found = {"bundle_age_s": self._bundle_age(clock), "intel_age_s": self._intel_age(clock)}
+        return {name: age for name, age in found.items() if age is not None}
 
     def _intel_age(self, clock: datetime) -> int | None:
         """Seconds since the intel this install holds was built, or None when it holds none (or the time is unreadable)."""
