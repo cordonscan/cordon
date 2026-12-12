@@ -6,7 +6,9 @@ decision key the tenant root delegated; the device takes it only as that."""
 
 from __future__ import annotations
 
+import argparse
 import base64
+import io
 import json
 from datetime import timedelta
 from pathlib import Path
@@ -14,9 +16,13 @@ from typing import Any, ClassVar
 
 import pytest
 
+from cordon_scanner.cli.commands.decision.agent_hook import AgentHookCommand
+from cordon_scanner.cli.commands.policy import PolicyCommand
 from cordon_scanner.cloud.agent.agent_hook import AgentCalls, AgentHook
 from cordon_scanner.cloud.agent.cloud_decisions import CloudAsk, CloudDecisions
+from cordon_scanner.cloud.agent.decision_delegation import DecisionDelegation
 from cordon_scanner.cloud.agent.decision_envelope import DecisionEnvelope
+from cordon_scanner.cloud.agent.device_runtime import DeviceRuntime
 from cordon_scanner.cloud.bundle_chain import Dsse
 from cordon_scanner.cloud.local_store import LocalStore
 from cordon_scanner.cloud.runtime import CordonRuntime, ScanEvidence, Sources
@@ -56,6 +62,7 @@ class Flow:
         self.asked: list[dict[str, Any]] = []
         self.version: str | None = None
         self.answer: Any = None  # what the platform answers next: (status, body) or an exception
+        self.decision_delegation: object = None  # the second link, under a root the customer holds
 
     def delegated(self) -> dict[str, Any]:
         keys = [
@@ -108,7 +115,7 @@ class Flow:
                     ),
                 )
             ),
-            cloud=CloudDecisions.source(pins, NOW, ask),
+            cloud=CloudDecisions.source(pins, NOW, ask, self.decision_delegation),
             rules_version="rules-1",
         )
         resolvers = {"mcp_server": self.resolve}
@@ -182,8 +189,12 @@ class Flow:
         policy: Any = None,
         extra_subjects: tuple[dict[str, Any], ...] = (),
         extra_first: bool = False,
+        approve: bool = True,
+        contest: dict[str, Any] | None = None,
+        explanation: dict[str, Any] | None = None,
     ) -> tuple[int, dict[str, Any]]:
-        """The platform's recorded answer once the approver has approved the digest: the decision it makes, signed."""
+        """The platform's recorded answer once the approver has approved the digest: the decision it makes, signed.
+        With `approve` False, the answer before any approval (the policy's REVIEW), and `contest` beside it."""
         call = AgentCalls.of(
             {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": ADD}}
         )
@@ -202,7 +213,9 @@ class Flow:
                     expires_at=(NOW + timedelta(days=30)).isoformat(),
                     digests=(str(artifact.digest),),
                 ),
-            ),
+            )
+            if approve
+            else (),
         )
         decision: Decision = PointRuntime.ask(
             "agent_hook",
@@ -224,8 +237,14 @@ class Flow:
             "reasons": list(decision.reason_codes),
             "decision_id": "dec-1",
             "envelope": envelope,
+            **({"contest": contest} if contest is not None else {}),
+            **({"explanation": explanation} if explanation is not None else {}),
         }
-        return 200, {"answers": [answer]}
+        return 200, {
+            "status": True,
+            "message": "",
+            "data": {"decisions": [answer], "incomplete": []},
+        }
 
 
 class Fixtures:
@@ -263,6 +282,130 @@ class TestTheAgentAddsAnMcpServer(Fixtures):
         assert len(flow.requests()) == 1
 
 
+class TestTheClaudeCodeHookCommand(Fixtures):
+    """BP-9-4 through the command Claude Code runs: its PreToolUse input on stdin, its answer on stdout."""
+
+    REVIEWED: ClassVar[dict[str, Any]] = {
+        "decision_id": "dec-1",
+        "reasons": [],
+        "review": {
+            "approver_group": "team payments",
+            "approval_request": {
+                "id": "ap_1",
+                "url": "/api/v1/approvals/ap_1/",
+                "console_url": "https://x.test/",
+            },
+            "ticket": {"destination": "Security board", "kind": "jira"},
+        },
+    }
+
+    @staticmethod
+    def run(flow: Flow) -> tuple[int, dict[str, Any]]:
+        text = json.dumps(
+            {
+                "session_id": "s",
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "tool_input": {"command": ADD},
+            }
+        )
+        out = io.StringIO()
+        code = AgentHookCommand.run(
+            argparse.Namespace(),
+            io.StringIO(text),
+            out,
+            io.StringIO(),
+            runtime=(flow.runtime(), flow.store),
+            clock=NOW,
+            cloud=object(),
+        )
+        return code, json.loads(out.getvalue())
+
+    def test_an_mcp_add_sent_to_review_is_denied_naming_the_platforms_approver_and_the_ticket(
+        self, flow: Flow
+    ) -> None:
+        flow.answer = flow.approved(approve=False, explanation=self.REVIEWED)
+        code, answer = self.run(flow)
+        body = answer["hookSpecificOutput"]
+        (request,) = flow.requests()
+        assert (
+            code == 0
+            and body["hookEventName"] == "PreToolUse"
+            and body["permissionDecision"] == "deny"
+        )
+        reason = body["permissionDecisionReason"]
+        assert (
+            "R700" in reason
+            and "created for team payments" in reason
+            and request["ticket"] in reason
+        )
+        assert request["approver"] == "team payments" and request["state"] == "REVIEW"
+        assert "claude mcp" not in json.dumps(request)
+
+    def test_a_platform_that_names_no_approver_leaves_the_devices_own_words(
+        self, flow: Flow
+    ) -> None:
+        flow.answer = flow.approved(approve=False)
+        _, answer = self.run(flow)
+        reason = answer["hookSpecificOutput"]["permissionDecisionReason"]
+        (request,) = flow.requests()
+        assert "created for your approver" in reason and request["ticket"] in reason
+
+    def test_an_approver_group_is_cut_short_and_stripped_of_control_characters(
+        self, flow: Flow
+    ) -> None:
+        loud = {
+            **self.REVIEWED,
+            "review": {**self.REVIEWED["review"], "approver_group": "x\n" + "y" * 500},
+        }
+        flow.answer = flow.approved(approve=False, explanation=loud)
+        self.run(flow)
+        (request,) = flow.requests()
+        assert "\n" not in request["approver"] and len(request["approver"]) <= 80
+
+
+class TestARefusalSaysHowToContestIt(Fixtures):
+    CONTEST: ClassVar[dict[str, Any]] = {
+        "alternative": {"version": "1.4.0", "runs_in": 3},
+        "exception": {"path": "/exceptions", "label": "Ask for an exception"},
+        "false_positive": {
+            "path": "",
+            "label": "Not available: reports are for learned-detector findings.",
+        },
+        "appeal": {
+            "path": "",
+            "label": "Only a verdict from the shared intelligence can be appealed.",
+        },
+    }
+
+    def test_the_denial_repeats_the_four_ways_the_platform_gave_beside_its_refusal(
+        self, flow: Flow
+    ) -> None:
+        flow.answer = flow.approved(approve=False, contest=self.CONTEST)
+        permission, reason = flow.hook(retry_online=True)
+        assert permission == "deny"
+        assert (
+            "To contest it: use version 1.4.0, already run in 3 repositories; Ask for an exception"
+            in reason
+        )
+        assert "shared intelligence can be appealed" in reason
+
+    def test_an_answer_without_them_adds_nothing(self, flow: Flow) -> None:
+        flow.answer = flow.approved(approve=False)
+        _, reason = flow.hook(retry_online=True)
+        assert "To contest it" not in reason
+
+    def test_only_the_known_fields_are_kept_short_and_a_malformed_section_is_dropped(self) -> None:
+        from cordon_scanner.cloud.agent.cloud_decisions import CloudContests
+
+        kept = CloudContests.kept(
+            {**self.CONTEST, "alternative": {"version": "9" * 500, "runs_in": -1}}
+        )
+        assert kept is not None and kept["alternative"] == {"version": "9" * 200, "runs_in": 0}
+        assert CloudContests.kept({**self.CONTEST, "appeal": "not a link"}) is None
+        assert CloudContests.kept("not a mapping") is None
+
+
 class TestTheApprovalArrives(Fixtures):
     """BP-9-5."""
 
@@ -285,7 +428,7 @@ class TestTheApprovalArrives(Fixtures):
             "actor": "agent:claude-code",
         }
         decision = DecisionEnvelope.verify(
-            flow.approved()[1]["answers"][0]["envelope"],
+            flow.approved()[1]["data"]["decisions"][0]["envelope"],
             root_public=flow.platform.root.public,
             delegation=flow.delegation,
             tenant=TENANT,
@@ -307,7 +450,7 @@ class TestAnAnswerTheDeviceCannotTrustChangesNothing(Fixtures):
     @staticmethod
     def forged_by_edit(flow: Flow) -> tuple[int, dict[str, Any]]:
         status, body = flow.approved()
-        envelope = body["answers"][0]["envelope"]
+        envelope = body["data"]["decisions"][0]["envelope"]
         envelope["payload"] = base64.b64encode(
             base64.b64decode(envelope["payload"]).replace(b"ALLOW", b"BLOCK")
         ).decode("ascii")
@@ -323,7 +466,7 @@ class TestAnAnswerTheDeviceCannotTrustChangesNothing(Fixtures):
 
     def test_an_answer_about_another_digest(self, flow: Flow) -> None:
         status, body = flow.approved()
-        body["answers"][0]["digest"] = ArtifactDigests.of_bytes(b"another")
+        body["data"]["decisions"][0]["digest"] = ArtifactDigests.of_bytes(b"another")
         flow.answer = (status, body)
         assert flow.hook(retry_online=True)[0] == "deny"
 
@@ -334,7 +477,12 @@ class TestAnAnswerTheDeviceCannotTrustChangesNothing(Fixtures):
 
     @pytest.mark.parametrize(
         "answer",
-        [(500, {"error": "down"}), (200, {"answers": []}), (200, {}), (401, {"error": "token"})],
+        [
+            (500, {"error": "down"}),
+            (200, {"status": True, "data": {"decisions": [], "incomplete": []}}),
+            (200, {}),
+            (401, {"error": "token"}),
+        ],
     )
     def test_an_error_or_an_empty_answer(
         self, flow: Flow, answer: tuple[int, dict[str, Any]]
@@ -374,3 +522,247 @@ class TestWhatTheDeviceAsksAndTakes(Fixtures):
     ) -> None:
         flow.answer = flow.approved(extra_subjects=(self.OTHER,), extra_first=first)
         assert flow.hook(retry_online=True)[0] == "deny"
+
+
+class TestUnderARootTheCustomerHolds(Fixtures):
+    """BP-15-15: the root names only the policy key; the decision key is the one the policy key delegated."""
+
+    @staticmethod
+    def customer_root(
+        flow: Flow, *, sequence: int = 2, signer: Ed25519Signer | None = None
+    ) -> None:
+        keys = [("policy", flow.platform.policy_key.public)]
+        flow.delegation = Platform.sign(
+            "application/vnd.cordon.delegation+json",
+            {
+                "_type": "cordon.delegation/v1",
+                "tenant": TENANT,
+                "issued_at": T0.isoformat(),
+                "keys": [
+                    {
+                        "keyid": Dsse.keyid(public),
+                        "public": public.hex(),
+                        "role": role,
+                        "not_before": (T0 - timedelta(days=1)).isoformat(),
+                        "version": 1,
+                    }
+                    for role, public in keys
+                ],
+            },
+            flow.platform.root,
+        )
+        flow.decision_delegation = Platform.sign(
+            "application/vnd.cordon.decision-delegation+json",
+            {
+                "_type": "cordon.decision-delegation/v1",
+                "tenant": TENANT,
+                "issued_at": T0.isoformat(),
+                "sequence": sequence,
+                "root_keyid": Dsse.keyid(flow.platform.root.public),
+                "root_issued_at": T0.isoformat(),
+                "policy_keyid": Dsse.keyid(flow.platform.policy_key.public),
+                "keys": [
+                    {
+                        "role": "decision.hook",
+                        "version": 1,
+                        "keyid": Dsse.keyid(DECIDER.public),
+                        "public": DECIDER.public.hex(),
+                        "not_before": (T0 - timedelta(hours=1)).isoformat(),
+                        "valid_until": (T0 + timedelta(days=7)).isoformat(),
+                    }
+                ],
+            },
+            signer or flow.platform.policy_key,
+        )
+
+    def test_a_decision_signed_by_the_key_the_policy_key_delegated_is_taken(
+        self, flow: Flow
+    ) -> None:
+        self.customer_root(flow)
+        flow.answer = (404, {})
+        assert flow.hook(retry_online=True)[0] == "deny"
+        flow.answer = flow.approved()
+        assert flow.hook(retry_online=True)[0] == "allow"
+
+    def test_without_the_decision_delegation_the_decision_key_is_not_trusted(
+        self, flow: Flow
+    ) -> None:
+        self.customer_root(flow)
+        flow.decision_delegation = None
+        flow.answer = flow.approved()
+        assert flow.hook(retry_online=True)[0] == "deny"
+
+    def test_a_decision_delegation_signed_by_a_key_that_is_not_the_policy_key_is_not_trusted(
+        self, flow: Flow
+    ) -> None:
+        self.customer_root(flow, signer=STRANGER)
+        flow.answer = flow.approved()
+        assert flow.hook(retry_online=True)[0] == "deny"
+
+    def test_a_key_the_policy_key_did_not_delegate_is_not_trusted(self, flow: Flow) -> None:
+        self.customer_root(flow)
+        flow.answer = flow.approved(STRANGER)
+        assert flow.hook(retry_online=True)[0] == "deny"
+
+    def test_a_decision_key_the_root_names_itself_needs_no_decision_delegation(
+        self, flow: Flow
+    ) -> None:
+        flow.answer = flow.approved()
+        assert flow.hook(retry_online=True)[0] == "allow"
+
+    def test_the_device_runtime_hands_the_kept_decision_delegation_to_the_decision_source(
+        self, flow: Flow, monkeypatch, tmp_path: Path
+    ) -> None:
+        self.customer_root(flow)
+        store = LocalStore(tmp_path / "device")
+        issued = T0.isoformat()
+        store.put_blob("pin", "root", flow.platform.root.public, issued)
+        store.put_blob("pin", "delegation", json.dumps(flow.delegation).encode(), issued)
+        store.put_blob("pin", "tenant", TENANT.encode(), issued)
+        store.put_blob(
+            "decision-delegation",
+            "decision-delegation",
+            json.dumps(flow.decision_delegation).encode(),
+            issued,
+        )
+        given: list[object] = []
+        real = CloudDecisions.source
+
+        def spy(pins, now, ask, decision_delegation=None, ages=None):
+            given.append(decision_delegation)
+            return real(pins, now, ask, decision_delegation, ages)
+
+        monkeypatch.setattr(CloudDecisions, "source", staticmethod(spy))
+        ask = CloudAsk("dt", "production", url="https://api.cordon.test", transport=flow.transport)
+        assert DeviceRuntime.open(tmp_path / "device", NOW, cloud=ask) is not None
+        assert given == [flow.decision_delegation]
+
+    def pulled(self, flow: Flow, tmp_path: Path) -> None:
+        """`policy pull` into `tmp_path/device` of a bundle issued at T0, under a root the customer holds."""
+        self.customer_root(flow)
+        bundle = flow.platform.publish(flow.policy, issued=T0, expires=flow.expires)
+        body = json.dumps(
+            {
+                "status": True,
+                "message": "ok",
+                "data": {
+                    "restart": False,
+                    "bundles": [bundle],
+                    "delegations": [flow.decision_delegation],
+                },
+            }
+        ).encode()
+        delegation_file = tmp_path / "delegation.json"
+        delegation_file.write_text(json.dumps(flow.delegation), encoding="utf-8")
+        args = argparse.Namespace(
+            policy_command="pull",
+            url="https://store.example.invalid/bundles",
+            root=flow.platform.root.public.hex(),
+            delegation=str(delegation_file),
+            tenant=TENANT,
+            store=str(tmp_path / "device"),
+            replace_root=False,
+        )
+        pulled = PolicyCommand.run(args, fetch=lambda url, headers: (200, {}, body), now=NOW)
+        assert pulled == 0
+
+    def test_a_bundle_and_a_decision_under_a_customer_root_verify_at_a_device_from_the_pull_alone(
+        self, flow: Flow, tmp_path: Path
+    ) -> None:
+        """The whole path: the root signs only the policy key; `policy pull` verifies the bundle and keeps the second link; the device's
+        pins and the kept delegation verify a decision signed by a key only the policy key delegated."""
+        self.pulled(flow, tmp_path)
+        store = LocalStore(tmp_path / "device")
+        pins = DeviceRuntime.pins(store)
+        assert pins is not None and DecisionDelegation.stored(store) is not None
+        call = AgentCalls.of(
+            {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": ADD}}
+        )
+        assert call is not None
+        flow.answer = flow.approved()
+        ask = CloudAsk("dt", "production", url="https://api.cordon.test", transport=flow.transport)
+        source = CloudDecisions.source(pins, NOW, ask, DecisionDelegation.stored(store))
+        decision = source(flow.resolve(call.reference).artifact())
+        assert decision is not None and decision.state == "ALLOW"
+
+
+class TestTheDeviceTellsTheAgeOfWhatItHolds(Fixtures):
+    """BP-19-6s: every decide call carries `context.bundle_age_s` and `context.intel_age_s`, so the platform's
+    `feed_freshness{client}` has its input."""
+
+    def test_the_ages_are_seconds_since_the_bundle_was_issued_and_the_intel_was_built(
+        self, flow: Flow
+    ) -> None:
+        local = Kit.runtime(
+            flow.platform,
+            flow.store,
+            delegation=flow.delegation,
+            intel_built_at=lambda: (T0 - timedelta(hours=1)).isoformat(),
+        )
+        local.accept([flow.platform.publish(flow.policy, issued=T0, expires=flow.expires)], T0)
+        assert local.ages(NOW) == {"bundle_age_s": 300, "intel_age_s": 3600 + 300}
+
+    def test_a_figure_the_device_does_not_have_is_left_out_not_guessed(
+        self, flow: Flow, tmp_path: Path
+    ) -> None:
+        bare = Kit.runtime(flow.platform, LocalStore(tmp_path / "bare"), delegation=flow.delegation)
+        assert bare.ages(NOW) == {}
+        no_intel = Kit.runtime(flow.platform, flow.store, delegation=flow.delegation)
+        no_intel.accept([flow.platform.publish(flow.policy, issued=T0, expires=flow.expires)], T0)
+        assert no_intel.ages(NOW) == {"bundle_age_s": 300}
+
+    def test_every_decide_call_carries_them_and_one_without_them_carries_none(
+        self, flow: Flow
+    ) -> None:
+        flow.answer = flow.approved()
+        pins = (flow.platform.root.public, flow.delegation, TENANT)
+        ask = CloudAsk("dt", "production", url="https://api.cordon.test", transport=flow.transport)
+        artifact = flow.resolve("x").artifact()
+        with_ages = CloudDecisions.source(
+            pins, NOW, ask, None, lambda: {"bundle_age_s": 300, "intel_age_s": 7}
+        )
+        with_ages(artifact)
+        with_ages(artifact)
+        without = CloudDecisions.source(pins, NOW, ask)
+        without(artifact)
+        contexts = [call["body"]["context"] for call in flow.asked]
+        assert [(c.get("bundle_age_s"), c.get("intel_age_s")) for c in contexts] == [
+            (300, 7),
+            (300, 7),
+            (None, None),
+        ]
+
+    def test_the_device_runtime_sends_the_age_of_the_bundle_it_pulled(
+        self, flow: Flow, tmp_path: Path, monkeypatch
+    ) -> None:
+        TestUnderARootTheCustomerHolds().pulled(flow, tmp_path)
+        given: list[Any] = []
+        real = CloudDecisions.source
+
+        def spy(pins, now, ask, decision_delegation=None, ages=None):
+            given.append(ages)
+            return real(pins, now, ask, decision_delegation, ages)
+
+        monkeypatch.setattr(CloudDecisions, "source", staticmethod(spy))
+        ask = CloudAsk("dt", "production", url="https://api.cordon.test", transport=flow.transport)
+        assert DeviceRuntime.open(tmp_path / "device", NOW, cloud=ask) is not None
+        assert len(given) == 1 and callable(given[0])
+        assert given[0]()["bundle_age_s"] == 300
+
+    def test_the_question_the_device_asks_is_exactly_this(self, flow: Flow) -> None:
+        """The backend parses this very shape and records the asking token's `feed_freshness` from it (its test
+        `TestTheDevicesOwnQuestionFeedsIt` holds the same literal): a change here fails there too."""
+        artifact = flow.resolve("x").artifact()
+        ask = CloudAsk("dt", "production", url="https://api.cordon.test")
+        question = CloudDecisions.question(
+            artifact, ask, {"bundle_age_s": 300, "intel_age_s": 3900}
+        )
+        assert question["context"] == {
+            "point": "agent_hook",
+            "environment": "production",
+            "actor": "agent:claude-code",
+            "bundle_age_s": 300,
+            "intel_age_s": 3900,
+        }
+        assert question["mode"] == "cached_only"
+        assert set(question["artifacts"][0]) == {"subject", "version", "digest"}

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from cordon_scanner import Scanner
 from cordon_scanner.cloud.results import SignedResults
+from cordon_scanner.ecosystems.vendored.vendored_copies import VendoredCopies
 from cordon_scanner.foundation.config.settings import Config
 
 
@@ -66,11 +67,13 @@ class TestTheUploadCarriesVendoredCopies:
         )
         copies = SignedResults.vendored(tmp_path)
         document = json.loads(SignedResults.results_bytes(result, copies))
-        assert document["vendored"] == [
-            {
-                "path": "vendor/left-pad",
-                "purl": "pkg:npm/left-pad@1.3.0",
-                "digest": copies[0]["digest"],
-            }
-        ]
+        expected = {
+            "path": "vendor/left-pad",
+            "purl": "pkg:npm/left-pad@1.3.0",
+            "digest": copies[0]["digest"],
+        }
+        if VendoredCopies.NO_EXEC_BIT:
+            # Windows keeps no execute bit and a tree outside git has no record of one: the copy is said to be partial.
+            expected["partial"] = True  # type: ignore[assignment]
+        assert document["vendored"] == [expected]
         assert "vendored" not in json.loads(SignedResults.results_bytes(result))

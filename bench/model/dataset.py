@@ -28,6 +28,14 @@ import re
 import sys
 from pathlib import Path
 
+try:
+    from bench.model.ecosystem_areas import Areas
+except (
+    ModuleNotFoundError
+):  # run as a script from this folder: the repository root is two folders up
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from bench.model.ecosystem_areas import Areas
+
 DATED = re.compile(r"^(\d{4}-\d{2}-\d{2})-")
 
 
@@ -39,7 +47,9 @@ class Dataset:
     @staticmethod
     def malicious(data: Path, cutoff: str) -> list[dict[str, str | int]]:
         rows: list[dict[str, str | int]] = []
-        for ecosystem in ("npm", "pypi"):
+        # Every ecosystem folder the dataset holds that the registry lists, not a pair someone remembered.
+        folders = (data / "datadog" / "samples").glob("*")
+        for ecosystem in sorted(f.name for f in folders if f.is_dir() and Areas.canonical(f.name)):
             base = data / "datadog" / "samples" / ecosystem
             for kind in ("malicious_intent", "compromised_lib"):
                 for archive in sorted((base / kind).rglob("*.zip")):

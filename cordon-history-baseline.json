@@ -49,7 +49,29 @@
     "d0baff70d4fea9d8",
     "2213257b1f26b022",
     "63d40e9ce462a8c9",
-    "35c4e25d8a9adfa2"
+    "35c4e25d8a9adfa2",
+    "c38b7124b679316c",
+    "f0cd9ebe381afdc2",
+    "e6a5e8408e6a0448",
+    "642ac408c338c535",
+    "d80def491b17e679",
+    "30253a519a48a682",
+    "c6eac14d7909a165",
+    "532c57d94767cf62",
+    "6f9a75fd44db7b0b",
+    "fa312b8c0b390c83",
+    "8d932061453b7475",
+    "81f8b784f2f77522",
+    "8f933fb0cdd5826e",
+    "fd1499e72f4981e3",
+    "c441ef4d474ca61c",
+    "19b3f3c31bde612f",
+    "8fbc51ff1231c9f5",
+    "470791b45399fc07",
+    "42ab0a5e8561cf6e",
+    "952ecb7ebdc22563",
+    "a1707f7538b953d3",
+    "ca3d2d3b31fa4cb2"
   ],
   "entries": [
     {
@@ -405,6 +427,138 @@
       "rule": "SECRET.GITHUB.TOKEN.001",
       "path": "tests/unit/cloud/test_secret_never_leaves.py",
       "note": "git history only (added in 0c5f3ee9, replaced by a derived value in 0b549a03, both in PR #98): a fabricated token (fingerprint as computed over the live branches) written as two joined string halves in a test that proves a secret never leaves in a report, upload or log; not a credential. Reviewed 2026-11-22 (PR #98 CI, owner sign-off on PR #96): fabricated and inert; nothing to rotate."
+    },
+    {
+      "fingerprint": "c38b7124b679316c",
+      "rule": "SECRET.GITHUB.TOKEN.001",
+      "path": "tests/unit/detect/secrets/detector/test_detector_edges.py",
+      "note": "git history only (06dad5fbc859): a detector test fixture - fabricated, assembled from parts, a placeholder, or a public third-party string used as a test case. Reviewed 2026-11-29; nothing to rotate."
+    },
+    {
+      "fingerprint": "f0cd9ebe381afdc2",
+      "rule": "SECRET.GENERIC.ASSIGNMENT.001",
+      "path": "tests/unit/detect/secrets/detector/test_detector_edges.py",
+      "note": "git history only (06dad5fbc859): a detector test fixture - fabricated, assembled from parts, a placeholder, or a public third-party string used as a test case. Reviewed 2026-11-29; nothing to rotate."
+    },
+    {
+      "fingerprint": "e6a5e8408e6a0448",
+      "rule": "SECRET.URL.CREDENTIAL.001",
+      "path": "tests/unit/detect/secrets/detector/test_detector_edges.py",
+      "note": "git history only (06dad5fbc859): a detector test fixture - fabricated, assembled from parts, a placeholder, or a public third-party string used as a test case. Reviewed 2026-11-29; nothing to rotate."
+    },
+    {
+      "fingerprint": "642ac408c338c535",
+      "rule": "SECRET.GITHUB.TOKEN.001",
+      "path": "tests/unit/detect/secrets/test_secret_history_edges.py",
+      "note": "git history only (c1afcbc8e043): a detector test fixture - fabricated, assembled from parts, a placeholder, or a public third-party string used as a test case. Reviewed 2026-11-29; nothing to rotate."
+    },
+    {
+      "fingerprint": "d80def491b17e679",
+      "rule": "SECRET.STRIPE.WEBHOOK_SECRET.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only (8b466cb4a688, reformatted in 74b1c675c): a detector test fixture - fabricated, assembled from parts, a placeholder, or a public third-party string used as a test case. Reviewed 2026-12-03; nothing to rotate."
+    },
+    {
+      "fingerprint": "30253a519a48a682",
+      "rule": "SECRET.GENERIC.ASSIGNMENT.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only (8b466cb4a688, reformatted in 74b1c675c): a detector test fixture - fabricated, assembled from parts, a placeholder, or a public third-party string used as a test case. Reviewed 2026-12-03; nothing to rotate."
+    },
+    {
+      "fingerprint": "c6eac14d7909a165",
+      "rule": "SECRET.GOOGLE.API_KEY.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only (8b466cb4a688, reformatted in 74b1c675c): a detector test fixture - fabricated, assembled from parts, a placeholder, or a public third-party string used as a test case. Reviewed 2026-12-03; nothing to rotate."
+    },
+    {
+      "fingerprint": "532c57d94767cf62",
+      "rule": "SECRET.URL.CREDENTIAL.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only (8b466cb4a688, reformatted in 74b1c675c): a detector test fixture - fabricated, assembled from parts, a placeholder, or a public third-party string used as a test case. Reviewed 2026-12-03; nothing to rotate."
+    },
+    {
+      "fingerprint": "6f9a75fd44db7b0b",
+      "rule": "SECRET.GOOGLE.API_KEY.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only: a detector test fixture - the public Firebase sample client key (a project identifier, not a secret) used as a test case. Reviewed 2026-12-06; nothing to rotate."
+    },
+    {
+      "fingerprint": "fa312b8c0b390c83",
+      "rule": "SECRET.STRIPE.WEBHOOK_SECRET.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only: a `whsec_` value whose tail is the sample in Stripe's public documentation, used as a detector test case; the working tree no longer holds it. Reviewed in PR #114 (CI): a fixture of a detector test, fabricated or a published third-party sample; no live credential, nothing to rotate. Fingerprint computed over GitHub's live branches."
+    },
+    {
+      "fingerprint": "8d932061453b7475",
+      "rule": "SECRET.GENERIC.ASSIGNMENT.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only: six assignments in the review-defect cases: a public semgrep-rules sample (`ruleid: adafruit-api-key`), a random-looking `API_KEY`, `KEY`/`token` strings of keyboard-pattern characters, and rclone's published obscured client secret (shipped in rclone's source); the working tree no longer holds it. Reviewed in PR #114 (CI): a fixture of a detector test, fabricated or a published third-party sample; no live credential, nothing to rotate. Fingerprint computed over GitHub's live branches."
+    },
+    {
+      "fingerprint": "81f8b784f2f77522",
+      "rule": "SECRET.GOOGLE.API_KEY.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only: a Google API key written as two joined halves, in the case that an Android app's key is below the gate; the history copy matches the shape of the public Android client key that open-source apps ship in their source, and the current tree now holds a fabricated key of the same shape, so no new commit carries the real-looking one; the working tree no longer holds the old one. Reviewed in PR #114 (CI): no private credential, nothing to rotate. Fingerprint computed over GitHub's live branches."
+    },
+    {
+      "fingerprint": "8f933fb0cdd5826e",
+      "rule": "SECRET.URL.CREDENTIAL.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only: five connection-string cases: a made-up `admin:` password on an internal-looking host, a sample from another scanner's public tests (`userbla:Passw0rd@server.org`), and a documentation-style sample on `c0.ex.mongodb.net`; the working tree no longer holds it. Reviewed in PR #114 (CI): a fixture of a detector test, fabricated or a published third-party sample; no live credential, nothing to rotate. Fingerprint computed over GitHub's live branches."
+    },
+    {
+      "fingerprint": "fd1499e72f4981e3",
+      "rule": "SECRET.AWS.ACCESS_KEY.001",
+      "path": "tests/unit/sources/archive/test_past_sixty_four_megabytes.py",
+      "note": "git history only: a fabricated AWS key in an archive-reading test (the test now assembles it with Support.assemble). Reviewed 2026-12-11; nothing to rotate."
+    },
+    {
+      "fingerprint": "c441ef4d474ca61c",
+      "rule": "SECRET.STRIPE.WEBHOOK_SECRET.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only: a secrets-detector test fixture, fabricated. Reviewed 2026-12-11; nothing to rotate."
+    },
+    {
+      "fingerprint": "19b3f3c31bde612f",
+      "rule": "SECRET.GENERIC.ASSIGNMENT.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only: a secrets-detector test fixture, fabricated. Reviewed 2026-12-11; nothing to rotate."
+    },
+    {
+      "fingerprint": "8fbc51ff1231c9f5",
+      "rule": "SECRET.GOOGLE.API_KEY.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only: the fabricated Google key fixture of the secrets-detector tests. Reviewed 2026-12-11; nothing to rotate."
+    },
+    {
+      "fingerprint": "470791b45399fc07",
+      "rule": "SECRET.URL.CREDENTIAL.001",
+      "path": "tests/unit/detect/secrets/test_review_defects.py",
+      "note": "git history only: a secrets-detector test fixture, a placeholder credential in a URL. Reviewed 2026-12-11; nothing to rotate."
+    },
+    {
+      "fingerprint": "42ab0a5e8561cf6e",
+      "rule": "SECRET.GENERIC.ASSIGNMENT.001",
+      "path": "tests/unit/repository/signing_keys/test_image_key_scan.py",
+      "note": "git history only: a fixture of the removed image signing-key scan test, fabricated. Reviewed 2026-12-11; nothing to rotate."
+    },
+    {
+      "fingerprint": "952ecb7ebdc22563",
+      "rule": "SECRET.GENERIC.ASSIGNMENT.001",
+      "path": "tests/unit/repository/signing_keys/test_image_key_scan.py",
+      "note": "a PEM block assembled from parts (Z characters between key headers), the fixture the image key scan test must find; fabricated. Reviewed 2026-12-12; nothing to rotate."
+    },
+    {
+      "fingerprint": "a1707f7538b953d3",
+      "rule": "SECRET.GENERIC.ASSIGNMENT.001",
+      "path": "tests/unit/repository/signing_keys/test_no_private_key_tracked.py",
+      "note": "a PEM block assembled from parts (A characters between key headers), the fixture the tracked-key check must match; fabricated. Reviewed 2026-12-12; nothing to rotate."
+    },
+    {
+      "fingerprint": "ca3d2d3b31fa4cb2",
+      "rule": "SECRET.GENERIC.ASSIGNMENT.001",
+      "path": "tests/unit/repository/release/test_no_private_key_tracked.py",
+      "note": "git history only: the earlier copy of the tracked-key check's assembled fixture, fabricated. Reviewed 2026-12-12; nothing to rotate."
     }
   ]
 }

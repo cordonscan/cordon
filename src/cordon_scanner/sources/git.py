@@ -290,7 +290,36 @@ class GitRepository:
             )
         return found
 
-    def run(self, args: list[str], *, check: bool = True, harden: bool = True) -> str:
+    @staticmethod
+    def recorded_modes(folder: Path) -> dict[str, str]:
+        """`path relative to the folder -> 755 or 644` from git's index, for a folder inside a git working tree; empty when
+        it is not one or git cannot say.
+
+        git records `100755` for an executable file and `100644` otherwise: the same two values as the execute bit gives
+        on a POSIX file system, so a checkout on Windows and one on Linux give the same digest."""
+        try:
+            listing = GitRepository(folder).run(
+                ["ls-files", "--stage", "-z", "--", "."], check=False
+            )
+        except Exception:  # noqa: BLE001  # S2: no record is the 644 of an archive entry with no execute bit
+            return {}
+        modes: dict[str, str] = {}
+        for entry in filter(None, listing.split("\0")):
+            meta, _, path = entry.partition("\t")
+            fields = meta.split()
+            if len(fields) == 3 and path:
+                modes[path] = "755" if fields[0] == "100755" else "644"
+        return modes
+
+    def run(
+        self,
+        args: list[str],
+        *,
+        check: bool = True,
+        harden: bool = True,
+        extra_env: dict[str, str] | None = None,
+        timeout: float = GIT_TIMEOUT,
+    ) -> str:
         """Run one git command safely.
 
         Fixed argv, no shell, bounded time, and repository configuration
@@ -314,15 +343,19 @@ class GitRepository:
                 [self.binary(), *(HARDENING + self.driver_overrides() if harden else ()), *args],
                 cwd=self.root,
                 capture_output=True,
-                timeout=GIT_TIMEOUT,
+                timeout=timeout,
                 check=False,
                 text=False,
-                env=GitRepository._environment(),
+                # Extra variables never re-open what GIT_UNSET closed.
+                env={
+                    **GitRepository._environment(),
+                    **{k: v for k, v in (extra_env or {}).items() if k not in GIT_UNSET},
+                },
             )
         except FileNotFoundError as exc:
             raise SourceError("git could not be executed") from exc
         except subprocess.TimeoutExpired as exc:
-            raise SourceError(f"git {args[0]} timed out after {GIT_TIMEOUT}s") from exc
+            raise SourceError(f"git {args[0]} timed out after {timeout}s") from exc
 
         if check and completed.returncode != 0:
             detail = completed.stderr.decode("utf-8", errors="replace").strip()
@@ -438,9 +471,27 @@ class GitRepository:
         if answered:
             return blob
 
+        # A name the batch protocol cannot carry is not passed to git either: Git for Windows refuses such a name in
+        # `:path`. The index is listed instead and the entry with exactly this name is read by its id.
+        try:
+            listing = self.run(["ls-files", "--stage", "-z"])
+        except (subprocess.TimeoutExpired, FileNotFoundError, SourceError):
+            return None
+        oid = ""
+        for record in listing.split("\0"):
+            meta, _, name = record.partition("\t")
+            parts = meta.split(" ")
+            if name == path and len(parts) == 3 and parts[2] == "0":
+                oid = parts[1]
+                break
+        if not oid:
+            return None
+        return self._blob_by_id(oid)
+
+    def _blob_by_id(self, oid: str) -> bytes | None:
         try:
             completed = subprocess.run(  # noqa: S603 - absolute path, fixed argv, no shell
-                [self.binary(), *HARDENING, "show", f":{path}"],
+                [self.binary(), *HARDENING, "cat-file", "blob", oid],
                 cwd=self.root,
                 capture_output=True,
                 timeout=GIT_TIMEOUT,
@@ -450,9 +501,7 @@ class GitRepository:
             )
         except (subprocess.TimeoutExpired, FileNotFoundError, SourceError):
             return None
-        if completed.returncode != 0:
-            return None
-        return completed.stdout
+        return completed.stdout if completed.returncode == 0 else None
 
     def tree_files(self, rev: str) -> list[str]:
         """Every regular file in a commit's tree, without a working tree.
@@ -478,19 +527,22 @@ class GitRepository:
         answered, blob = self._batch_read(path, rev)
         if answered:
             return blob
+        # A name the batch protocol cannot carry is not passed to git either: Git for Windows refuses such a name in
+        # `rev:path`. The commit's tree is listed instead and the entry with exactly this name is read by its id.
+        if rev.startswith("-"):
+            return None
         try:
-            completed = subprocess.run(  # noqa: S603 - absolute path, fixed argv, no shell
-                [self.binary(), *HARDENING, "show", f"{rev}:{path}"],
-                cwd=self.root,
-                capture_output=True,
-                timeout=GIT_TIMEOUT,
-                check=False,
-                text=False,
-                env=GitRepository._environment(),
-            )
+            listing = self.run(["ls-tree", "-r", "-z", "--full-tree", rev])
         except (subprocess.TimeoutExpired, FileNotFoundError, SourceError):
             return None
-        return completed.stdout if completed.returncode == 0 else None
+        oid = ""
+        for record in listing.split("\0"):
+            meta, _, name = record.partition("\t")
+            parts = meta.split(" ")
+            if name == path and len(parts) == 3 and parts[1] == "blob":
+                oid = parts[2]
+                break
+        return self._blob_by_id(oid) if oid else None
 
     # -- Batched blob reads ----------------------------------------------
 
@@ -589,7 +641,7 @@ class GitRepository:
         self._close_batch()
         self._batch_failed = False
 
-    def __del__(self) -> None:  # pragma: no cover - interpreter teardown
+    def __del__(self) -> None:  # pragma: no cover - runs only at interpreter teardown
         with contextlib.suppress(Exception):
             self._close_batch()
 
@@ -717,7 +769,6 @@ class GitIndexSource:
         about whether a staged file exists.
         """
         root = root.resolve()
-        seen: set[str] = set()
         # Paths are relative to the repository root; the walker yields paths
         # relative to the scan target. Rebasing is what makes `scan sub
         # --staged` work at all -- without it the intersection was empty and a
@@ -728,9 +779,8 @@ class GitIndexSource:
             if prefix and not path.startswith(prefix):
                 continue
             relative = path[len(prefix) :] if prefix else path
-            if not relative or relative in seen:
+            if not relative:
                 continue
-            seen.add(relative)
             if walker.is_excluded(relative):
                 continue
             real = root / relative

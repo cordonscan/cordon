@@ -49,3 +49,17 @@ class TestPublicMirrors:
         implementation = EcosystemRegistry.get(ecosystem)
         assert implementation is not None
         assert implementation.is_registry_host(url)
+
+
+class TestEveryRegistryHostIsDeclared:
+    def test_the_extension_marketplaces_are_the_vscode_registry_hosts(self) -> None:
+        implementation = EcosystemRegistry.get("vscode")
+        assert implementation is not None
+        assert implementation.registry_hosts == {
+            "open-vsx.org",
+            "openvsx.eclipsecontent.org",
+            "marketplace.visualstudio.com",
+        }
+        for host in implementation.registry_hosts:
+            assert implementation.is_registry_host(f"https://{host}/extension/x")
+        assert not implementation.is_registry_host("https://open-vsx.org.example.com/x")

@@ -23,6 +23,8 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import ssl
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -31,7 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, ClassVar, Final
 
 from cordon_scanner.foundation.files.atomic import AtomicFile
 from cordon_scanner.foundation.files.seal import LocalSeal
@@ -50,6 +52,7 @@ MAX_CHANGES: Final = 3000
 `advisories sync`, which takes the whole export at once."""
 MAX_RECORD_BYTES: Final = 1 << 20
 TIMEOUT: Final = 8.0
+RETRY_WAITS: Final = (0.5, 2.0)  # seconds before the second and third try
 RECHECK_SECONDS: Final = 15 * 60
 """A refresh this recent is current enough; the next scan within it makes no request."""
 ONLY_IDS: Final[dict[str, str]] = {"GIT": "MAL-"}
@@ -73,6 +76,10 @@ class OsvDeltaError(RuntimeError):
     pass
 
 
+class _Transient(OsvDeltaError):
+    """A connection that failed or timed out: worth one more try."""
+
+
 @dataclass(frozen=True)
 class DeltaResult:
     through: float
@@ -83,6 +90,18 @@ class DeltaResult:
 
 class OsvDelta:
     """The incremental refresh: what changed since, as an overlay on the database."""
+
+    _context: ClassVar[ssl.SSLContext | None] = None
+    _context_lock: ClassVar[threading.Lock] = threading.Lock()
+
+    @classmethod
+    def tls(cls) -> ssl.SSLContext:
+        """The TLS context every fetch of a refresh shares, made once and on the calling thread: building one loads the
+        system certificates, which is slow, and on Windows crashed the interpreter when eight threads did it at once."""
+        with cls._context_lock:
+            if cls._context is None:
+                cls._context = ssl.create_default_context()
+            return cls._context
 
     @staticmethod
     def state_dir() -> Path:
@@ -143,14 +162,31 @@ class OsvDelta:
 
     @staticmethod
     def _get(path: str, *, byte_range: tuple[int, int] | None = None, limit: int) -> bytes:
-        from cordon_scanner.intel.advisories.osv_import import OSV_HOST, USER_AGENT
+        """One request, tried again after a connection that failed or timed out.
+
+        A busy machine or network can time out one TLS handshake among dozens of parallel ones;
+        that alone must not leave an ecosystem's advisories stale. An HTTP error, an oversized
+        answer or a third failure is final."""
+        for wait in RETRY_WAITS:
+            try:
+                return OsvDelta._get_once(path, byte_range=byte_range, limit=limit)
+            except _Transient:
+                time.sleep(wait)
+        return OsvDelta._get_once(path, byte_range=byte_range, limit=limit)
+
+    @staticmethod
+    def _get_once(path: str, *, byte_range: tuple[int, int] | None, limit: int) -> bytes:
+        from cordon_scanner.intel.advisories.osv_import import OSV_HOST
+        from cordon_scanner.version import USER_AGENT
 
         url = f"https://{OSV_HOST}/{path}"
         headers = {"User-Agent": USER_AGENT}
         if byte_range is not None:
             headers["Range"] = f"bytes={byte_range[0]}-{byte_range[1]}"
         request = urllib.request.Request(url, headers=headers)
-        opener = urllib.request.build_opener(NoRedirects)
+        opener = urllib.request.build_opener(
+            NoRedirects, urllib.request.HTTPSHandler(context=OsvDelta.tls())
+        )
         try:
             with opener.open(request, timeout=TIMEOUT) as response:
                 body = Download.read(response, limit + 1, budget=TIMEOUT * 4)
@@ -160,7 +196,7 @@ class OsvDelta:
                 return b""
             raise OsvDeltaError(f"HTTP {exc.code} from OSV") from exc
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
-            raise OsvDeltaError(f"OSV could not be reached ({NetworkFailure.reason(exc)})") from exc
+            raise _Transient(f"OSV could not be reached ({NetworkFailure.reason(exc)})") from exc
         if len(body) > limit:
             raise OsvDeltaError("a response from OSV was larger than expected")
         return bytes(body)
@@ -225,6 +261,7 @@ class OsvDelta:
         upserts: dict[str, list[dict[str, Any]]] = dict(state.get("upsert", {}) or {})
         withdrawn: set[str] = {str(i) for i in state.get("withdraw", ())}
         ids = list(dict.fromkeys(record_id for _, record_id in changes))
+        OsvDelta.tls()
         with ThreadPoolExecutor(max_workers=8) as pool:
             records = list(pool.map(lambda i: OsvDelta._record(osv_name, i), ids))
         for record_id, record in zip(ids, records, strict=True):

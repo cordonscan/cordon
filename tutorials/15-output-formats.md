@@ -1,6 +1,14 @@
 # 15 · Output formats
 
-> **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/Threx-code/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
+> **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
+
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+learned: Write several report formats from one scan
+learned: Feed SARIF and other tools' formats
+learned: Render a saved result again, and produce an SBOM and an inventory
+-->
 
 One scan, any number of renderings. Pick by audience.
 
@@ -18,30 +26,42 @@ One scan, any number of renderings. Pick by audience.
 ## Emit several at once
 
 ```
-   cordon-scanner scan . \
-       -f text \                        # to the terminal for the human
-       -f sarif:cordon.sarif \          # to a file for code-scanning
-       -f json:cordon.json              # to a file for your own tooling
-
-   --output/-o writes a single format to a file; :PATH does the same inline and
-   is repeatable, so prefer -f FMT:PATH when emitting more than one.
+  ┌─ EMIT SEVERAL AT ONCE ───────────────────────────────────────────────────────┐
+  │ cordon-scanner scan . \                                                      │
+  │     -f text \                        # to the terminal for the human         │
+  │     -f sarif:cordon.sarif \          # to a file for code-scanning           │
+  │     -f json:cordon.json              # to a file for your own tooling        │
+  │                                                                              │
+  │ --output/-o writes a single format to a file; :PATH does the same inline and │
+  │ is repeatable, so prefer -f FMT:PATH when emitting more than one.            │
+  └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
 
-## Two formats for somebody else's tooling
+## Formats for somebody else's tooling
 
 ```
-   codeclimate   GitLab Code Quality. The only report GitLab renders inline on
-                 every plan -- its security dashboards are a licensed feature,
-                 this is not. Findings appear in the merge request against the
-                 lines they touch.
-
-   vex           CycloneDX VEX. An SBOM says what is in the artefact; a VEX
-                 says which of its vulnerabilities apply. With --reachability,
-                 a transitive dependency your code does not import is recorded
-                 as not_affected / code_not_reachable, so a consumer's tooling
-                 can drop what you have already ruled out instead of raising it
-                 again in their inbox.
+  ┌─ FORMATS FOR SOMEBODY ELSE'S TOOLING ────────────────────────────────────────────┐
+  │ codeclimate   GitLab Code Quality. The only report GitLab renders inline on      │
+  │               every plan -- its security dashboards are a licensed feature,      │
+  │               this is not. Findings appear in the merge request against the      │
+  │               lines they touch.                                                  │
+  │                                                                                  │
+  │ vex           CycloneDX VEX. An SBOM says what is in the artefact; a VEX         │
+  │               says which of its vulnerabilities apply. With --reachability,      │
+  │               a transitive dependency your code does not import is recorded      │
+  │               as not_affected / code_not_reachable, so a consumer's tooling      │
+  │               can drop what you have already ruled out instead of raising it     │
+  │               again in their inbox.                                              │
+  │                                                                                  │
+  │ statement     the scan as an in-toto statement (scan/v1 record): the document    │
+  │               `--upload` signs. Checked against its schema before it is written; │
+  │               nothing is written for one that does not pass.                     │
+  │                                                                                  │
+  │ facts         facts/v1: what a scan found out about a package, as counts and     │
+  │               names from closed lists. Carries no text the package wrote: no     │
+  │               path, file name, message, evidence or host name.                   │
+  └──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ```yaml
@@ -65,28 +85,36 @@ restating them, which is what the specification calls an independent VEX.
 ## Render again later — no re-scan
 
 ```
-   scan once, keep the JSON            then re-render, offline, any time
-   ───────────────────────            ───────────────────────────────
-   scan . -f json:result.json    ──▶  report convert  result.json  -f markdown
-                                        report convert  result.json  -f sarif
+  ┌─ SCAN ONCE, RENDER MANY TIMES ──────────────────────────────────────────────────┐
+  │ ┌─ 1  SCAN ONCE, KEEP THE JSON ───┐  ┌─ 2  RE-RENDER, OFFLINE, ANY TIME ──────┐ │
+  │ │ scan . -f json:result.json      │  │ report convert result.json -f markdown │ │
+  │ │                                 │  │ report convert result.json -f sarif    │ │
+  │ └─────────────────────────────────┘  └────────────────────────────────────────┘ │
+  └─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## The bill of materials
 
 ```
-   cordon-scanner sbom generate .        CycloneDX or SPDX, from the RESOLVED graph
+  ┌─ THE BILL OF MATERIALS ──────────────────────────────────────────────────────────┐
+  │ cordon-scanner sbom generate .        CycloneDX or SPDX, from the RESOLVED graph │
+  └──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ```
-   The SBOM is reconciled against the graph Cordon actually resolved — not a
-   separate parse that could quietly disagree with what was scanned.
+  ┌─ THE BILL OF MATERIALS ───────────────────────────────────────────────────┐
+  │ The SBOM is reconciled against the graph Cordon actually resolved — not a │
+  │ separate parse that could quietly disagree with what was scanned.         │
+  └───────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Inventory — "what does Cordon think this repo is?"
 
 ```
-   cordon-scanner inventory .            languages, manifests, lockfiles, CI files,
-   cordon-scanner inventory . -f json    and the evidence for each call
+  ┌─ INVENTORY — "WHAT DOES CORDON THINK THIS REPO IS?" ─────────────────────────────┐
+  │ cordon-scanner inventory .            languages, manifests, lockfiles, CI files, │
+  │ cordon-scanner inventory . -f json    and the evidence for each call             │
+  └──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 Next: **[16 · The sandbox](16-the-sandbox.md)** — the one component that runs

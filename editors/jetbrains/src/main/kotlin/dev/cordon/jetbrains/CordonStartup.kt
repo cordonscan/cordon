@@ -11,6 +11,7 @@ import com.intellij.util.Alarm
 /** On opening a trusted project: check the scanner is installed, scan, and rescan after saves. */
 class CordonStartup : ProjectActivity {
     override suspend fun execute(project: Project) {
+        PluginInstallWatch.register()
         val service = project.service<CordonProjectService>()
         val version = Scanner.version(CordonSettings.get().executable)
         if (version == null) {

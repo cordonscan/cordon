@@ -19,6 +19,7 @@ from pathlib import Path
 
 from cordon_scanner.foundation.errors import ConfigError, ExitCode
 from cordon_scanner.foundation.network.downloads import Download
+from cordon_scanner.foundation.network.failures import NetworkFailure
 from cordon_scanner.foundation.network.redirects import NoRedirects
 from cordon_scanner.version import PROGRAM
 
@@ -73,6 +74,7 @@ class PolicyCommand:
                     Download.read(response, MAX_BYTES),
                 )
         except urllib.error.HTTPError as exc:
+            NetworkFailure.release(exc)
             return int(exc.code), dict(exc.headers), b""
 
     @classmethod
@@ -81,6 +83,7 @@ class PolicyCommand:
     ) -> int:
         from cordon_scanner.cloud.agent.collection_status import STORE_FOLDER
         from cordon_scanner.cloud.agent.device_runtime import DeviceRuntime
+        from cordon_scanner.cloud.agent.device_signing import DeviceSigning
         from cordon_scanner.cloud.auth import CloudAuth
         from cordon_scanner.cloud.bundle_chain import BundleError, BundleRefused
         from cordon_scanner.cloud.bundle_puller import BundlePuller
@@ -115,7 +118,16 @@ class PolicyCommand:
             store=store,
         )
         runtime.resume(now or datetime.now(UTC))
-        puller = BundlePuller(args.url, fetch or cls.fetch, store)  # type: ignore[arg-type]
+        directory = Path(args.store) if args.store else CloudAuth.config_dir() / STORE_FOLDER
+        puller = BundlePuller(
+            args.url,
+            fetch or cls.fetch,  # type: ignore[arg-type]
+            store,
+            root_public=root,
+            delegation=delegation,
+            tenant=args.tenant,
+            device_key=DeviceSigning.ensure(directory),
+        )
         try:
             state = puller.pull(runtime, now or datetime.now(UTC))
         except BundleRefused as exc:
@@ -131,5 +143,17 @@ class PolicyCommand:
                 "pin", "delegation", json.dumps(delegation, sort_keys=True).encode(), issued
             )
             store.put_blob("pin", "tenant", args.tenant.encode("utf-8"), issued)
-        print(f"policy bundle: {state}")
+        lost = puller.device_refusal()
+        if lost:
+            print(f"{PROGRAM}: device decider delegation refused: {lost}", file=sys.stderr)
+        refused = puller.refusal()
+        if refused:
+            print(
+                f"{PROGRAM}: decision delegation refused: {refused}; the one held is kept",
+                file=sys.stderr,
+            )
+        print(
+            f"policy bundle: {state}"
+            + (f"; decision delegation refused: {refused}" if refused else "")
+        )
         return int(ExitCode.CLEAN) if state != "unreachable" else int(ExitCode.SCANNER_ERROR)

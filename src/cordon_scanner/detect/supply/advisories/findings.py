@@ -79,6 +79,14 @@ Deliberately exact: a prerelease of `security` on a three-part version, which
 is the form npm publishes and not something a project picks. `1.2.3-security.1`
 or `2.0.0-security-fix` is somebody's own release and is matched as normal."""
 
+ANALYSIS_MALICIOUS_RULE = "MALWARE.ANALYSIS.BEHAVIOUR.001"
+"""Cordon's isolated analysis service ran this exact release twice, on independent hosts, and both runs saw the same
+malicious behaviour. Believed only after its signature, epoch, binding and revocations verified
+(`intel/analysis/trust`). High, so the default gate blocks."""
+
+ANALYSIS_SUSPICIOUS_RULE = "SUSPECT.ANALYSIS.BEHAVIOUR.001"
+"""The analysis service saw behaviour worth a look but not a malicious verdict. Medium: shown, below the default gate."""
+
 PROVISIONAL_RULE = "SUSPECT.DEPENDENCY.PROVISIONAL.001"
 """This exact version is HELD FOR REVIEW by Cordon's feed: one signal flagged it minutes ago, and a
 second signal or a person has not yet confirmed or cleared it (`FeedStore.read_provisional`).
@@ -266,12 +274,14 @@ class AdvisoryFinding:
 
         malicious = advisory.malicious
         rule_id = MALICIOUS_RULE if malicious else VULNERABLE_RULE
+        if malicious and (advisory.identifier or "").startswith("cordon-analysis:"):
+            # Only the analysis gate lets an id with this prefix through, and only with the signed record's own
+            # digest after it, so the id here names a verified sandbox verdict.
+            return cls._analysis_finding(dependency, advisory, ctx)
         confidence = Confidence.HIGH if advisory.is_range else Confidence.CONFIRMED
-        if advisory.matched_through == "upstream":
+        if advisory.matched_through in ("upstream", "nvd"):
             # The record names the package's upstream, which its ecosystem names exactly: one
-            # step from the package, and a build may carry a patch the upstream did not.
-            confidence = Confidence.HIGH
-        elif advisory.matched_through == "nvd":
+            # step from the package, and a build may carry a patch the upstream did not. Or it is
             # NVD's record for the CPE product a curated mapping names, by NVD's own range.
             confidence = Confidence.HIGH
         elif advisory.matched_through in ("inferred", "nvd-inferred"):
@@ -378,6 +388,77 @@ class AdvisoryFinding:
             severity = Severity.MEDIUM
         return bundled_in_extension, go_minimum, in_test_fixture, maintainers_only, severity
 
+    @classmethod
+    def _analysis_finding(
+        cls, dependency: Dependency, advisory: AdvisoryRecord, ctx: ScanContext
+    ) -> Finding:
+        """A release the isolated analysis service condemned on two agreeing runs."""
+        return cls.analysis_finding(
+            dependency,
+            ctx,
+            rule_id=ANALYSIS_MALICIOUS_RULE,
+            identifier=advisory.identifier or "",
+            summary=advisory.summary,
+        )
+
+    @classmethod
+    def analysis_finding(
+        cls,
+        dependency: Dependency,
+        ctx: ScanContext,
+        *,
+        rule_id: str,
+        identifier: str,
+        summary: str,
+    ) -> Finding:
+        malicious = rule_id == ANALYSIS_MALICIOUS_RULE
+        severity = Severity.HIGH if malicious else Severity.MEDIUM
+        confidence = Confidence.HIGH if malicious else Confidence.MEDIUM
+        what = (
+            "was run twice in Cordon's isolated analysis service, on independent hosts, and both runs saw "
+            "malicious behaviour"
+            if malicious
+            else "showed suspicious behaviour when Cordon's isolated analysis service ran it"
+        )
+        return Finding(
+            rule_id=rule_id,
+            category=Category.MALICIOUS if malicious else Category.SUSPICIOUS,
+            severity=severity,
+            confidence=confidence,
+            message=(
+                f"{dependency.name} {dependency.version} {what} ({identifier[:40]}). "
+                f"{summary.strip()[:300]} The verdict is signed by the analysis service and was verified "
+                f"on this machine before use."
+            ).strip(),
+            remediation=(
+                f"Remove {dependency.name} {dependency.version} and pin a version the verdict does not name. "
+                f"Treat every machine that installed it as compromised and rotate the credentials it could reach."
+                if malicious
+                else f"Review {dependency.name} {dependency.version} before installing it; pin the previous "
+                f"version if in doubt."
+            ),
+            location=Location(
+                path=dependency.declared_in or dependency.project or ".",
+                package=dependency.purl,
+                project=dependency.project,
+            ),
+            evidence=Evidence(
+                kind=EvidenceKind.GRAPH,
+                match_hash=Evidence.hash_bytes(
+                    f"{rule_id}:{identifier}:{dependency.purl}".encode()
+                ),
+                redaction=RedactionMode.NONE,
+            ),
+            explanation=Explanation(
+                summary=f"{dependency.name} {dependency.version}: {what}",
+                matched_rule=rule_id,
+            ),
+            risk=ctx.scorer.score(severity, confidence),
+            detector="analysis",
+            references=(),
+            capabilities=(),
+        )
+
     @staticmethod
     def _message_and_remediation(
         advice: Callable[[Dependency], str],
@@ -394,7 +475,7 @@ class AdvisoryFinding:
             message = (
                 f"{dependency.name} {dependency.version} is a known-malicious release. "
                 f"{advisory.summary} This is an exact match against a recorded "
-                f"incident, not a heuristic."
+                f"incident{f' ({advisory.identifier})' if advisory.identifier else ''}, not a heuristic."
             )
             remediation = (
                 f"Remove {dependency.name} {dependency.version} and pin a version the "
@@ -527,6 +608,8 @@ class AdvisoryFinding:
 
 
 __all__ = [
+    "ANALYSIS_MALICIOUS_RULE",
+    "ANALYSIS_SUSPICIOUS_RULE",
     "EXPLOITED_RULE",
     "MALICIOUS_RULE",
     "PLACEHOLDER_RULE",

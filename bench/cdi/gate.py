@@ -7,7 +7,9 @@ Scanning is not done here: both sides of every set are scanned the way every A/B
 the two `scans.jsonl` per set. That keeps the decision reproducible from archived files alone
 (CDI §9.12).
 
-The spec names the candidate, the policy and every set:
+The spec names the candidate, the policy and every set. A candidate may instead name its `pair`
+(`{"class": "content", "area": "npm"}`): the policy is then that pair's own registered one
+(`class_policies.py`), and a pair that is not listed is refused.
 
     {"candidate_id": "...", "policy": {...} | "path/to/policy.json",
      "sets": [{"name": "pypi-halfA", "kind": "malware", "area": "pypi", "split": "dev",
@@ -38,6 +40,7 @@ import json
 import math
 import sys
 from collections.abc import Collection
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +48,7 @@ from bench.cdi.claims import ClaimRefused, Claims
 from bench.cdi.lineage import Lineage
 from bench.cdi.preregistration import Preregistration
 from bench.cdi.rule_prefixes import RulePrefixes
+from bench.cdi.seal_log import SealLog
 
 SCHEMA_VERSION = "1.0.0"
 DEFAULT_POLICY: dict[str, Any] = {
@@ -59,6 +63,16 @@ DEFAULT_POLICY: dict[str, Any] = {
     "min_benign_n_for_bar": 740,
 }
 Z = 1.96
+#: The five slices a candidate is run on, and the kind of set each takes (None: either).
+SLICES: dict[str, str | None] = {
+    "dev": None,
+    "validation": None,
+    "held_benign": "benign",
+    "held_malicious": "malware",
+    "adversarial": "malware",
+}
+#: The share of its dev recall a candidate must keep on the adversarial set.
+ADVERSARIAL_RETAINED_MIN = 0.8
 
 
 class Gate:
@@ -86,7 +100,7 @@ class Gate:
     @staticmethod
     def blocked(row: dict[str, Any] | None) -> bool:
         """What a user sees: the default gate's exit status. A failed scan is not a block."""
-        return bool(row) and row.get("exit") == 1
+        return row is not None and row.get("exit") == 1
 
     @staticmethod
     def incomplete(row: dict[str, Any] | None) -> bool:
@@ -98,9 +112,9 @@ class Gate:
 
     @staticmethod
     def malware_class_block(row: dict[str, Any] | None) -> bool:
-        """A benign unit blocked for malware, not only for a leaked secret or a policy finding (the
-        owner's ruling: SECRET.* and policy-only blocks are reported apart)."""
-        if not Gate.blocked(row):
+        """A benign unit blocked for malware, not only for a leaked secret or a policy finding (SECRET.*
+        and policy-only blocks are reported apart)."""
+        if row is None or not Gate.blocked(row):
             return False
         findings = row.get("findings") or []
         serious = [f for f in findings if len(f) > 1 and f[1] in ("high", "critical")]
@@ -128,8 +142,118 @@ class Gate:
         return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
     @staticmethod
+    def timing(
+        given: dict[str, Any], policy: dict[str, Any], metrics: dict[str, Any]
+    ) -> tuple[str, str]:
+        """The timing records of the paired rescans (`bench/cdi/timing.py`, built by the loop): the candidate's total scan time over the
+        base's, on the units both ran, may not exceed `max_ratio`, and it may not time out more units than the base. A set whose record
+        was refused (not at equal load, not measured by the scan) fails: a time that cannot be compared is not a pass."""
+        records = {name: v for name, v in given.get("sets", {}).items() if v}
+        metrics["timing"] = records
+        if not records:
+            return "not_applicable", "no unit was rescanned, so there is nothing to time"
+        problems: list[str] = []
+        worst = 0.0
+        for name, entry in sorted(records.items()):
+            if "refused" in entry:
+                problems.append(f"{name}: {entry['refused']}")
+                continue
+            record = entry["record"]
+            worst = max(worst, record["ratio_of_sums"])
+            if record["ratio_of_sums"] > given["max_ratio"]:
+                problems.append(
+                    f"{name}: scans took {record['ratio_of_sums']:.2f} times as long, over {given['max_ratio']:.2f}"
+                )
+            extra = record["candidate"]["timeouts"] - record["base"]["timeouts"]
+            if extra > policy["new_timeouts_max"]:
+                problems.append(f"{name}: {extra} more units hit the timeout")
+        if problems:
+            return "fail", "; ".join(problems)
+        return (
+            "pass",
+            f"candidate over base, ratio of the sums of scan times {worst:.2f} on {len(records)} sets",
+        )
+
+    HELD_SPLITS = ("held", "sealed")
+
+    @staticmethod
+    def sealed_looks(
+        sets: list[dict[str, Any]],
+        given: dict[str, Any] | None,
+        metrics: dict[str, Any],
+        now: Any = None,
+    ) -> tuple[str, str]:
+        """A held or sealed set is scored only with its look in the seal log (`bench/cdi/seal_log.py`): the log's chain holds, no
+        set it names is overdue for a re-seal, and each held or sealed set the run scores has a look recorded for this run. The
+        number of looks at each set is stated with the result."""
+        when = datetime.fromisoformat(now) if isinstance(now, str) else (now or datetime.now(UTC))
+        held = sorted({str(s["name"]) for s in sets if s.get("split") in Gate.HELD_SPLITS})
+        if not held:
+            return "not_applicable", "no held or sealed set is scored"
+        path, run = (given or {}).get("path"), (given or {}).get("run")
+        if not path or not run:
+            return (
+                "fail",
+                f"{', '.join(held)} scored with no seal log and no run named: every look is counted",
+            )
+        problems = SealLog.verify(path)
+        if problems:
+            return "fail", f"the seal log's chain is broken: {problems[0]}"
+        unlogged = [name for name in held if not SealLog.looked_for(path, name, str(run))]
+        late = [name for name in SealLog.overdue(path, when) if name in held]
+        metrics["sealed_looks"] = {name: SealLog.looks(path, name) for name in held}
+        if unlogged:
+            return "fail", f"no look is recorded for run {run} at: {', '.join(unlogged)}"
+        if late:
+            return "fail", f"not re-sealed within {SealLog.RESEAL_DAYS} days: {', '.join(late)}"
+        counts = ", ".join(f"{name} {n}" for name, n in sorted(metrics["sealed_looks"].items()))
+        return "pass", f"looks recorded; looks so far: {counts}"
+
+    @staticmethod
+    def pack_time(given: dict[str, Any], metrics: dict[str, Any]) -> tuple[str, str]:
+        """The candidate pack, run over the scanner's calibration corpus by the scanner's own `PackTime.problem`: a pack the scanner
+        would refuse to run for time is rejected here, with the scanner's reason, before it is ever delivered."""
+        from cordon_scanner.rules.loader import RuleLoader
+        from cordon_scanner.rules.pack_time import PackTime
+
+        why = PackTime.problem(RuleLoader().load_file(given["pack"]))
+        metrics["pack_time"] = {"pack": Path(given["pack"]).name, "over_budget": why is not None}
+        if why is not None:
+            return "fail", f"the scanner would not run this pack: {why}"
+        return "pass", "its rules fit the scanner's time budget on the calibration corpus"
+
+    @staticmethod
+    def stages(
+        given: dict[str, Any], gates: dict[str, tuple[str, str]], metrics: dict[str, Any]
+    ) -> tuple[str, str]:
+        """The stages a candidate passes in order (`bench/cdi/stages.py`): the pre-test and, if the loop has them, the shadow and
+        rollback rates, the gates above as the gate stage, and the latest kill-switch drill. The first stage that stops it is
+        recorded in the metrics and fails this gate."""
+        from datetime import datetime
+
+        from bench.cdi.stages import Stages
+
+        failing = [f"{name}: {v[1]}" for name, v in gates.items() if v[0] == "fail"]
+        now = datetime.fromisoformat(given["now"]) if given.get("now") else None
+        record = Stages.run(
+            {k: (int(v[0]), int(v[1])) for k, v in (given.get("rates") or {}).items()},
+            given.get("drill"),
+            now,
+            {"gate": "; ".join(failing) or None},
+        )
+        metrics["stages"] = record
+        if record["stopped_at"] is None:
+            return "pass", "passed " + ", ".join(record["passed"])
+        return "fail", f"stopped at {record['stopped_at']}: {record['reason']}"
+
+    @staticmethod
     def evaluate(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         policy = spec.get("policy") or DEFAULT_POLICY
+        pair = spec.get("pair")
+        if pair is not None:
+            from bench.cdi.class_policies import ClassPolicies
+
+            policy = ClassPolicies.policy(str(pair.get("class")), str(pair.get("area")))
         if isinstance(policy, str):
             policy = json.loads(Path(policy).read_text(encoding="utf-8"))
         policy = {**DEFAULT_POLICY, **policy}
@@ -304,6 +428,25 @@ class Gate:
                 gates["claim"] = ("pass", short or "held-out split meets the plan sizes")
             except ClaimRefused as refused:
                 gates["claim"] = ("fail", "; ".join(refused.reasons))
+        if spec.get("slices"):
+            gates["slices"] = Gate.slices(spec, metrics)
+        if spec.get("timing") is not None:
+            gates["timing"] = Gate.timing(spec["timing"], policy, metrics)
+        gates["sealed_looks"] = Gate.sealed_looks(
+            spec["sets"], spec.get("seal_log"), metrics, spec.get("now")
+        )
+        if spec.get("pack_time") is not None:
+            gates["pack_time"] = Gate.pack_time(spec["pack_time"], metrics)
+        if spec.get("adversarial") is not None:
+            verdict = spec["adversarial"]
+            metrics["adversarial"] = verdict
+            gates["adversarial"] = (
+                "pass" if verdict.get("accepted") else "fail",
+                "; ".join(verdict.get("reasons") or [])
+                or f"keeps its catch under every transform over {verdict.get('caught', 0)} texts",
+            )
+        if spec.get("stages") is not None:
+            gates["stages"] = Gate.stages(spec["stages"], gates, metrics)
         outcome = "reject" if any(v[0] == "fail" for v in gates.values()) else "shadow"
         run = {
             "schema_version": SCHEMA_VERSION,
@@ -325,13 +468,59 @@ class Gate:
             "policy_id": policy["policy_id"],
             "gates": {k: {"result": v[0], "reason": v[1]} for k, v in gates.items()},
             # A pass earns SHADOW, never blocking: promotion to blocking needs the shadow period and a
-            # team approval (owner decision, 2026-10-22).
+            # team approval.
             "outcome": outcome,
             "approver": policy["policy_id"],
             # Binds the decision to the exact evaluation it was drawn from.
             "evaluation_run_sha256": hashlib.sha256(Gate.canonical(run)).hexdigest(),
         }
         return run, decision
+
+    @staticmethod
+    def slices(spec: dict[str, Any], metrics: dict[str, Any]) -> tuple[str, str]:
+        """The slice run: the candidate is judged on dev, validation, held-out benign, held-out malicious and the adversarial
+        set (its malware rewritten by the transforms, scanned like any other set), each named in the spec as the set's
+        `slice`. A slice with no set is insufficient evidence, never a pass; a set in the wrong kind of slice is a failure;
+        and the adversarial set must keep `ADVERSARIAL_RETAINED_MIN` of the recall the dev sets show."""
+        found: dict[str, dict[str, int]] = {}
+        wrong: list[str] = []
+        for s in spec["sets"]:
+            name = s.get("slice")
+            if name is None:
+                continue
+            if name not in SLICES:
+                wrong.append(f"{s['name']}: unknown slice {name!r}")
+                continue
+            needs = SLICES[name]
+            if needs is not None and s["kind"] != needs:
+                wrong.append(f"{s['name']}: slice {name} takes {needs} sets, not {s['kind']}")
+            entry = metrics["sets"][s["name"]]
+            slot = found.setdefault(name, {"sets": 0, "n": 0, "blocked_on": 0})
+            slot["sets"] += 1
+            slot["n"] += entry["n"]
+            slot["blocked_on"] += entry.get("blocked_on", 0)
+        metrics["slices"] = found
+        if wrong:
+            return "fail", "; ".join(wrong)
+        missing = sorted(set(SLICES) - set(found))
+        if missing:
+            return "insufficient", "no set for the slices: " + ", ".join(missing)
+        dev, adversarial = found["dev"], found["adversarial"]
+        if not dev["n"] or not adversarial["n"]:
+            return "insufficient", "the dev or the adversarial slice has no units"
+        dev_recall = dev["blocked_on"] / dev["n"]
+        adversarial_recall = adversarial["blocked_on"] / adversarial["n"]
+        if adversarial_recall < ADVERSARIAL_RETAINED_MIN * dev_recall:
+            return (
+                "fail",
+                f"adversarial recall {adversarial['blocked_on']}/{adversarial['n']} is below "
+                f"{ADVERSARIAL_RETAINED_MIN:.0%} of dev recall {dev['blocked_on']}/{dev['n']}",
+            )
+        return (
+            "pass",
+            f"all five slices run; adversarial recall {adversarial['blocked_on']}/{adversarial['n']} "
+            f"against dev {dev['blocked_on']}/{dev['n']}",
+        )
 
     @staticmethod
     def canonical(document: dict[str, Any]) -> bytes:

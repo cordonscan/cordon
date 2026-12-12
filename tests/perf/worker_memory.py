@@ -28,15 +28,25 @@ from typing import ClassVar
 from support import ROOT
 
 
+class NoProcFilesystem(RuntimeError):
+    """The machine has no /proc with per-process memory rollups (macOS, Windows): no measurement is taken."""
+
+
 class WorkerMemory:
     CASES: ClassVar[Path] = ROOT / "tests" / "conformance" / "cases"
     INTERVAL: ClassVar[float] = 0.05
+    #: Where the per-process files are read; a machine without them refuses the measurement by name.
+    PROC: ClassVar[Path] = Path("/proc")
 
-    @staticmethod
-    def children(pid: int) -> list[int]:
+    @classmethod
+    def has_proc(cls) -> bool:
+        return (cls.PROC / "self" / "smaps_rollup").is_file()
+
+    @classmethod
+    def children(cls, pid: int) -> list[int]:
         """Every descendant of `pid`, read from /proc."""
         parents: dict[int, list[int]] = {}
-        for entry in Path("/proc").iterdir():
+        for entry in cls.PROC.iterdir():
             if not entry.name.isdigit():
                 continue
             try:
@@ -52,11 +62,11 @@ class WorkerMemory:
                 frontier.append(child)
         return out
 
-    @staticmethod
-    def rollup(pid: int) -> dict[str, int] | None:
+    @classmethod
+    def rollup(cls, pid: int) -> dict[str, int] | None:
         """Rss, Pss and the unique set (private clean + private dirty) of one process, in kB."""
         try:
-            text = Path(f"/proc/{pid}/smaps_rollup").read_text(encoding="ascii")
+            text = (cls.PROC / str(pid) / "smaps_rollup").read_text(encoding="ascii")
         except OSError:
             return None
         values = {}
@@ -70,11 +80,11 @@ class WorkerMemory:
             "uss_kb": values.get("Private_Clean", 0) + values.get("Private_Dirty", 0),
         }
 
-    @staticmethod
-    def name(pid: int) -> str:
+    @classmethod
+    def name(cls, pid: int) -> str:
         try:
             return (
-                Path(f"/proc/{pid}/cmdline")
+                (cls.PROC / str(pid) / "cmdline")
                 .read_bytes()
                 .replace(b"\0", b" ")
                 .decode(errors="replace")[:80]
@@ -84,6 +94,10 @@ class WorkerMemory:
 
     @classmethod
     def measure(cls, jobs: int) -> dict:
+        if not cls.has_proc():
+            raise NoProcFilesystem(
+                f"no {cls.PROC}/self/smaps_rollup here: a worker's unique memory is read only on Linux"
+            )
         with tempfile.TemporaryDirectory() as tmp:
             tree = Path(tmp) / "tree"
             shutil.copytree(cls.CASES, tree)

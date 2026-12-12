@@ -40,6 +40,9 @@ module.exports = { refresh };
 ALONE = "module.exports = (a, b) => a + b;\n"
 LOADS = "const helper = require('./lib/helper');\nmodule.exports = helper;\n"
 
+#: An established package: first published years before any run (the benign gate, `Leakage.benign_reasons`).
+OLD = "2020-01-01T00:00:00Z"
+
 
 class LoopKit:
     @staticmethod
@@ -90,7 +93,16 @@ class TestTheLoopLearnsShipsAndCatches:
             path = LoopKit.tarball(tmp_path, f"ordinary-{j}", LOADS)
             split = "train" if j < 10 else "confirm"
             units.append(
-                Unit(f"l{j}", "legit", "", "npm", "s0", split, LoopKit.facts(scanner, path))
+                Unit(
+                    f"l{j}",
+                    "legit",
+                    "",
+                    "npm",
+                    "s0",
+                    split,
+                    LoopKit.facts(scanner, path),
+                    first_published=OLD,
+                )
             )
 
         run = Distiller(min_families=3, budget=0.5, alpha=0.5).distill(units)

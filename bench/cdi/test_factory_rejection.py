@@ -34,7 +34,7 @@ class Kit:
             evidence="e",
             provenance="p",
             expected_gain="g",
-            benign_lookalikes=[],
+            benign_lookalikes=["a JSON body posted to a documented API"],
             scope="s",
             cost="c",
             train_dataset_digest="sha256:aa",
@@ -96,6 +96,9 @@ class TestACandidateThatFailsAGateIsRejectedWithItsReason:
 class TestCodeIsNotACandidate:
     def test_the_declarative_rule_the_factory_ships_is_accepted(self) -> None:
         assert Kit.make(FILE_EXFIL_RULE_PACK)["lane"] == "rule_pack"
+
+    def test_the_candidate_the_factory_ships_states_all_nine(self) -> None:
+        assert Kit.candidate()["benign_lookalikes"]
 
     @pytest.mark.parametrize("key", ["code", "script", "handler", "python", "run", "on_match"])
     def test_a_rule_pack_carrying_a_key_that_is_not_part_of_a_rule_is_refused(

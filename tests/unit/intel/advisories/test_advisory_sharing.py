@@ -33,3 +33,92 @@ class TestAdvisorySharing:
             )
         assert expected >= 1
         assert counts == [expected] * 32
+
+
+class TestSyncedFilesThisInstallDidNotWrite:
+    def test_a_manifest_that_is_not_a_mapping_records_no_digest(self, tmp_path) -> None:
+        from cordon_scanner.intel.advisories import advisories
+
+        (tmp_path / advisories.DIGESTS_NAME).write_text("[]", encoding="utf-8")
+        assert advisories.AdvisoryFiles._digest_manifest(tmp_path) == {}
+
+    def test_a_synced_file_without_a_manifest_is_refused(self, tmp_path, monkeypatch) -> None:
+        from cordon_scanner.intel.advisories import advisories
+
+        (tmp_path / "npm.json").write_text("{}", encoding="utf-8")
+        # A fresh refusal record, so the refusal never reaches a later scan in this process.
+        monkeypatch.setattr(advisories, "_REFUSED_SYNCED", set())
+        monkeypatch.setattr(
+            advisories.AdvisoryFiles, "user_sync_dir", staticmethod(lambda: tmp_path)
+        )
+        assert advisories.AdvisoryFiles.trusted_user_file("npm.json") is None
+
+    def test_a_synced_file_that_cannot_be_hashed_is_refused(self, tmp_path, monkeypatch) -> None:
+        import json
+
+        from cordon_scanner.intel.advisories import advisories
+
+        (tmp_path / "npm.json").write_text("{}", encoding="utf-8")
+        (tmp_path / advisories.DIGESTS_NAME).write_text(
+            json.dumps({"npm.json": "x"}), encoding="utf-8"
+        )
+        # A fresh refusal record, so the refusal never reaches a later scan in this process.
+        monkeypatch.setattr(advisories, "_REFUSED_SYNCED", set())
+        monkeypatch.setattr(
+            advisories.AdvisoryFiles, "user_sync_dir", staticmethod(lambda: tmp_path)
+        )
+        monkeypatch.setattr(
+            advisories.LocalSeal, "valid", staticmethod(lambda kind, manifest: True)
+        )
+
+        def unreadable(path):
+            raise OSError("unreadable")
+
+        monkeypatch.setattr(advisories.AdvisoryFiles, "digest_of", staticmethod(unreadable))
+        assert advisories.AdvisoryFiles.trusted_user_file("npm.json") is None
+
+
+class TestARefusalIsReportedWhereAndWhileItHolds:
+    """A long-running scanner reports what is refused now, in the directory it reads now."""
+
+    def test_a_refusal_in_another_directory_is_not_reported_here(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        from cordon_scanner.intel.advisories import advisories
+
+        monkeypatch.setattr(advisories, "_REFUSED_SYNCED", set())
+        elsewhere, here = tmp_path / "elsewhere", tmp_path / "here"
+        elsewhere.mkdir()
+        here.mkdir()
+        (elsewhere / "npm.json").write_text("{}", encoding="utf-8")
+        monkeypatch.setattr(
+            advisories.AdvisoryFiles, "user_sync_dir", staticmethod(lambda: elsewhere)
+        )
+        assert advisories.AdvisoryFiles.trusted_user_file("npm.json") is None
+        assert advisories.AdvisoryFiles.refused_synced_files() == ("npm.json",)
+        monkeypatch.setattr(advisories.AdvisoryFiles, "user_sync_dir", staticmethod(lambda: here))
+        assert advisories.AdvisoryFiles.refused_synced_files() == ()
+
+    def test_a_file_refused_and_then_written_by_this_install_is_no_longer_reported(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        import json
+
+        from cordon_scanner.intel.advisories import advisories
+
+        monkeypatch.setattr(advisories, "_REFUSED_SYNCED", set())
+        monkeypatch.setattr(
+            advisories.AdvisoryFiles, "user_sync_dir", staticmethod(lambda: tmp_path)
+        )
+        (tmp_path / "npm.json").write_text("{}", encoding="utf-8")
+        assert advisories.AdvisoryFiles.trusted_user_file("npm.json") is None
+        assert advisories.AdvisoryFiles.refused_synced_files() == ("npm.json",)
+        digest = advisories.AdvisoryFiles.digest_of(tmp_path / "npm.json")
+        (tmp_path / advisories.DIGESTS_NAME).write_text(
+            json.dumps({"npm.json": digest}), encoding="utf-8"
+        )
+        monkeypatch.setattr(
+            advisories.LocalSeal, "valid", staticmethod(lambda kind, manifest: True)
+        )
+        assert advisories.AdvisoryFiles.trusted_user_file("npm.json") == tmp_path / "npm.json"
+        assert advisories.AdvisoryFiles.refused_synced_files() == ()

@@ -1,0 +1,1 @@
+{"critical": {"identity": {"docker-reference": "ghcr.io/cordonscan/cordon"}, "image": {"docker-manifest-digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}, "type": "cosign container image signature"}, "optional": null}

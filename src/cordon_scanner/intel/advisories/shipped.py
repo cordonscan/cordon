@@ -111,13 +111,23 @@ class ShippedAdvisories:
             return []
         if not isinstance(data, list):
             return []
-        return [raw for raw in data if isinstance(raw, dict) and raw.get("name")]
+        from cordon_scanner.intel.analysis.store import AnalysisGate
+
+        # The analysis service's records never come from a database file: a file is indexed once, so a later revocation
+        # could not reach them there. They travel in the feed's own analysis section and are checked on every read.
+        return [
+            raw
+            for raw in data
+            if isinstance(raw, dict) and raw.get("name") and not AnalysisGate.is_analysis(raw)
+        ]
 
     @staticmethod
     def _stream(path: Path) -> Iterator[dict[str, object]]:
         """`_parse`'s records one at a time, for the index build: the file is never held whole."""
+        from cordon_scanner.intel.analysis.store import AnalysisGate
+
         for raw in AdvisoryFiles.stream_records(path):
-            if isinstance(raw, dict) and raw.get("name"):
+            if isinstance(raw, dict) and raw.get("name") and not AnalysisGate.is_analysis(raw):
                 yield raw
 
     @staticmethod

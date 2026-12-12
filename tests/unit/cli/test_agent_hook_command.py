@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import io
 import json
+import tarfile
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, ClassVar
@@ -100,9 +102,21 @@ class Registry:
     @classmethod
     def online(cls, ecosystem: str, name: str, version: str | None) -> PackageArchive:
         cls.asked.append((ecosystem, name, version))
-        return PackageArchive(
-            ecosystem, name, version or "9.9.9", "x.tgz", b"bytes of " + name.encode()
-        )
+        return PackageArchive(ecosystem, name, version or "9.9.9", "x.tgz", cls.body(name))
+
+    @staticmethod
+    def body(name: str) -> bytes:
+        """A small real archive for `name`, the same bytes every time (so its digest can be named in a policy)."""
+        raw = io.BytesIO()
+        with (
+            gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as zipped,
+            tarfile.open(fileobj=zipped, mode="w") as archive,
+        ):
+            text = f"module.exports = {name!r};\n".encode()
+            member = tarfile.TarInfo("package/index.js")
+            member.size = len(text)
+            archive.addfile(member, io.BytesIO(text))
+        return raw.getvalue()
 
     @staticmethod
     def offline(ecosystem: str, name: str, version: str | None) -> PackageArchive:
@@ -169,7 +183,9 @@ class TestAPulledStoreAnswersThroughTheHook:
     def test_a_digest_the_policy_denies_is_denied_once_the_name_resolves(
         self, tmp_path: Path
     ) -> None:
-        store = self.pulled(tmp_path, deny_digest=ArtifactDigests.of_bytes(b"bytes of evil-pkg"))
+        store = self.pulled(
+            tmp_path, deny_digest=ArtifactDigests.of_bytes(Registry.body("evil-pkg"))
+        )
         text = json.dumps(World.hook("Bash", command="pip install evil-pkg==2.0"))
         code, answer, _ = Run.hook(text, store_dir=store, minutes=70, archive=Registry.online)
         assert code == 0 and Run.permission(answer) == "deny"
@@ -185,3 +201,52 @@ class TestAPulledStoreAnswersThroughTheHook:
         text = json.dumps(World.hook("Bash", command="npm install left-pad@1.3.0"))
         _, answer, _ = Run.hook(text, store_dir=tmp_path)
         assert Run.permission(answer) == "deny"
+
+
+class TestASessionStartWithNothingChanged:
+    def test_says_nothing(self, tmp_path: Path, monkeypatch) -> None:
+        from cordon_scanner.cloud.agent.rug_pull import RugPull
+
+        monkeypatch.setattr(RugPull, "sweep", staticmethod(lambda store, hook_input, clock: []))
+        assert AgentHookCommand._session_start({}, T0, tmp_path) == {}
+
+
+class TestTheHookFailsClosedWhenNoDecisionCanBeMade:
+    """An exception escaping the hook exits 1, which Claude Code reads as a hook error and runs the call anyway. Any failure
+    to decide is a denial with a fixed reason and exit 2, never an allow."""
+
+    @staticmethod
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("the policy bundle cannot be read")
+
+    def test_an_install_whose_decision_fails_is_refused(
+        self, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        runtime = World.build(tmp_path, Scan(), DENY)
+        monkeypatch.setattr(runtime[0], "run", self.broken)
+        out, err = io.StringIO(), io.StringIO()
+        code = AgentHookCommand.run(
+            argparse.Namespace(),
+            io.StringIO(json.dumps(World.hook("Bash", command="npm install left-pad@1.3.0"))),
+            out,
+            err,
+            runtime=runtime,
+            clock=T0 + timedelta(minutes=5),
+        )
+        answer = json.loads(out.getvalue())
+        assert (code, Run.permission(answer)) == (2, "deny")
+        assert (
+            answer["hookSpecificOutput"]["permissionDecisionReason"] == AgentHookCommand.UNDECIDED
+        )
+        assert "policy bundle cannot be read" in err.getvalue()
+
+    def test_a_device_runtime_that_fails_to_open_is_refused(
+        self, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setattr(AgentHookCommand, "_device", staticmethod(self.broken))
+        text = json.dumps(World.hook("Bash", command="npm install left-pad@1.3.0"))
+        out, err = io.StringIO(), io.StringIO()
+        code = AgentHookCommand.run(
+            argparse.Namespace(), io.StringIO(text), out, err, store_dir=tmp_path
+        )
+        assert (code, Run.permission(json.loads(out.getvalue()))) == (2, "deny")

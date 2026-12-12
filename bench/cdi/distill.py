@@ -63,6 +63,14 @@ class Unit:
     """The label's tier (`Schemas`: confirmed, corroborated, silver ...); only a malicious unit is gated on it (`bench/cdi/leakage.py`)."""
     scored: bool = True
     """False for a unit the reader or the scan could not score: it stays in the legit denominator, with facts that hold nothing it could fire on, and is counted as unscored."""
+    name: str = ""
+    """The package's name, read only to find it on a list the scanner ships (`bench.model.established.Established`); never a term."""
+    first_published: str | None = None
+    """When the package was first published on its registry (ISO 8601), for a legit unit; None when it is not recorded, which is
+    never read as age: such a unit is not benign evidence (`Leakage.benign_reasons`)."""
+    benign_from: str = "registry"
+    """Where a legit unit's benign label came from: `registry` (an established package's own record), or `appeal`, `allowlist`
+    or `upload`, which never make benign evidence."""
 
 
 @dataclass

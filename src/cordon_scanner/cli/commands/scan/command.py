@@ -100,7 +100,34 @@ class ScanCommand:
         result = cls._scan(args, target, config, selected, source, progress)
         result = ScanSuppression.apply_baseline(args, result)
         result = ScanSuppression.apply_vex(args, result)
+        cls._queue_facts(config, result, cloud_bundle)
         return cls._finish(args, target, result, config, audit, notify, cloud_bundle)
+
+    @staticmethod
+    def _queue_facts(config: Any, result: Any, bundle: Any = None) -> None:
+        """Queue what `--facts-export` asks for, after the scan and never before it (`FactsExport.queue`): nothing by default. `silver`
+        goes only with the consent of the organisation's signed policy bundle (`facts.silver`); a scan with no bundle has none. A store
+        that cannot be written is said on stderr; the scan's own outcome is not changed by it."""
+        if config.facts_export == "off":
+            return
+        from cordon_scanner.cloud.agent.facts_export import FactsExport
+        from cordon_scanner.cloud.auth import CloudAuth
+        from cordon_scanner.cloud.local_store import LocalStore
+        from cordon_scanner.intel.malware.host_list import HostListState
+
+        try:
+            epoch = int(getattr(bundle, "facts_epoch", 0) or 0)
+            FactsExport.queue(
+                config.facts_export,
+                LocalStore(CloudAuth.config_dir() / "facts"),
+                result,
+                consent=bool(getattr(bundle, "facts_silver", False)),
+                organisations=HostListState.load(epoch) if epoch else None,
+                epoch=epoch,
+                host_key=str(getattr(bundle, "facts_host_key", "") or ""),
+            )
+        except OSError as problem:
+            print(f"facts export: nothing was queued: {problem}", file=sys.stderr)
 
     @staticmethod
     def _target(args: argparse.Namespace) -> Path:
@@ -141,6 +168,8 @@ class ScanCommand:
                 overrides["evidence"] = RedactionMode(args.evidence)
         except ValueError as exc:
             raise ConfigError(str(exc)) from exc
+        if getattr(args, "facts_export", "off") != "off":
+            overrides["facts_export"] = args.facts_export
         if args.exclude:
             overrides["exclude"] = tuple(args.exclude)
         if args.include:

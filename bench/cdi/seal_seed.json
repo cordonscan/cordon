@@ -1,0 +1,125 @@
+{
+  "about": "Entries for the seal log, taken from reviews/mcp-98/SEAL-LOG.md as written on 2026-12-09: a set's seal or split, and each look the log says was taken at a sealed or held set. A set the log names with no date is sealed at the seed date, so that no set can be scored outside the log. A set whose seal date the log does not give is sealed here at the date of its first recorded look. Counts of units, digests and results stay in the document; an entry holds a set label and a line reference only.",
+  "entries": [
+    {
+      "kind": "seal",
+      "set": "mcp-census-sealed",
+      "at": "2026-11-14T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "census sealed halves split before any scan",
+      "ref": "SEAL-LOG.md:3-12"
+    },
+    {
+      "kind": "seal",
+      "set": "npm-mcp-malicious-sealed",
+      "at": "2026-11-17T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "sealed at the date of its first recorded look",
+      "ref": "SEAL-LOG.md:15"
+    },
+    {
+      "kind": "look",
+      "set": "npm-mcp-malicious-sealed",
+      "at": "2026-11-17T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "blind score, recorded before any study; scores after are post-study",
+      "ref": "SEAL-LOG.md:15-21"
+    },
+    {
+      "kind": "seal",
+      "set": "fresh-1",
+      "at": "2026-11-17T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "measure-only, scored once at the finals",
+      "ref": "SEAL-LOG.md:23-25"
+    },
+    {
+      "kind": "seal",
+      "set": "backfill-held",
+      "at": "2026-11-18T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "held side of the historical OSV backfill split",
+      "ref": "SEAL-LOG.md:71-86"
+    },
+    {
+      "kind": "seal",
+      "set": "window-2-held",
+      "at": "2026-11-20T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "held side of capture window 2",
+      "ref": "SEAL-LOG.md:104-116"
+    },
+    {
+      "kind": "seal",
+      "set": "window-3-held",
+      "at": "2026-12-02T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "held side of capture window 3",
+      "ref": "SEAL-LOG.md:123-135"
+    },
+    {
+      "kind": "seal",
+      "set": "npm-malware-held",
+      "at": "2026-12-04T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "sealed at the date of its first recorded look",
+      "ref": "SEAL-LOG.md:141"
+    },
+    {
+      "kind": "look",
+      "set": "npm-malware-held",
+      "at": "2026-12-04T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "archive names read for existence, disclosed; no row or result read",
+      "ref": "SEAL-LOG.md:141-150"
+    },
+    {
+      "kind": "seal",
+      "set": "dd-npm-held",
+      "at": "2026-12-06T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "held half of the DataDog npm family split",
+      "ref": "SEAL-LOG.md:152-154"
+    },
+    {
+      "kind": "seal",
+      "set": "bf-npm-held",
+      "at": "2026-12-06T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "held half of the time-separated npm backfill split",
+      "ref": "SEAL-LOG.md:156-157"
+    },
+    {
+      "kind": "seal",
+      "set": "pypi-half-b",
+      "at": "2026-12-09T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "seal date not recorded in SEAL-LOG.md; logged when the log began",
+      "ref": "SEAL-LOG.md:13,79"
+    },
+    {
+      "kind": "seal",
+      "set": "pypi-held-out",
+      "at": "2026-12-09T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "seal date not recorded in SEAL-LOG.md; logged when the log began",
+      "ref": "SEAL-LOG.md:13,79"
+    },
+    {
+      "kind": "seal",
+      "set": "g6-800",
+      "at": "2026-12-09T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "seal date not recorded in SEAL-LOG.md; logged when the log began",
+      "ref": "SEAL-LOG.md:13"
+    },
+    {
+      "kind": "seal",
+      "set": "skills-held-half",
+      "at": "2026-12-09T00:00:00+00:00",
+      "who": "seed:SEAL-LOG.md",
+      "why": "seal date not recorded in SEAL-LOG.md; logged when the log began",
+      "ref": "SEAL-LOG.md:81"
+    }
+  ]
+}

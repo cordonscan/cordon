@@ -28,6 +28,7 @@ facts the registry records (times, the publishing account) and weighed after the
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import urllib.parse
@@ -39,7 +40,39 @@ from typing import Any, ClassVar, Final
 from cordon_scanner.foundation.files.atomic import AtomicFile
 
 STORE_VERSION: Final = 1
-ECOSYSTEMS: Final = frozenset({"npm", "pypi"})
+ECOSYSTEMS: Final = frozenset(
+    {
+        "npm",
+        "pypi",
+        "cargo",
+        "rubygems",
+        "hex",
+        "pub",
+        "composer",
+        "cocoapods",
+        "ansible",
+        "conda",
+        "nuget",
+        "cran",
+        "hackage",
+        "terraform",
+        "helm",
+        "image",
+        "gomod",
+        "maven",
+        "gradle",
+        "bazel",
+        "julia",
+        "vcpkg",
+        "opam",
+        "conan",
+        "homebrew",
+        "actions",
+        "swift",
+        "nix",
+        "vscode",
+    }
+)
 #: npm's lifecycle scripts that run on the installing machine.
 INSTALL_HOOKS: Final = frozenset({"preinstall", "install", "postinstall", "prepare"})
 #: A version number chosen to outrank any internal release: the dependency-confusion shape.
@@ -85,10 +118,37 @@ class RegistryRecord:
     for an older release they are unknown, not absent."""
     owners: tuple[str, ...] = field(default_factory=tuple)
     """PyPI project roles (owners and maintainers) where the JSON API lists them."""
+    withdrawn: str = ""
+    """The registry's own word for this release being withdrawn (`yanked`, `retracted`, `deprecated`, `unlisted`, `archived`), or ""."""
+    publisher_hash: str = ""
+    """The publisher's identity as a salted 16-hex digest, never the name: npm's `_npmUser`, or the trusted publisher a PyPI release's attestation
+    names; "" (absent) where the registry states neither."""
+    publisher_kind: str = ""
+    """What `publisher` is: `account`, `namespace`, `committer` (a git-hosted registry), `none`; "" for a record stored before this field."""
 
     ECOSYSTEMS_READ: ClassVar[frozenset[str]] = ECOSYSTEMS
 
     # -- reading a registry document (pure; no network) ----------------------------------
+
+    @staticmethod
+    def _identity_hash(ecosystem: str, *parts: Any) -> str:
+        """Sixteen hex digits of sha256("cordon-publisher:" + ecosystem + ":" + parts); "" when there is nothing to hash."""
+        text = "\x1f".join(str(p) for p in parts if p)
+        if not text:
+            return ""
+        return hashlib.sha256(f"cordon-publisher:{ecosystem}:{text}".encode()).hexdigest()[:16]
+
+    @staticmethod
+    def _attested_publisher(document: dict[str, Any], version: str) -> dict[str, Any]:
+        """The trusted publisher a file of `version` names in its attestation (kind, repository, workflow); {} when none does."""
+        files = RegistryRecord._mapping(document.get("releases")).get(version)
+        for upload in files if isinstance(files, list) else ():
+            bundles = upload.get("attestation_bundles") if isinstance(upload, dict) else None
+            for bundle in bundles if isinstance(bundles, list) else ():
+                publisher = bundle.get("publisher") if isinstance(bundle, dict) else None
+                if isinstance(publisher, dict) and publisher.get("kind"):
+                    return publisher
+        return {}
 
     @staticmethod
     def _when(value: Any) -> datetime | None:
@@ -171,6 +231,7 @@ class RegistryRecord:
             prior_24h=sum(1 for when, _ in earlier if released - when <= timedelta(hours=24)),
             previous_version=previous,
             publisher=publisher(this),
+            publisher_hash=cls._identity_hash("npm", publisher(this)),
             prior_publishers=tuple(
                 sorted({p for _, v in earlier if (p := publisher(versions.get(v)))})
             ),
@@ -231,6 +292,14 @@ class RegistryRecord:
             prior_24h=sum(1 for when, _ in earlier if released - when <= timedelta(hours=24)),
             previous_version=earlier[-1][1] if earlier else "",
             maintainers=len(roles),
+            publisher_hash=cls._identity_hash(
+                "pypi",
+                *(
+                    (attested.get(k) for k in ("kind", "repository", "workflow"))
+                    if (attested := cls._attested_publisher(document, version))
+                    else ()
+                ),
+            ),
             has_repository=current
             and bool(info.get("home_page") or (isinstance(project_urls, dict) and project_urls)),
             has_readme=current and len(str(info.get("description") or "").strip()) > 40,
@@ -250,8 +319,13 @@ class RegistryRecord:
         published = self._when(self.published)
         created = self._when(self.created)
         age_days = (published - created).total_seconds() / 86400 if published and created else 0.0
+        # Only where `publisher` names who published the release: a git-hosted registry's committer is whoever merged it (often a
+        # bot), and a change of committer says nothing about a change of publisher.
         new_publisher = bool(
-            self.publisher and self.prior_publishers and self.publisher not in self.prior_publishers
+            self.publisher_kind in ("", "account", "namespace")
+            and self.publisher
+            and self.prior_publishers
+            and self.publisher not in self.prior_publishers
         )
         return {
             "reg_known": 1.0,
@@ -324,28 +398,6 @@ class RegistryRecord:
         # Staged under its own name, never a shared `.tmp` (`AtomicFile`).
         AtomicFile.write(path, json.dumps(self.to_dict(), sort_keys=True))
         return path
-
-    # -- acquiring (network; `intel acquire` only) --------------------------------------
-
-    @classmethod
-    def acquire(cls, ecosystem: str, name: str, version: str) -> RegistryRecord | None:
-        """Fetch the name's registry document and keep the record as of `version`. Network."""
-        from cordon_scanner.intel.registries.registry_client import REGISTRY_HOSTS, RegistryClient
-
-        if ecosystem == "npm":
-            document = RegistryClient._fetch(
-                f"{REGISTRY_HOSTS['npm']}/{urllib.parse.quote(name, safe='@')}"
-            )
-            record = cls.from_npm(document, version) if isinstance(document, dict) else None
-        elif ecosystem == "pypi":
-            quoted = urllib.parse.quote(name, safe="")
-            document = RegistryClient._fetch(f"{REGISTRY_HOSTS['pypi']}/pypi/{quoted}/json")
-            record = cls.from_pypi(document, version) if isinstance(document, dict) else None
-        else:
-            return None
-        if record is not None:
-            record.save()
-        return record
 
 
 __all__ = ["ECOSYSTEMS", "INSTALL_HOOKS", "STORE_VERSION", "RegistryRecord"]

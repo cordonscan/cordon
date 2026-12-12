@@ -89,6 +89,20 @@ class TestEveryScriptThatFitsAModelIsRegistered:
             assert WRITES.search(code), code
         assert not WRITES.search("rows = json.loads(path.read_text())")
 
+    @pytest.mark.parametrize(
+        ("cmdline", "started"),
+        [
+            (b"python\0bench/model/train.py\0--area\0mcp-lines\0", True),
+            (b"/usr/bin/python3\0train.py\0", True),
+            (b"python\0-m\0pytest\0tests/unit/bench/model/test_only_confirmed_labels_train.py\0", False),
+            (b"python\0bench/model/verdict_train.py\0", False),
+            (b"python\0-c\0print('train.py')\0", False),
+            (b"", False),
+        ],
+    )
+    def test_only_a_parent_that_runs_the_file_train_py_is_train_py(self, cmdline: bytes, started: bool) -> None:
+        assert area.EntryPoint.started_by_train_py(cmdline) is started
+
     def test_the_grant_names_train_py_and_nothing_typed_into_a_shell_opens_a_trainer(self, monkeypatch) -> None:
         monkeypatch.setenv(area.EntryPoint.ENV, "1")
         assert not area.EntryPoint.granted()
@@ -122,7 +136,9 @@ class TestEveryScriptThatFitsAModelIsRegistered:
         assert run.returncode != 0 and "already set" in run.stderr
 
     def test_a_trainer_run_with_the_grant_typed_in_a_shell_is_refused(self) -> None:
-        env = {**os.environ, area.EntryPoint.ENV: "1", "PYTHONPATH": f"{ROOT}:{ROOT / 'src'}", "PYTHONDONTWRITEBYTECODE": "1"}
+        # The grant typed here names the trainer's real parent (this test run), the hardest case: it is refused because
+        # this run is not train.py, however its command line reads.
+        env = {**os.environ, area.EntryPoint.ENV: str(os.getpid()), "PYTHONPATH": f"{ROOT}:{ROOT / 'src'}", "PYTHONDONTWRITEBYTECODE": "1"}
         run = subprocess.run(
             [sys.executable, str(HERE / "mcp_recalibrate.py")], capture_output=True, text=True, env=env, check=False, timeout=60
         )

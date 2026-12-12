@@ -1,8 +1,17 @@
 # 06 · Secrets, credentials and exfiltration
 
-> **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/Threx-code/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
+> **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
 
-**66 secret rules and 41 exfiltration rules**: the part of the rule pack where
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+needs: A project folder or repository to scan
+learned: Find secrets in files and in git history
+learned: Share a report safely: every secret is redacted
+learned: Tell a leaked key from a key being sent away, and tune the noise
+-->
+
+**66 secret rules and 43 exfiltration rules**: the part of the rule pack where
 the tool that finds the problem must not become the problem.
 
 ```
@@ -41,8 +50,12 @@ the tool that finds the problem must not become the problem.
 
 ## Redaction: the part that matters most
 
-A scanner reports into CI logs, pull-request comments and SARIF files uploaded
-to third parties. All three outlive the repository and are read more widely.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ A scanner reports into CI logs, pull-request comments and SARIF files uploaded to third │
+  │ parties. All three outlive the repository and are read more widely.                     │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
@@ -69,54 +82,62 @@ jq '.findings[] | select(.rule_id|startswith("SECRET")) | .evidence' out.json
 
 ## Why it does not drown you
 
-Sixty rules over a real repository would be unusable without these. Each one is
-a **ceiling**, not a suppression — the finding stays in the report.
-
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│   a directory of 5+ private keys                                         │
-│      └─▶ one finding, severity capped at MEDIUM                          │
-│          a CA + intermediate + client + server is a generated            │
-│          hierarchy far more often than a disclosure                      │
-│                                                                          │
-│   3+ private keys in ONE file                                            │
-│      └─▶ one finding, capped         a per-algorithm test table          │
-│                                                                          │
-│   the same credential NAME in 10+ files                                  │
-│      └─▶ one finding, capped         one decision, not ten leaks         │
-│                                                                          │
-│   byte-identical file in N places                                        │
-│      └─▶ one finding                 one thing to fix, not N             │
-└──────────────────────────────────────────────────────────────────────────┘
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────────────┐
+  │ Sixty rules over a real repository would be unusable without these. Each one is a │
+  │ ceiling, not a suppression — the finding stays in the report.                     │
+  └───────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Every one of them still says *every value is committed*: if one protects
-something live, all of them are in git history and in every clone.
+```
+  ┌─ MANY MATCHES, ONE FINDING ─────────────────────────────────────────────────────────┐
+  │ ┌─ A DIRECTORY OF 5+ PRIVATE KEYS ───┐  ┌─ 3+ PRIVATE KEYS IN ONE FILE ───────────┐ │
+  │ │ one finding, capped at MEDIUM      │  │ one finding, capped                     │ │
+  │ │                                    │  │                                         │ │
+  │ │ a CA, intermediate, client and     │  │ a per-algorithm test table              │ │
+  │ │ server is a generated hierarchy    │  │                                         │ │
+  │ │ far more often than a disclosure   │  │                                         │ │
+  │ └────────────────────────────────────┘  └─────────────────────────────────────────┘ │
+  │ ┌─ ONE CREDENTIAL NAME IN 10+ FILES ───┐  ┌─ A BYTE-IDENTICAL FILE IN N PLACES ───┐ │
+  │ │ one finding, capped                  │  │ one finding                           │ │
+  │ │                                      │  │                                       │ │
+  │ │ one decision, not ten leaks          │  │ one thing to fix, not N               │ │
+  │ └──────────────────────────────────────┘  └───────────────────────────────────────┘ │
+  └─────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ Every one of them still says every value is committed: if one protects something live, │
+  │ all of them are in git history and in every clone.                                     │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Pairing: a secret plus egress is not a leak, it is theft
 
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│   reads ~/.npmrc          ─┐                                             │
-│                            ├──▶  MALWARE.EXFIL.CREDENTIAL_STORE.001      │
-│   posts to a webhook      ─┘     critical · treat the host as breached   │
-│                                                                          │
-│   reads os.environ        ─┐                                             │
-│                            ├──▶  SUSPECT.EXFIL.001                       │
-│   urlopen(host, data=..)  ─┘     high · in an install hook: critical     │
-│                                                                          │
-│   hostname + user + cwd   ─┐                                             │
-│                            ├──▶  MALWARE.EXFIL.BEACON.001                │
-│   GET with them as params ─┘     the install-time beacon shape           │
-│                                                                          │
-│   base64 chunks           ─┐                                             │
-│                            ├──▶  SUSPECT.EXFIL.DNS.001                   │
-│   as DNS subdomains       ─┘     tunnelling out where HTTP is blocked    │
-└──────────────────────────────────────────────────────────────────────────┘
+  ┌─ TWO SIGNALS IN ONE FILE MAKE ONE RULE ────────────────────────────────────────────┐
+  │ ┌─ MALWARE.EXFIL.CREDENTIAL_STORE.001 ───┐  ┌─ SUSPECT.EXFIL.001 ────────────────┐ │
+  │ │ reads ~/.npmrc                         │  │ reads os.environ                   │ │
+  │ │ + posts to a webhook                   │  │ + urlopen(host, data=...)          │ │
+  │ │                                        │  │                                    │ │
+  │ │ critical: treat the host as breached   │  │ high; in an install hook: critical │ │
+  │ └────────────────────────────────────────┘  └────────────────────────────────────┘ │
+  │ ┌─ MALWARE.EXFIL.BEACON.001 ──────┐  ┌─ SUSPECT.EXFIL.DNS.001 ───────────────────┐ │
+  │ │ hostname + user + cwd           │  │ base64 chunks                             │ │
+  │ │ + a GET with them as parameters │  │ + as DNS subdomains                       │ │
+  │ │                                 │  │                                           │ │
+  │ │ the install-time beacon shape   │  │ tunnelling out where HTTP is blocked      │ │
+  │ └─────────────────────────────────┘  └───────────────────────────────────────────┘ │
+  └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-The 41 exfiltration rules divide on **where the data goes**. `MALWARE.` is the
-install-time form of a rule, `SUSPECT.` the same behaviour in ordinary code:
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────────────────┐
+  │ The 43 exfiltration rules divide on where the data goes. MALWARE. is the install-time │
+  │ form of a rule, SUSPECT. the same behaviour in ordinary code:                         │
+  └───────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 | rule | the channel |
 |---|---|
@@ -145,20 +166,29 @@ install-time form of a rule, `SUSPECT.` the same behaviour in ordinary code:
 
 ## A deleted key is not a removed key
 
-A credential committed and deleted in the next commit is gone from the tree and present in
-every clone. `--history` reads every blob git still holds that the tree no longer does, through
-the same detector and with the same hash-only evidence, and reports each distinct credential
-once, at the commit that introduced it:
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ A credential committed and deleted in the next commit is gone from the tree and present  │
+  │ in every clone. --history reads every blob git still holds that the tree no longer does, │
+  │ through the same detector and with the same hash-only evidence, and reports each         │
+  │ distinct credential once, at the commit that introduced it:                              │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```bash
 cordon-scanner scan . --history
 ```
 
-`--verify-secrets` (with `--online`) then asks each credential's own issuer -- GitHub, GitLab,
-Slack, npm, OpenAI, Anthropic, Stripe -- whether it still works, with one read-only call to that
-issuer and nowhere else. A credential the issuer accepts becomes `SECRET.LIVE.001` at critical;
-one it rejects becomes `SECRET.LIVENESS.REJECTED.001` at info, so triage starts with what works.
-A Slack webhook is never checked, because the only check is posting to it.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ --verify-secrets (with --online) then asks each credential's own issuer -- GitHub,      │
+  │ GitLab, Slack, npm, OpenAI, Anthropic, Stripe -- whether it still works, with one       │
+  │ read-only call to that issuer and nowhere else. A credential the issuer accepts becomes │
+  │ SECRET.LIVE.001 at critical; one it rejects becomes SECRET.LIVENESS.REJECTED.001 at     │
+  │ info, so triage starts with what works. A Slack webhook is never checked, because the   │
+  │ only check is posting to it.                                                            │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## The .env problem
 
@@ -182,14 +212,22 @@ A Slack webhook is never checked, because the only check is posting to it.
 
 ## Tuning, least-blunt first
 
-**1. Is it real?** The hash lets you confirm without the value leaving.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────┐
+  │ 1. Is it real? The hash lets you confirm without the value leaving. │
+  └─────────────────────────────────────────────────────────────────────┘
+```
 
 ```bash
 cordon-scanner scan . -f json:out.json
 ```
 
-**2. A whole class you do not use.** In `cordon.yaml` -- there is no CLI flag
-for this, deliberately, so the decision is committed and reviewable:
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────────────┐
+  │ 2. A whole class you do not use. In cordon.yaml -- there is no CLI flag for this, │
+  │ deliberately, so the decision is committed and reviewable:                        │
+  └───────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```yaml
 rules:
@@ -197,18 +235,26 @@ rules:
     - SECRET.AIRTABLE.TOKEN.001
 ```
 
-If that config lives in the repository *being scanned*, Cordon reports
-`POLICY.COVERAGE.RULE_DISABLED` at HIGH -- a scan target does not get to
-quietly switch off checks. In an operator's own `--config` file it is silent.
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────────────────┐
+  │ If that config lives in the repository being scanned, Cordon reports                  │
+  │ POLICY.COVERAGE.RULE_DISABLED at HIGH -- a scan target does not get to quietly switch │
+  │ off checks. In an operator's own --config file it is silent.                          │
+  └───────────────────────────────────────────────────────────────────────────────────────┘
+```
 
-**3. One path that is genuinely test material** -- with an expiry and an owner.
-See tutorial 14: suppressions expire so the decision gets re-examined while
-somebody still remembers why.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ 3. One path that is genuinely test material -- with an expiry and an owner. See tutorial │
+  │ 14: suppressions expire so the decision gets re-examined while somebody still remembers  │
+  │ why.                                                                                     │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 > **Never** lower `evidence_policy` on a secret rule to see the value. The rule
 > loader refuses it, and that refusal is the feature.
 
 ---
 
-Next: **[07 · CI/CD pipeline attacks](07-cicd-attacks.md)** — the sixteen rules
+Next: **[07 · CI/CD pipeline attacks](07-cicd-attacks.md)** -- the 30 rules
 for attacks *on* your pipeline, as opposed to running Cordon *in* it.

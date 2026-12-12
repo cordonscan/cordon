@@ -63,7 +63,7 @@ class SpillDirectory:
     LOCK: ClassVar[str] = ".scan.lock"
     #: Written once the lock is held, and judged only then. A sweep in the window between the lock
     #: file's creation and its lock saw a free lock and removed a live scan's directory, and the
-    #: members it held: a .deb's data.tar.gz went unread under four test workers at once (5 Nov).
+    #: members it held: a .deb's data.tar.gz went unread under four test workers at once.
     READY: ClassVar[str] = ".scan.ready"
     #: A directory without a lock to test (a platform with no `flock`, or one caught between its
     #: creation and its lock) is swept once it is older than this: no scan runs longer than a day.
@@ -72,7 +72,7 @@ class SpillDirectory:
     def __init__(self) -> None:
         SpillDirectory.sweep()
         self.path = Path(tempfile.mkdtemp(prefix=PREFIX))
-        self.path.chmod(0o700)
+        Ownership.restrict(self.path, 0o700)
         self._lock = SpillDirectory._hold(self.path / SpillDirectory.LOCK)
         (self.path / SpillDirectory.READY).touch()
 
@@ -133,7 +133,7 @@ class SpillDirectory:
             if (
                 entry.is_dir()
                 and not entry.is_symlink()
-                and Ownership.mine(st)
+                and Ownership.mine(st, entry)
                 and SpillDirectory._abandoned(entry, now - st.st_mtime)
             ):
                 shutil.rmtree(entry, ignore_errors=True)
@@ -159,6 +159,7 @@ class ExpandWork:
         target = directory / name
         if isinstance(data, SpilledBytes):
             shutil.move(data.path, target)
+            Ownership.restrict(target)
             return [name, data.size, SpilledMember.digest(target), len(data)]
         flags = (
             os.O_WRONLY
@@ -169,6 +170,8 @@ class ExpandWork:
         )
         with os.fdopen(os.open(target, flags, 0o600), "wb") as fh:
             fh.write(data)
+        # A mode means nothing on Windows, where the file takes its folder's access list: closed by its own.
+        Ownership.restrict(target)
         return [name, len(data), hashlib.sha256(data).hexdigest(), -1]
 
     @staticmethod
@@ -347,7 +350,7 @@ class ArchiveExpander:
             )  # fmt: skip
             supervisor.template = template
             item = (str(path), path.name, scan_deadline, str(self.spill.path))
-            outcome = supervisor.run([Unit(0, item, size)])
+            outcome = supervisor.run_or_lose([Unit(0, item, size)])
             why = ""
             accepted = None
             if 0 in outcome.results and isinstance(outcome.results[0], str):
@@ -527,10 +530,14 @@ class ArchiveExpander:
         from cordon_scanner.foundation.files.spill import SpilledBytes
 
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        examined = ArchiveExpander._unlinked(path)
         try:
             fd = os.open(path, flags)
         except OSError as exc:
             raise ArchiveError(f"an expanded member could not be read back ({exc})") from None
+        if examined is not None and not os.path.samestat(os.fstat(fd), examined):
+            os.close(fd)
+            raise ArchiveError("an expanded member could not be read back (replaced by a link)")
         with os.fdopen(fd, "rb") as fh:
             if prefix >= 0:
                 head = fh.read(prefix)
@@ -545,6 +552,28 @@ class ArchiveExpander:
         if len(head) != size or hashlib.sha256(head).hexdigest() != digest:
             raise ArchiveError("an expanded member changed between the expander and this read")
         return head
+
+    @staticmethod
+    def _unlinked(path: Path) -> os.stat_result | None:
+        """Where the open cannot refuse a link (Windows has no O_NOFOLLOW): the spill file as examined
+        before the open, refused when it is a symlink or any reparse point, junctions included;
+        `_read_back` then requires the opened file to be this one. None where the open refuses links."""
+        import stat as stat_module
+
+        if getattr(os, "O_NOFOLLOW", 0):
+            return None
+        try:
+            examined = os.lstat(path)
+        except OSError as exc:
+            raise ArchiveError(f"an expanded member could not be read back ({exc})") from None
+        reparse = getattr(examined, "st_file_attributes", 0) & getattr(
+            stat_module, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400
+        )
+        if stat_module.S_ISLNK(examined.st_mode) or reparse:
+            raise ArchiveError(
+                "an expanded member could not be read back (a link is never followed)"
+            )
+        return examined
 
     def _replay(
         self,

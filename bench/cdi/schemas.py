@@ -62,6 +62,15 @@ REQUIRED: dict[str, frozenset[str]] = {
             "kind",
             "lane",
             "derived_from_miss_ids",
+            "mechanism_addressed",
+            "evidence",
+            "expected_gain",
+            "benign_lookalikes",
+            "scope",
+            "cost",
+            "datasets",
+            "limits",
+            "rollback_conditions",
             "train_dataset_digest",
             "compatibility",
             "status",
@@ -101,6 +110,12 @@ FACTORY_TIERS: frozenset[str] = frozenset({"confirmed", "corroborated"})
 FACTORY_SPLITS: frozenset[str] = frozenset({"train", "dev"})
 
 
+#: The statements every candidate makes in words (CDI F2); `benign_lookalikes` and `datasets` are lists.
+CANDIDATE_STATEMENTS: frozenset[str] = frozenset(
+    {"mechanism_addressed", "evidence", "expected_gain", "scope", "cost", "limits", "rollback_conditions"}
+)
+
+
 class Schemas:
     """Schema helpers for the CDI records. Stateless; call the static methods."""
 
@@ -126,7 +141,21 @@ class Schemas:
         want = SCHEMA_VERSIONS[kind]
         if record.get("schema_version") != want:
             raise ValueError(f"{kind} schema_version {record.get('schema_version')!r} != {want!r}")
+        if kind == "CandidateDetector":
+            Schemas._stated(record)
         return record
+
+    @staticmethod
+    def _stated(record: dict[str, Any]) -> None:
+        """A candidate says what it addresses, on what evidence, what it gains, what it could be mistaken for, where it applies,
+        what it costs, what it cannot do and when it is rolled back; a blank answer is a missing one."""
+        blank = [name for name in sorted(CANDIDATE_STATEMENTS) if not str(record.get(name) or "").strip()]
+        if not record.get("benign_lookalikes"):
+            blank.append("benign_lookalikes")
+        if not isinstance(record.get("datasets"), list):
+            blank.append("datasets")
+        if blank:
+            raise ValueError(f"CandidateDetector states nothing for: {sorted(blank)}")
 
     @staticmethod
     def eligible_for_factory(label_tier: str, split: str) -> bool:

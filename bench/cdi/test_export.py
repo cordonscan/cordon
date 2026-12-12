@@ -121,6 +121,28 @@ class TestEvalIsFrozen:
         counts = DatasetExport.export([Kit.unit("e9", EVAL_FAMILY)], tmp_path, "pypi", "2026-11-01")
         assert counts["eval"] == 1 and counts["excluded"] == 1 and counts["train"] == 0
 
+    def test_a_family_the_file_records_stays_closed_even_if_it_no_longer_hashes_to_eval(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / "eval.json").write_text(
+            json.dumps(
+                {
+                    "dataset": "x-eval",
+                    "split": "eval",
+                    "artifacts": ["o1"],
+                    "families": [TRAIN_FAMILIES[0]],
+                }
+            ),
+            encoding="utf-8",
+        )
+        counts = DatasetExport.export(
+            [Kit.unit("o1", TRAIN_FAMILIES[0]), Kit.unit("n1", TRAIN_FAMILIES[0])],
+            tmp_path,
+            "x",
+            "2026-11-01",
+        )
+        assert counts["eval"] == 1 and counts["excluded"] == 1 and counts["train"] == 0
+
     def test_an_eval_list_written_empty_is_still_frozen(self, tmp_path: Path) -> None:
         DatasetExport.export([Kit.unit("t1", TRAIN_FAMILIES[0])], tmp_path, "pypi", "2026-11-01")
         DatasetExport.export(

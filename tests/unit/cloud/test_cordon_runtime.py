@@ -12,7 +12,7 @@ import sys
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from cordon_scanner.cloud.local_store import LocalStore
 from cordon_scanner.cloud.runtime import CordonRuntime, ScanEvidence, Sources
@@ -237,6 +237,81 @@ class TestProvenance:
         assert "R200" in outcome.decision.reason_codes and outcome.decision.state == "BLOCK"
 
 
+class TestAllFourSourcesInTheOrderOfTheSpec:
+    """Spec 8.3 across the four sources at once, with a policy that reads provenance: the order, what each stop skips, and the fall-through."""
+
+    FULL: ClassVar[list[str]] = ["intel", "cloud", "scan", "provenance"]
+
+    def test_online_with_no_cloud_decision_all_four_are_asked_in_the_order_of_the_spec(
+        self, tmp_path: Path
+    ) -> None:
+        calls = Calls()
+        outcome = World.run(World.build(tmp_path, calls, rules=SLSA), online=True)
+        assert calls.asked == self.FULL and list(outcome.ran) == self.FULL
+
+    def test_a_reused_cloud_decision_ends_the_gathering_before_the_scan_and_provenance(
+        self, tmp_path: Path
+    ) -> None:
+        calls = Calls()
+        calls.cloud_answer = World.run(
+            World.build(tmp_path / "first", Calls(), rules=SLSA)
+        ).decision
+        outcome = World.run(World.build(tmp_path / "second", calls, rules=SLSA), online=True)
+        assert outcome.source == "cloud" and calls.asked == ["intel", "cloud"]
+
+    def test_offline_only_the_local_sources_are_asked_and_still_in_order(
+        self, tmp_path: Path
+    ) -> None:
+        calls = Calls()
+        World.run(World.build(tmp_path, calls, rules=SLSA), online=False)
+        assert calls.asked == ["intel", "scan", "provenance"]
+
+    def test_a_known_malware_match_skips_the_cloud_the_scan_and_provenance(
+        self, tmp_path: Path
+    ) -> None:
+        calls = Calls()
+        calls.intel_answer = (
+            IntelMatch(
+                kind="known_malware", id="MAL-1", source="osv", first_seen="2026-11-01T00:00:00Z"
+            ),
+        )
+        World.run(World.build(tmp_path, calls, rules=SLSA), online=True)
+        assert calls.asked == ["intel"]
+
+    def test_a_source_that_fails_never_stops_the_ones_after_it(self, tmp_path: Path) -> None:
+        for failing in self.FULL:
+            calls = Calls()
+            calls.failing.add(failing)
+            World.run(World.build(tmp_path / failing, calls, rules=SLSA), online=True)
+            assert calls.asked == self.FULL, failing
+
+    def test_a_failed_source_is_named_as_missing_except_the_cloud_which_the_scan_stands_in_for(
+        self, tmp_path: Path
+    ) -> None:
+        for failing, missing in (
+            ("intel", True),
+            ("cloud", False),
+            ("scan", True),
+            ("provenance", True),
+        ):
+            calls = Calls()
+            calls.failing.add(failing)
+            outcome = World.run(World.build(tmp_path / failing, calls, rules=SLSA), online=True)
+            assert ("R200" in outcome.decision.reason_codes) is missing, failing
+
+
+class TestAPointWithNoVerificationSource:
+    def test_it_has_missing_evidence_and_asks_nothing_to_verify(self, tmp_path: Path) -> None:
+        class WithoutProvenance(Calls):
+            def sources(self) -> Sources:
+                return replace(super().sources(), provenance=None)
+
+        calls = WithoutProvenance()
+        outcome = World.run(World.build(tmp_path, calls, rules=SLSA))
+        assert "R200" in outcome.decision.reason_codes and outcome.decision.state == "BLOCK"
+        assert "provenance" not in calls.asked
+
+
 class TestResolveAndAct:
     def test_an_unresolved_name_is_r203_and_the_cloud_is_not_asked(self, tmp_path: Path) -> None:
         calls = Calls()
@@ -408,3 +483,72 @@ class TestARevokedDigestIsNeverServedFromACache:
         runtime = self.runtime(tmp_path, calls, set())
         outcome = self.ask(runtime, "ci_gate")
         assert outcome.decision.state != "ALLOW"
+
+
+class SpyStore(LocalStore):
+    """A store that records the keys under which scan evidence is kept."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(root)
+        self.scan_keys: list[str] = []
+
+    def keep_scan(self, key: str, evidence: dict[str, Any]) -> None:
+        self.scan_keys.append(key)
+        super().keep_scan(key, evidence)
+
+
+class TestTenantsShareTheAnalysisAndNeverTheDecision:
+    """BP-22-8, code part: the decision's key includes the policy's sha, so no decision is shared across tenants; the analysis of a public digest is
+    kept under a key with neither a policy nor a tenant in it, so it is."""
+
+    SUSPICIOUS = FindingFact(
+        rule_id="SUSPECT.X.001", severity="high", confidence="high", category="suspicious"
+    )
+
+    def tenant(
+        self, root: Path, rules: list[dict[str, Any]] | None
+    ) -> tuple[CordonRuntime, SpyStore]:
+        calls = Calls()
+        calls.scan_answer = ScanEvidence(findings=(self.SUSPICIOUS,))
+        platform, store = Platform(), SpyStore(root)
+        local = Kit.runtime(platform, store)
+        expires = T0 + timedelta(days=2)
+        policy = Kit.compiled(1, expires, on_incomplete=LEVELS, rules=rules)
+        local.accept([platform.publish(policy, issued=T0, expires=expires)], T0)
+        return CordonRuntime(
+            local, resolvers={"ci_action": Calls.resolver}, sources=calls.sources()
+        ), store
+
+    def test_two_policies_give_two_keys_for_the_same_question(self, tmp_path: Path) -> None:
+        lenient, _ = self.tenant(tmp_path / "a", None)
+        strict, _ = self.tenant(tmp_path / "b", DENY)
+        one, two = World.run(lenient), World.run(strict)
+        assert one.decision.inputs_digest != two.decision.inputs_digest
+        assert one.decision.policy.sha256 != two.decision.policy.sha256
+        assert (one.decision.state, two.decision.state) == ("ALLOW", "BLOCK")
+
+    def test_the_same_policy_gives_the_same_key(self, tmp_path: Path) -> None:
+        first, _ = self.tenant(tmp_path / "a", DENY)
+        second, _ = self.tenant(tmp_path / "b", DENY)
+        assert World.run(first).decision.inputs_digest == World.run(second).decision.inputs_digest
+
+    def test_the_analysis_is_kept_under_the_same_key_whatever_the_policy(
+        self, tmp_path: Path
+    ) -> None:
+        (lenient, store_a), (strict, store_b) = (
+            self.tenant(tmp_path / "a", None),
+            self.tenant(tmp_path / "b", DENY),
+        )
+        World.run(lenient)
+        World.run(strict)
+        assert store_a.scan_keys and store_a.scan_keys == store_b.scan_keys
+
+    def test_a_decision_kept_by_one_policy_is_not_served_to_another(self, tmp_path: Path) -> None:
+        root = tmp_path / "shared"
+        lenient, store = self.tenant(root, None)
+        World.run(lenient)
+        kept = list((root / "decisions").glob("*.json"))
+        strict, _ = self.tenant(tmp_path / "other", DENY)
+        decision = World.run(strict).decision
+        assert all(path.stem != decision.inputs_digest.partition(":")[2] for path in kept)
+        assert store.scan_keys

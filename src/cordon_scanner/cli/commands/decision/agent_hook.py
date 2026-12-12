@@ -24,6 +24,52 @@ if TYPE_CHECKING:
     from cordon_scanner.cloud.runtime import CordonRuntime
 
 
+class HookFormats:
+    """Each agent's hook format, read into and answered from Claude Code's `PreToolUse` form,
+    which the decision runtime speaks.
+
+    - Cursor (`.cursor/hooks.json`, `beforeShellExecution`): `{"command": ...}` in;
+      `{"permission": "allow"|"deny", "user_message", "agent_message"}` out. Cursor blocks on output
+      it cannot read, and exit code 2 denies.
+    - Gemini CLI (`.gemini/settings.json`, `BeforeTool`): `{"tool_name": "run_shell_command",
+      "tool_input": {"command": ...}}` in; `{"decision": "allow"|"deny", "reason"}` out.
+    """
+
+    @staticmethod
+    def to_claude(agent: str, hook_input: dict[str, Any]) -> dict[str, Any]:
+        if agent == "cursor":
+            command = hook_input.get("command")
+            if not isinstance(command, str):
+                raise ValueError("a Cursor shell hook input carries `command`")
+            return {"tool_name": "Bash", "tool_input": {"command": command}}
+        if agent == "gemini-cli":
+            tool, arguments = hook_input.get("tool_name"), hook_input.get("tool_input")
+            if tool == "run_shell_command" and isinstance(arguments, dict):
+                return {"tool_name": "Bash", "tool_input": {"command": arguments.get("command")}}
+            return {
+                "tool_name": str(tool),
+                "tool_input": arguments if isinstance(arguments, dict) else {},
+            }
+        return hook_input
+
+    @staticmethod
+    def from_claude(agent: str, answer: dict[str, Any]) -> dict[str, Any]:
+        body = answer.get("hookSpecificOutput") or {}
+        permission = "allow" if body.get("permissionDecision") == "allow" else "deny"
+        reason = str(body.get("permissionDecisionReason") or "")
+        if agent == "cursor":
+            out: dict[str, Any] = {"continue": True, "permission": permission}
+            if reason:
+                out["user_message"] = out["agent_message"] = reason
+            return out
+        if agent == "gemini-cli":
+            gemini: dict[str, Any] = {"decision": permission}
+            if permission == "deny":
+                gemini["reason"] = reason or "Cordon refused this call."
+            return gemini
+        return answer
+
+
 class AgentHookCommand:
     ENVIRONMENT = "workstation"
     NO_RUNTIME = (
@@ -48,37 +94,84 @@ class AgentHookCommand:
 
         out, err = stdout or sys.stdout, stderr or sys.stderr
         clock = clock or datetime.now(UTC)
+        agent = getattr(args, "format", "claude-code") or "claude-code"
         try:
             hook_input: Any = json.loads((stdin or sys.stdin).read())
             if not isinstance(hook_input, dict):
                 raise ValueError("the hook input is not a JSON object")
+            hook_input = HookFormats.to_claude(agent, hook_input)
         except ValueError as problem:
             err.write(f"cordon-scanner agent hook: unreadable input, call refused ({problem})\n")
-            out.write(
-                json.dumps(
-                    AgentHook.answer("deny", "Cordon could not read this call."), sort_keys=True
-                )
-                + "\n"
-            )
+            denied = AgentHook.answer("deny", "Cordon could not read this call.")
+            out.write(json.dumps(HookFormats.from_claude(agent, denied), sort_keys=True) + "\n")
             return 2
-        if AgentCalls.of(hook_input) is None:
+        if hook_input.get("hook_event_name") == "SessionStart":
+            answer = cls._session_start(hook_input, clock, store_dir)
+        elif AgentCalls.of(hook_input) is None and not cls._held_mcp_tool(hook_input, store_dir):
             answer = AgentHook.answer("allow")
         else:
-            cloud = cloud or cls._cloud()
-            runtime = runtime or cls._device(store_dir, clock, archive, cloud)
-            if runtime is None:
-                answer = AgentHook.answer("deny", cls.NO_RUNTIME)
-            else:
-                answer = AgentHook.respond(
-                    runtime[0],
-                    runtime[1],
-                    hook_input,
-                    clock,
-                    environment=cls.ENVIRONMENT,
-                    retry_online=cloud is not None,
+            try:
+                cloud = cloud or cls._cloud()
+                runtime = runtime or cls._device(store_dir, clock, archive, cloud)
+                if runtime is None:
+                    answer = AgentHook.answer("deny", cls.NO_RUNTIME)
+                else:
+                    answer = AgentHook.respond(
+                        runtime[0],
+                        runtime[1],
+                        hook_input,
+                        clock,
+                        environment=cls.ENVIRONMENT,
+                        retry_online=cloud is not None,
+                    )
+            except Exception as problem:  # noqa: BLE001 -- fail closed: no decision is never an allow
+                # An escaped exception exits 1, which an agent reads as a hook error and runs the call anyway.
+                err.write(
+                    f"cordon-scanner agent hook: no decision could be made, call refused ({problem!r})\n"
                 )
-        out.write(json.dumps(answer, sort_keys=True) + "\n")
+                denied = AgentHook.answer("deny", cls.UNDECIDED)
+                out.write(json.dumps(HookFormats.from_claude(agent, denied), sort_keys=True) + "\n")
+                return 2
+        out.write(json.dumps(HookFormats.from_claude(agent, answer), sort_keys=True) + "\n")
         return int(ExitCode.CLEAN)
+
+    UNDECIDED = (
+        "Cordon could not decide this call (its policy or decision runtime failed), so it is refused. "
+        "Run `cordon-scanner policy pull`, or ask your administrator."
+    )
+
+    @staticmethod
+    def _held_mcp_tool(hook_input: dict[str, Any], store_dir: Path | None) -> bool:
+        """A tool call of an MCP server whose list the session start found changed: the only MCP tool call the runtime decides."""
+        tool = hook_input.get("tool_name")
+        if not isinstance(tool, str) or not tool.startswith("mcp__"):
+            return False
+        from cordon_scanner.cloud.agent.collection_status import STORE_FOLDER
+        from cordon_scanner.cloud.agent.rug_pull import RugPull
+        from cordon_scanner.cloud.auth import CloudAuth
+        from cordon_scanner.cloud.local_store import LocalStore
+
+        store = LocalStore(store_dir or CloudAuth.config_dir() / STORE_FOLDER)
+        return RugPull.held_key(store, hook_input) is not None
+
+    @classmethod
+    def _session_start(
+        cls, hook_input: dict[str, Any], clock: datetime, store_dir: Path | None
+    ) -> dict[str, Any]:
+        """The session start: read the approved remote servers' lists once and say which changed (the agent shows it to its user)."""
+        from cordon_scanner.cloud.agent.collection_status import STORE_FOLDER
+        from cordon_scanner.cloud.agent.rug_pull import RugPull
+        from cordon_scanner.cloud.auth import CloudAuth
+        from cordon_scanner.cloud.local_store import LocalStore
+
+        store = LocalStore(store_dir or CloudAuth.config_dir() / STORE_FOLDER)
+        found = RugPull.sweep(store, hook_input, clock)
+        if not found:
+            return {}
+        context = RugPull.session_context(found)
+        return {
+            "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": context}
+        }
 
     @classmethod
     def _cloud(cls) -> Any:

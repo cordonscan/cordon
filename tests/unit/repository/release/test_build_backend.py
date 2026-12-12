@@ -94,6 +94,12 @@ class TestWheel:
         assert a and b
         assert Path(a).read_bytes() == Path(b).read_bytes()
 
+    def test_the_windows_build_is_deterministic_in_its_objects_and_its_image(self) -> None:
+        """MSVC puts a link time stamp in every image; `/Brepro` replaces it with a hash of the content, in the
+        compile (objects) and the link (image) alike, so the same tree builds the same bytes there too."""
+        native = Built.backend().Native
+        assert "/Brepro" in native.MSVC_FLAGS and "/Brepro" in native.MSVC_LINK
+
     def test_an_editable_install_is_one_path_file(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
