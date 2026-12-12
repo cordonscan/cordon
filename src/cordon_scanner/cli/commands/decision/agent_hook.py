@@ -110,21 +110,35 @@ class AgentHookCommand:
         elif AgentCalls.of(hook_input) is None and not cls._held_mcp_tool(hook_input, store_dir):
             answer = AgentHook.answer("allow")
         else:
-            cloud = cloud or cls._cloud()
-            runtime = runtime or cls._device(store_dir, clock, archive, cloud)
-            if runtime is None:
-                answer = AgentHook.answer("deny", cls.NO_RUNTIME)
-            else:
-                answer = AgentHook.respond(
-                    runtime[0],
-                    runtime[1],
-                    hook_input,
-                    clock,
-                    environment=cls.ENVIRONMENT,
-                    retry_online=cloud is not None,
+            try:
+                cloud = cloud or cls._cloud()
+                runtime = runtime or cls._device(store_dir, clock, archive, cloud)
+                if runtime is None:
+                    answer = AgentHook.answer("deny", cls.NO_RUNTIME)
+                else:
+                    answer = AgentHook.respond(
+                        runtime[0],
+                        runtime[1],
+                        hook_input,
+                        clock,
+                        environment=cls.ENVIRONMENT,
+                        retry_online=cloud is not None,
+                    )
+            except Exception as problem:  # noqa: BLE001 -- fail closed: no decision is never an allow
+                # An escaped exception exits 1, which an agent reads as a hook error and runs the call anyway.
+                err.write(
+                    f"cordon-scanner agent hook: no decision could be made, call refused ({problem!r})\n"
                 )
+                denied = AgentHook.answer("deny", cls.UNDECIDED)
+                out.write(json.dumps(HookFormats.from_claude(agent, denied), sort_keys=True) + "\n")
+                return 2
         out.write(json.dumps(HookFormats.from_claude(agent, answer), sort_keys=True) + "\n")
         return int(ExitCode.CLEAN)
+
+    UNDECIDED = (
+        "Cordon could not decide this call (its policy or decision runtime failed), so it is refused. "
+        "Run `cordon-scanner policy pull`, or ask your administrator."
+    )
 
     @staticmethod
     def _held_mcp_tool(hook_input: dict[str, Any], store_dir: Path | None) -> bool:

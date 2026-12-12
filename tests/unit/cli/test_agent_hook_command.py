@@ -209,3 +209,44 @@ class TestASessionStartWithNothingChanged:
 
         monkeypatch.setattr(RugPull, "sweep", staticmethod(lambda store, hook_input, clock: []))
         assert AgentHookCommand._session_start({}, T0, tmp_path) == {}
+
+
+class TestTheHookFailsClosedWhenNoDecisionCanBeMade:
+    """An exception escaping the hook exits 1, which Claude Code reads as a hook error and runs the call anyway. Any failure
+    to decide is a denial with a fixed reason and exit 2, never an allow."""
+
+    @staticmethod
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("the policy bundle cannot be read")
+
+    def test_an_install_whose_decision_fails_is_refused(
+        self, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        runtime = World.build(tmp_path, Scan(), DENY)
+        monkeypatch.setattr(runtime[0], "run", self.broken)
+        out, err = io.StringIO(), io.StringIO()
+        code = AgentHookCommand.run(
+            argparse.Namespace(),
+            io.StringIO(json.dumps(World.hook("Bash", command="npm install left-pad@1.3.0"))),
+            out,
+            err,
+            runtime=runtime,
+            clock=T0 + timedelta(minutes=5),
+        )
+        answer = json.loads(out.getvalue())
+        assert (code, Run.permission(answer)) == (2, "deny")
+        assert (
+            answer["hookSpecificOutput"]["permissionDecisionReason"] == AgentHookCommand.UNDECIDED
+        )
+        assert "policy bundle cannot be read" in err.getvalue()
+
+    def test_a_device_runtime_that_fails_to_open_is_refused(
+        self, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setattr(AgentHookCommand, "_device", staticmethod(self.broken))
+        text = json.dumps(World.hook("Bash", command="npm install left-pad@1.3.0"))
+        out, err = io.StringIO(), io.StringIO()
+        code = AgentHookCommand.run(
+            argparse.Namespace(), io.StringIO(text), out, err, store_dir=tmp_path
+        )
+        assert (code, Run.permission(json.loads(out.getvalue()))) == (2, "deny")
