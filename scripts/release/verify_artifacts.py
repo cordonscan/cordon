@@ -13,10 +13,15 @@ signature on a statement: that needs the signer's identity and the transparency 
 or `cosign verify-blob` against the published bundle.
 
     python3 scripts/release/verify_artifacts.py dist
+    python3 scripts/release/verify_artifacts.py --image DIR
+
+`--image` verifies a recorded signed container image offline (`ImageVerifier`): the cosign signature over the image's
+digest and the in-toto attestation, both against the release's public key, with no registry and no network.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import sys
@@ -94,7 +99,184 @@ class ArtifactVerifier:
         return []
 
 
+class P256:
+    """ECDSA over P-256 with SHA-256, verification only, in the standard library (no signer's code is shared with it)."""
+
+    P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
+    N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+    A = P - 3
+    B = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
+    G = (
+        0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296,
+        0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5,
+    )
+    #: The fixed DER header of a P-256 SubjectPublicKeyInfo, followed by the 65-byte uncompressed point.
+    SPKI = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200")
+
+    @classmethod
+    def key(cls, pem: str) -> tuple[int, int] | None:
+        body = "".join(line for line in pem.splitlines() if line and not line.startswith("-----"))
+        try:
+            der = base64.b64decode(body, validate=True)
+        except ValueError:
+            return None
+        if (
+            len(der) != len(cls.SPKI) + 65
+            or not der.startswith(cls.SPKI)
+            or der[len(cls.SPKI)] != 4
+        ):
+            return None
+        point = (int.from_bytes(der[-64:-32], "big"), int.from_bytes(der[-32:], "big"))
+        on_curve = (point[1] ** 2 - (point[0] ** 3 + cls.A * point[0] + cls.B)) % cls.P == 0
+        return point if on_curve and point[0] < cls.P and point[1] < cls.P else None
+
+    @classmethod
+    def verify(cls, key: tuple[int, int], message: bytes, der_signature: bytes) -> bool:
+        rs = cls._rs(der_signature)
+        if rs is None:
+            return False
+        r, s = rs
+        if not (0 < r < cls.N and 0 < s < cls.N):
+            return False
+        z = int.from_bytes(hashlib.sha256(message).digest(), "big")
+        w = pow(s, -1, cls.N)
+        point = cls._add(cls._mul(z * w % cls.N, cls.G), cls._mul(r * w % cls.N, key))
+        return point is not None and point[0] % cls.N == r
+
+    @staticmethod
+    def _rs(der: bytes) -> tuple[int, int] | None:
+        try:
+            if der[0] != 0x30 or der[1] != len(der) - 2 or der[2] != 2:
+                return None
+            rl = der[3]
+            r = der[4 : 4 + rl]
+            if der[4 + rl] != 2 or der[5 + rl] != len(der) - 6 - rl:
+                return None
+            s = der[6 + rl :]
+        except IndexError:
+            return None
+        return int.from_bytes(r, "big"), int.from_bytes(s, "big")
+
+    @classmethod
+    def _add(cls, p: tuple[int, int] | None, q: tuple[int, int] | None) -> tuple[int, int] | None:
+        if p is None or q is None:
+            return p or q
+        if p[0] == q[0]:
+            if (p[1] + q[1]) % cls.P == 0:
+                return None
+            slope = (3 * p[0] * p[0] + cls.A) * pow(2 * p[1], -1, cls.P) % cls.P
+        else:
+            slope = (q[1] - p[1]) * pow(q[0] - p[0], -1, cls.P) % cls.P
+        x = (slope * slope - p[0] - q[0]) % cls.P
+        return x, (slope * (p[0] - x) - p[1]) % cls.P
+
+    @classmethod
+    def _mul(cls, k: int, point: tuple[int, int]) -> tuple[int, int] | None:
+        out: tuple[int, int] | None = None
+        addend: tuple[int, int] | None = point
+        while k:
+            if k & 1:
+                out = cls._add(out, addend)
+            addend = cls._add(addend, addend)
+            k >>= 1
+        return out
+
+
+class ImageVerifier:
+    """A recorded signed image, checked offline: `problems(directory)` is empty when the image is acceptable.
+
+    The directory holds what a release records for one image: `image.json` (`repository` and `digest`, the image as
+    shipped), `cosign.pub` (the release's public key), `signature.payload` (the bytes cosign signed: the simple-signing
+    payload) with `signature.sig` (its base64 DER ECDSA signature), and `attestation.dsse.json` (a DSSE envelope of an
+    in-toto statement). It checks the payload names this repository and digest, the signature verifies under the key,
+    the attestation's signature over its pre-authentication encoding verifies, and its subject is this digest. Keyless
+    signatures (a Fulcio certificate and a Rekor entry) are not checked here: that needs the trust root and the log."""
+
+    PAYLOAD_TYPE = "application/vnd.in-toto+json"
+    SIGNATURE_TYPE = "cosign container image signature"
+    DIGEST = "sha256:"
+    NO_IMAGE = "image.json: the recorded image is missing or is not a repository and a digest"
+
+    @classmethod
+    def problems(cls, directory: Path) -> list[str]:
+        try:
+            image = json.loads((directory / "image.json").read_text(encoding="utf-8"))
+            repository, digest = image["repository"], image["digest"]
+            valid = isinstance(repository, str) and isinstance(digest, str)
+            valid = valid and digest.startswith(cls.DIGEST) and len(digest) == len(cls.DIGEST) + 64
+        except (OSError, ValueError, KeyError, TypeError):
+            return [cls.NO_IMAGE]
+        if not valid:
+            return [cls.NO_IMAGE]
+        key = cls._key(directory)
+        if key is None:
+            return ["cosign.pub: missing or not a P-256 public key"]
+        return cls._signature(directory, key, repository, digest) + cls._attestation(
+            directory, key, digest
+        )
+
+    @classmethod
+    def _key(cls, directory: Path) -> tuple[int, int] | None:
+        try:
+            return P256.key((directory / "cosign.pub").read_text(encoding="utf-8"))
+        except OSError:
+            return None
+
+    @classmethod
+    def _signature(
+        cls, directory: Path, key: tuple[int, int], repository: str, digest: str
+    ) -> list[str]:
+        try:
+            payload = (directory / "signature.payload").read_bytes()
+            text = (directory / "signature.sig").read_text(encoding="utf-8").strip()
+            signature = base64.b64decode(text, validate=True)
+            critical = json.loads(payload)["critical"]
+            named = critical["image"]["docker-manifest-digest"]
+            reference = critical["identity"]["docker-reference"]
+            kind = critical["type"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return ["signature: missing or not a cosign signature of an image"]
+        found = []
+        if kind != cls.SIGNATURE_TYPE:
+            found.append("signature: not a container image signature")
+        if named != digest:
+            found.append("signature: signs a different digest than the image shipped")
+        if reference != repository:
+            found.append("signature: signs a different repository than the image shipped")
+        if not P256.verify(key, payload, signature):
+            found.append("signature: does not verify under the release key")
+        return found
+
+    @classmethod
+    def _attestation(cls, directory: Path, key: tuple[int, int], digest: str) -> list[str]:
+        try:
+            envelope = json.loads((directory / "attestation.dsse.json").read_text(encoding="utf-8"))
+            body = base64.b64decode(envelope["payload"], validate=True)
+            kind = envelope["payloadType"]
+            signatures = [
+                base64.b64decode(item["sig"], validate=True) for item in envelope["signatures"]
+            ]
+            subjects = json.loads(body)["subject"]
+            wanted = digest[len(cls.DIGEST) :]
+            about = any(isinstance(s, dict) and s["digest"]["sha256"] == wanted for s in subjects)
+        except (OSError, ValueError, KeyError, TypeError):
+            return ["attestation: missing or not a signed in-toto statement"]
+        found = []
+        pae = b"DSSEv1 %d %s %d %s" % (len(kind.encode()), kind.encode(), len(body), body)
+        if kind != cls.PAYLOAD_TYPE:
+            found.append("attestation: not an in-toto payload")
+        if not any(P256.verify(key, pae, signature) for signature in signatures):
+            found.append("attestation: no signature verifies under the release key")
+        if not about:
+            found.append("attestation: is about a different digest than the image shipped")
+        return found
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--image"]:
+        found = ImageVerifier.problems(Path(sys.argv[2]))
+        print("\n".join(found) if found else "the image verifies")
+        sys.exit(1 if found else 0)
     found = ArtifactVerifier.problems(Path(sys.argv[1] if len(sys.argv) > 1 else "dist"))
     print("\n".join(found) if found else "every artifact verifies")
     sys.exit(1 if found else 0)

@@ -237,6 +237,69 @@ class TestProvenance:
         assert "R200" in outcome.decision.reason_codes and outcome.decision.state == "BLOCK"
 
 
+class TestAllFourSourcesInTheOrderOfTheSpec:
+    """Spec 8.3 across the four sources at once, with a policy that reads provenance: the order, what each stop skips, and the fall-through."""
+
+    FULL = ["intel", "cloud", "scan", "provenance"]
+
+    def test_online_with_no_cloud_decision_all_four_are_asked_in_the_order_of_the_spec(
+        self, tmp_path: Path
+    ) -> None:
+        calls = Calls()
+        outcome = World.run(World.build(tmp_path, calls, rules=SLSA), online=True)
+        assert calls.asked == self.FULL and list(outcome.ran) == self.FULL
+
+    def test_a_reused_cloud_decision_ends_the_gathering_before_the_scan_and_provenance(
+        self, tmp_path: Path
+    ) -> None:
+        calls = Calls()
+        calls.cloud_answer = World.run(
+            World.build(tmp_path / "first", Calls(), rules=SLSA)
+        ).decision
+        outcome = World.run(World.build(tmp_path / "second", calls, rules=SLSA), online=True)
+        assert outcome.source == "cloud" and calls.asked == ["intel", "cloud"]
+
+    def test_offline_only_the_local_sources_are_asked_and_still_in_order(
+        self, tmp_path: Path
+    ) -> None:
+        calls = Calls()
+        World.run(World.build(tmp_path, calls, rules=SLSA), online=False)
+        assert calls.asked == ["intel", "scan", "provenance"]
+
+    def test_a_known_malware_match_skips_the_cloud_the_scan_and_provenance(
+        self, tmp_path: Path
+    ) -> None:
+        calls = Calls()
+        calls.intel_answer = (
+            IntelMatch(
+                kind="known_malware", id="MAL-1", source="osv", first_seen="2026-11-01T00:00:00Z"
+            ),
+        )
+        World.run(World.build(tmp_path, calls, rules=SLSA), online=True)
+        assert calls.asked == ["intel"]
+
+    def test_a_source_that_fails_never_stops_the_ones_after_it(self, tmp_path: Path) -> None:
+        for failing in self.FULL:
+            calls = Calls()
+            calls.failing.add(failing)
+            World.run(World.build(tmp_path / failing, calls, rules=SLSA), online=True)
+            assert calls.asked == self.FULL, failing
+
+    def test_a_failed_source_is_named_as_missing_except_the_cloud_which_the_scan_stands_in_for(
+        self, tmp_path: Path
+    ) -> None:
+        for failing, missing in (
+            ("intel", True),
+            ("cloud", False),
+            ("scan", True),
+            ("provenance", True),
+        ):
+            calls = Calls()
+            calls.failing.add(failing)
+            outcome = World.run(World.build(tmp_path / failing, calls, rules=SLSA), online=True)
+            assert ("R200" in outcome.decision.reason_codes) is missing, failing
+
+
 class TestAPointWithNoVerificationSource:
     def test_it_has_missing_evidence_and_asks_nothing_to_verify(self, tmp_path: Path) -> None:
         class WithoutProvenance(Calls):
