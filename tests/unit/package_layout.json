@@ -2286,6 +2286,7 @@
     "test_stages.py": "bench/cdi",
     "test_stale_reasons.py": "repository/release",
     "test_standards_conformance.py": "report",
+    "test_sarif_clauses.py": "report/sarif",
     "test_start_path.py": "bench/cdi",
     "test_statements.py": "analysis/python",
     "test_store_flow.py": "detect/code",
