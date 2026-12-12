@@ -157,7 +157,7 @@ class Broken(io.RawIOBase):
 class Http:
     @staticmethod
     def error(code: int) -> urllib.error.HTTPError:
-        return urllib.error.HTTPError(GPL, code, "status", {}, None)  # type: ignore[arg-type]
+        return urllib.error.HTTPError(GPL, code, "status", {}, io.BytesIO(b""))  # type: ignore[arg-type]
 
 
 class TestAnOutageOfFDroid:
@@ -175,6 +175,14 @@ class TestAnOutageOfFDroid:
         monkeypatch.setattr(urllib.request, "urlopen", host)
         fetched = Apps.fetch(table, tmp_path / "apks")
         assert fetched[0].read_bytes() == b"gpl" and host.asked == 3 and waited == [5, 15]
+
+    def test_an_error_that_is_tried_again_is_closed(self, tmp_path, monkeypatch, waited) -> None:
+        # An HTTP error holds its response; left open, it is a leaked file that Python 3.14 reports at the next test.
+        table = Table.write(tmp_path, ("a.gpl_1.apk", b"gpl", GPL, "GPL-3.0-only"))
+        refused = Http.error(503)
+        monkeypatch.setattr(urllib.request, "urlopen", Answers(refused, b"gpl"))
+        Apps.fetch(table, tmp_path / "apks")
+        assert refused.fp.closed
 
     @pytest.mark.parametrize(
         "failure",

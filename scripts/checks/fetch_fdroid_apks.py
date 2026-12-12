@@ -77,7 +77,7 @@ class Apps:
     def download_patiently(cls, url: str, target: Path) -> str:
         """`download`, tried again after each of `WAITS` when the host is down or refusing for now; a missing file or
         any other answer is raised at once."""
-        last: Exception | None = None
+        last = ""
         for wait in (0, *cls.WAITS):
             if wait:
                 cls.sleep(wait)
@@ -86,9 +86,11 @@ class Apps:
             except urllib.error.HTTPError as error:
                 if error.code != 429 and error.code < 500:
                     raise
-                last = error
+                # An HTTP error holds the response open; one that is tried again is read for its text and closed.
+                last = str(error)
+                error.close()
             except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
-                last = error
+                last = str(error)
             target.unlink(missing_ok=True)
         raise Unavailable(
             f"{url}: f-droid.org did not answer after {len(cls.WAITS) + 1} attempts ({last})"
