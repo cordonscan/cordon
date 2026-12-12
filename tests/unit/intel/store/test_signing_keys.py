@@ -166,28 +166,43 @@ class TestTheCeremony(CeremonyFixtures):
     def test_the_analysis_root_is_a_p256_pair_whose_public_file_the_host_lock_pins(
         self, ran
     ) -> None:
+        """Read with the scanner's own standard-library DER parser and checked with its independent ECDSA verifier
+        (no third-party package, so every CI image runs it): the private file is PKCS#8 for P-256, its scalar gives
+        exactly the public file, and a signature made with it verifies under the public file and fails on other bytes."""
+        import base64
         import hashlib
 
-        from cryptography.hazmat.primitives import hashes, serialization
-        from cryptography.hazmat.primitives.asymmetric import ec
-        from cryptography.hazmat.primitives.asymmetric.utils import Prehashed
+        from cordon_scanner.cloud._p256 import P256Signer
+        from cordon_scanner.foundation.signatures.der import Der
+        from cordon_scanner.foundation.signatures.ecdsa import Ecdsa
 
         out, result = ran
         der = (out / "public/analysis-root.pub").read_bytes()
-        public = serialization.load_der_public_key(der)
-        private = serialization.load_pem_private_key(
-            (out / "private/analysis-root.pem").read_bytes(), password=None
-        )
-        assert isinstance(public, ec.EllipticCurvePublicKey) and public.curve.name == "secp256r1"
+        curve, _point = Ecdsa.public_key(der)
+        assert curve is Ecdsa.P256
         assert (
             len(der) <= 512 and b"PRIVATE" not in der
         )  # what the service and the payload build accept
-        digest = hashlib.sha256(b"a revocation list").digest()
-        public.verify(  # raises if not
-            private.sign(digest, ec.ECDSA(Prehashed(hashes.SHA256()))),
-            digest,
-            ec.ECDSA(Prehashed(hashes.SHA256())),
-        )
+
+        pem = (out / "private/analysis-root.pem").read_text("ascii").splitlines()
+        assert pem[0] == "-----BEGIN PRIVATE KEY-----" and pem[-1] == "-----END PRIVATE KEY-----"
+        version, algorithm, wrapped = Der.parse(base64.b64decode("".join(pem[1:-1])), Der.SEQUENCE).children()
+        assert version.integer() == 0
+        assert [part.oid() for part in algorithm.children()] == ["1.2.840.10045.2.1", "1.2.840.10045.3.1.7"]
+        ec_version, secret, *rest = Der.parse(wrapped.expect(Der.OCTET_STRING).body, Der.SEQUENCE).children()
+        assert ec_version.integer() == 1 and len(secret.expect(Der.OCTET_STRING).body) == 32
+        scalar = int.from_bytes(secret.body, "big")
+        assert 1 <= scalar < Ecdsa.P256.n
+        signer = P256Signer(scalar)
+        assert signer.public_spki() == der  # the private half is the public file's
+        [public_in_private] = [part for part in rest if part.tag == 0xA1]
+        assert Der.parse(public_in_private.body, 0x03).bit_string() == der[-65:]
+
+        message = b"a revocation list"
+        signature = signer.sign(message)
+        assert Ecdsa.verify((curve, _point), message, signature, "sha256")
+        assert not Ecdsa.verify((curve, _point), message + b" ", signature, "sha256")
+
         pin = hashlib.sha256(der).hexdigest()
         assert result["analysis_root_sha256"] == pin
         assert f"sandbox root   sha256:{pin}" in result["fingerprints"]
