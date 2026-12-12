@@ -186,10 +186,17 @@ class TestTheCeremony(CeremonyFixtures):
 
         pem = (out / "private/analysis-root.pem").read_text("ascii").splitlines()
         assert pem[0] == "-----BEGIN PRIVATE KEY-----" and pem[-1] == "-----END PRIVATE KEY-----"
-        version, algorithm, wrapped = Der.parse(base64.b64decode("".join(pem[1:-1])), Der.SEQUENCE).children()
+        version, algorithm, wrapped = Der.parse(
+            base64.b64decode("".join(pem[1:-1])), Der.SEQUENCE
+        ).children()
         assert version.integer() == 0
-        assert [part.oid() for part in algorithm.children()] == ["1.2.840.10045.2.1", "1.2.840.10045.3.1.7"]
-        ec_version, secret, *rest = Der.parse(wrapped.expect(Der.OCTET_STRING).body, Der.SEQUENCE).children()
+        assert [part.oid() for part in algorithm.children()] == [
+            "1.2.840.10045.2.1",
+            "1.2.840.10045.3.1.7",
+        ]
+        ec_version, secret, *rest = Der.parse(
+            wrapped.expect(Der.OCTET_STRING).body, Der.SEQUENCE
+        ).children()
         assert ec_version.integer() == 1 and len(secret.expect(Der.OCTET_STRING).body) == 32
         scalar = int.from_bytes(secret.body, "big")
         assert 1 <= scalar < Ecdsa.P256.n
