@@ -79,6 +79,18 @@ not by tag: a tag can move, a digest cannot.
 
 **Evidence:** `cosign verify` for `cordon` and for `cordon-runner`, each by digest; the output is kept in `release-evidence/<version>/image.txt`.
 
+To check a recorded image with no registry and no network, run the independent checker over the record a release keeps for it
+(`image.json` with the repository and digest, `cosign.pub`, `signature.payload` and `signature.sig`, and `attestation.dsse.json`):
+
+```bash
+python3 scripts/release/verify_artifacts.py --image <record directory>
+```
+
+It checks, with its own standard-library P-256 and none of the scanner's code, that the signed payload names this repository and
+digest, that the signature and the attestation's signature verify under the release key, and that the attestation is about this
+digest; a modified payload, another digest, another key or a missing file exits 1. It checks key signatures only: a keyless
+signature (a Fulcio certificate and a Rekor entry) is checked by `cosign verify` above.
+
 ## The SBOM
 
 `sbom.cdx.json` (CycloneDX) and `sbom.spdx.json` (SPDX) are attached to the GitHub release, not
