@@ -68,7 +68,10 @@
     "19b3f3c31bde612f",
     "8fbc51ff1231c9f5",
     "470791b45399fc07",
-    "42ab0a5e8561cf6e"
+    "42ab0a5e8561cf6e",
+    "952ecb7ebdc22563",
+    "a1707f7538b953d3",
+    "ca3d2d3b31fa4cb2"
   ],
   "entries": [
     {
@@ -538,6 +541,24 @@
       "rule": "SECRET.GENERIC.ASSIGNMENT.001",
       "path": "tests/unit/repository/signing_keys/test_image_key_scan.py",
       "note": "git history only: a fixture of the removed image signing-key scan test, fabricated. Reviewed 2026-12-11; nothing to rotate."
+    },
+    {
+      "fingerprint": "952ecb7ebdc22563",
+      "rule": "SECRET.GENERIC.ASSIGNMENT.001",
+      "path": "tests/unit/repository/signing_keys/test_image_key_scan.py",
+      "note": "a PEM block assembled from parts (Z characters between key headers), the fixture the image key scan test must find; fabricated. Reviewed 2026-12-12; nothing to rotate."
+    },
+    {
+      "fingerprint": "a1707f7538b953d3",
+      "rule": "SECRET.GENERIC.ASSIGNMENT.001",
+      "path": "tests/unit/repository/signing_keys/test_no_private_key_tracked.py",
+      "note": "a PEM block assembled from parts (A characters between key headers), the fixture the tracked-key check must match; fabricated. Reviewed 2026-12-12; nothing to rotate."
+    },
+    {
+      "fingerprint": "ca3d2d3b31fa4cb2",
+      "rule": "SECRET.GENERIC.ASSIGNMENT.001",
+      "path": "tests/unit/repository/release/test_no_private_key_tracked.py",
+      "note": "git history only: the earlier copy of the tracked-key check's assembled fixture, fabricated. Reviewed 2026-12-12; nothing to rotate."
     }
   ]
 }

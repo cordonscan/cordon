@@ -21,7 +21,7 @@ import sys
 import tarfile
 from collections.abc import Iterator
 from pathlib import Path
-from typing import BinaryIO
+from typing import IO, BinaryIO
 
 
 class PrivateKeyBlock:
@@ -50,7 +50,7 @@ class PrivateKeyBlock:
 class Peeked(io.RawIOBase):
     """A stream with the bytes already read from it put back in front."""
 
-    def __init__(self, head: bytes, rest: BinaryIO) -> None:
+    def __init__(self, head: bytes, rest: IO[bytes]) -> None:
         self._head = io.BytesIO(head)
         self._rest = rest
 
@@ -59,7 +59,11 @@ class Peeked(io.RawIOBase):
 
     def readinto(self, buffer) -> int:  # type: ignore[no-untyped-def]
         got = self._head.readinto(buffer)
-        return got if got else self._rest.readinto(buffer)
+        if got:
+            return got
+        data = self._rest.read(len(buffer))
+        buffer[: len(data)] = data
+        return len(data)
 
 
 class ImageScan:
