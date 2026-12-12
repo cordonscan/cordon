@@ -290,7 +290,11 @@ class TestTheClaudeCodeHookCommand(Fixtures):
         "reasons": [],
         "review": {
             "approver_group": "team payments",
-            "approval_request": {"id": "ap_1", "url": "/api/v1/approvals/ap_1/", "console_url": "https://x.test/"},
+            "approval_request": {
+                "id": "ap_1",
+                "url": "/api/v1/approvals/ap_1/",
+                "console_url": "https://x.test/",
+            },
             "ticket": {"destination": "Security board", "kind": "jira"},
         },
     }
@@ -324,23 +328,38 @@ class TestTheClaudeCodeHookCommand(Fixtures):
         code, answer = self.run(flow)
         body = answer["hookSpecificOutput"]
         (request,) = flow.requests()
-        assert code == 0 and body["hookEventName"] == "PreToolUse" and body["permissionDecision"] == "deny"
+        assert (
+            code == 0
+            and body["hookEventName"] == "PreToolUse"
+            and body["permissionDecision"] == "deny"
+        )
         reason = body["permissionDecisionReason"]
-        assert "R700" in reason and "created for team payments" in reason and request["ticket"] in reason
+        assert (
+            "R700" in reason
+            and "created for team payments" in reason
+            and request["ticket"] in reason
+        )
         assert request["approver"] == "team payments" and request["state"] == "REVIEW"
         assert "claude mcp" not in json.dumps(request)
 
-    def test_a_platform_that_names_no_approver_leaves_the_devices_own_words(self, flow: Flow) -> None:
+    def test_a_platform_that_names_no_approver_leaves_the_devices_own_words(
+        self, flow: Flow
+    ) -> None:
         flow.answer = flow.approved(approve=False)
         _, answer = self.run(flow)
         reason = answer["hookSpecificOutput"]["permissionDecisionReason"]
         (request,) = flow.requests()
         assert "created for your approver" in reason and request["ticket"] in reason
 
-    def test_an_approver_group_is_cut_short_and_stripped_of_control_characters(self, flow: Flow) -> None:
-        loud = {**self.REVIEWED, "review": {**self.REVIEWED["review"], "approver_group": "x\n" + "y" * 500}}
+    def test_an_approver_group_is_cut_short_and_stripped_of_control_characters(
+        self, flow: Flow
+    ) -> None:
+        loud = {
+            **self.REVIEWED,
+            "review": {**self.REVIEWED["review"], "approver_group": "x\n" + "y" * 500},
+        }
         flow.answer = flow.approved(approve=False, explanation=loud)
-        _, answer = self.run(flow)
+        self.run(flow)
         (request,) = flow.requests()
         assert "\n" not in request["approver"] and len(request["approver"]) <= 80
 
