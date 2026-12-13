@@ -60,4 +60,6 @@ class SubjectForms:
         try:
             return cls.FORMS[ecosystem]
         except KeyError:
-            raise KeyError(f"no subject form for the ecosystem {ecosystem!r}: add its row") from None
+            raise KeyError(
+                f"no subject form for the ecosystem {ecosystem!r}: add its row"
+            ) from None
