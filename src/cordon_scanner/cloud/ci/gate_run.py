@@ -3,7 +3,8 @@
 The dependency graph at the base revision and at the head is read (lockfiles, manifests, workflow actions pinned by ref,
 images); each artifact the head adds or changes is given its evidence in order -- the intelligence snapshot, then a scan of
 the release, then verified provenance -- and the one decision function is asked about it at the `ci_gate` point. What no
-source could answer is named in the document, never left out, so a decision made without a scan says so."""
+source could answer is named in the document, never left out, so a decision made without a scan says so.
+"""
 
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from cordon_scanner.decide.decision.evidence import (
 from cordon_scanner.decide.decision.pipeline import Completeness
 from cordon_scanner.decide.decision.policy_source import PolicySource
 from cordon_scanner.decide.decision.table import CompiledPolicy
+from cordon_scanner.ecosystems.subject_forms import SubjectForms
 
 SCHEMA = "cordon.gate/v1"
 
@@ -79,26 +81,13 @@ class GateRun:
     @staticmethod
     def artifact(change: Any) -> ArtifactRef:
         """The subject a change is about: an action, an image or a package, by the id its kind has."""
-        if change.ecosystem == "actions":
-            return ArtifactRef(
-                kind="ci_action",
-                subject_id=f"ci:github/{change.name}",
-                version=change.new,
-                ecosystem="actions",
-            )
-        if change.ecosystem == "image":
-            digest = change.new if str(change.new).startswith("sha256:") else None
-            return ArtifactRef(
-                kind="container_image",
-                subject_id=f"pkg:oci/{change.name}",
-                version=change.new,
-                digest=digest,
-                ecosystem="image",
-            )
+        form = SubjectForms.of(change.ecosystem)
+        version = change.new
         return ArtifactRef(
-            kind="package",
-            subject_id=f"pkg:{change.ecosystem}/{change.name}",
-            version=change.new,
+            kind=form.kind,
+            subject_id=form.subject_id(change.ecosystem, change.name),
+            version=version,
+            digest=version if str(version).startswith("sha256:") else None,
             ecosystem=change.ecosystem,
         )
 
@@ -122,9 +111,11 @@ class GateRun:
                     rule_id=rule,
                     severity=severity if severity in FindingFact.SEVERITIES else "medium",
                     confidence="high",
-                    category=change.categories.get(rule, "suspicious")
-                    if change.categories.get(rule) in self.CATEGORIES
-                    else "suspicious",
+                    category=(
+                        change.categories.get(rule, "suspicious")
+                        if change.categories.get(rule) in self.CATEGORIES
+                        else "suspicious"
+                    ),
                     domain="release",
                 )
                 for rule, severity, _message in change.release
