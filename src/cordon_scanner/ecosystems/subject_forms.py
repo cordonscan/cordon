@@ -1,7 +1,7 @@
 """The subject an ecosystem's artifacts are: the kind, and the canonical id formed from a name.
 
-An action is a CI action named by owner and repository, an image a container image in the OCI
-namespace, and any other ecosystem's artifact a package: only the first two have a row here."""
+Every ecosystem the scanner knows has a row. An action is a CI action named by owner and repository, an image a
+container image in the OCI namespace, and every other ecosystem's artifact a package."""
 
 from __future__ import annotations
 
@@ -20,11 +20,44 @@ class SubjectForm:
 
 class SubjectForms:
     PACKAGE: ClassVar[SubjectForm] = SubjectForm("package", "pkg:{ecosystem}/{name}")
-    OTHER: ClassVar[dict[str, SubjectForm]] = {
-        "actions": SubjectForm("ci_action", "ci:github/{name}"),
-        "image": SubjectForm("container_image", "pkg:oci/{name}"),
+    ACTION: ClassVar[SubjectForm] = SubjectForm("ci_action", "ci:github/{name}")
+    IMAGE: ClassVar[SubjectForm] = SubjectForm("container_image", "pkg:oci/{name}")
+    FORMS: ClassVar[dict[str, SubjectForm]] = {
+        "npm": PACKAGE,
+        "pypi": PACKAGE,
+        "cargo": PACKAGE,
+        "gomod": PACKAGE,
+        "maven": PACKAGE,
+        "gradle": PACKAGE,
+        "nuget": PACKAGE,
+        "composer": PACKAGE,
+        "rubygems": PACKAGE,
+        "hex": PACKAGE,
+        "pub": PACKAGE,
+        "swift": PACKAGE,
+        "cocoapods": PACKAGE,
+        "conda": PACKAGE,
+        "cran": PACKAGE,
+        "hackage": PACKAGE,
+        "julia": PACKAGE,
+        "opam": PACKAGE,
+        "conan": PACKAGE,
+        "vcpkg": PACKAGE,
+        "actions": ACTION,
+        "vscode": PACKAGE,
+        "ansible": PACKAGE,
+        "bazel": PACKAGE,
+        "helm": PACKAGE,
+        "homebrew": PACKAGE,
+        "nix": PACKAGE,
+        "terraform": PACKAGE,
+        "image": IMAGE,
     }
 
     @classmethod
     def of(cls, ecosystem: str) -> SubjectForm:
-        return cls.OTHER.get(ecosystem, cls.PACKAGE)
+        """The form of a known ecosystem; one with no row is an error, never a package by default."""
+        try:
+            return cls.FORMS[ecosystem]
+        except KeyError:
+            raise KeyError(f"no subject form for the ecosystem {ecosystem!r}: add its row") from None
