@@ -23,6 +23,7 @@ import importlib.util
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 KINDS = (".whl", ".tar.gz", ".vsix")
 
@@ -31,7 +32,7 @@ class Beside:
     """The verifier in the repository's release scripts, loaded by its path: the signer and the verifier share one curve and no other code."""
 
     @staticmethod
-    def p256():
+    def p256() -> Any:
         root = next(
             (p for p in (Path.cwd(), *Path.cwd().parents) if (p / "scripts" / "release").is_dir()),
             None,
