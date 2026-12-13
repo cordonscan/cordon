@@ -249,7 +249,7 @@ class TestTheFlag:
 
         seen: list[bool] = []
 
-        def collect(home=None, collection=None, *, verify_extensions=False):
+        def collect(home=None, collection=None, *, verify_extensions=False, owner=None):
             seen.append(verify_extensions)
             return {"inventory": {}, "findings": []}
 
