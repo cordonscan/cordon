@@ -38,7 +38,7 @@ class _Base:
         monkeypatch.setattr(
             device.DeviceInventory,
             "collect",
-            staticmethod(lambda collection=None, verify_extensions=False: PAYLOAD),
+            staticmethod(lambda collection=None, verify_extensions=False, owner=None: PAYLOAD),
         )
 
 
