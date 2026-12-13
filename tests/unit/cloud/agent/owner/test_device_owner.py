@@ -37,12 +37,16 @@ class Answers:
 
 
 class TestTheHashIsThePlatformsOwn:
-    def test_it_matches_what_the_platform_makes_of_the_same_address_and_key(self, tmp_path: Path) -> None:
+    def test_it_matches_what_the_platform_makes_of_the_same_address_and_key(
+        self, tmp_path: Path
+    ) -> None:
         assert DeviceOwner.keep(Answers.with_key())
         fields = DeviceOwner.fields(ADDRESS)
         assert fields == {"owner": {"hash": PLATFORM_HASH, "key_id": KEY_ID}}
 
-    def test_case_and_surrounding_space_in_the_address_do_not_change_it(self, tmp_path: Path) -> None:
+    def test_case_and_surrounding_space_in_the_address_do_not_change_it(
+        self, tmp_path: Path
+    ) -> None:
         DeviceOwner.keep(Answers.with_key())
         assert DeviceOwner.fields(f"  {ADDRESS.upper()}\n") == DeviceOwner.fields(ADDRESS.lower())
 
@@ -73,7 +77,11 @@ class TestTheKeyIsKeptPrivately:
     ) -> None:
         writes: list[Path] = []
         real = AtomicFile.write
-        monkeypatch.setattr(AtomicFile, "write", staticmethod(lambda path, data: writes.append(path) or real(path, data)))
+        monkeypatch.setattr(
+            AtomicFile,
+            "write",
+            staticmethod(lambda path, data: writes.append(path) or real(path, data)),
+        )
         DeviceOwner.keep(Answers.with_key())
         DeviceOwner.keep(Answers.with_key())
         assert len(writes) == 1
@@ -121,11 +129,15 @@ class TestNothingIsGuessed:
             {"ownership_key": {"key": 5, "key_id": KEY_ID}},
         ],
     )
-    def test_an_answer_that_is_not_a_key_keeps_nothing(self, tmp_path: Path, answer: dict[str, Any]) -> None:
+    def test_an_answer_that_is_not_a_key_keeps_nothing(
+        self, tmp_path: Path, answer: dict[str, Any]
+    ) -> None:
         assert DeviceOwner.keep(answer) is False
         assert DeviceOwner.load() is None
 
-    def test_a_missing_git_gives_an_empty_address(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def test_a_missing_git_gives_an_empty_address(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
         from cordon_scanner.foundation.errors import SourceError
         from cordon_scanner.sources.git import GitRepository
 
@@ -135,7 +147,9 @@ class TestNothingIsGuessed:
         monkeypatch.setattr(GitRepository, "binary", staticmethod(absent))
         assert DeviceOwner.git_email(tmp_path) == ""
 
-    def test_the_address_is_read_from_git_config(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def test_the_address_is_read_from_git_config(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
         monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
         (tmp_path / "gitconfig").write_text(f"[user]\n\temail = {ADDRESS}\n", encoding="utf-8")
@@ -155,20 +169,31 @@ class TestTheReportCarriesTheHashAndNeverTheAddress:
 
     def test_an_absent_owner_travels_as_its_reason(self, tmp_path: Path) -> None:
         payload = DeviceInventory.collect(home=tmp_path, owner=DeviceOwner.fields(""))
-        assert "owner" not in payload["device"] and payload["device"]["owner_absent"] == DeviceOwner.NO_EMAIL
+        assert (
+            "owner" not in payload["device"]
+            and payload["device"]["owner_absent"] == DeviceOwner.NO_EMAIL
+        )
 
     def test_a_report_without_the_owner_asked_for_carries_neither(self, tmp_path: Path) -> None:
         device = DeviceInventory.collect(home=tmp_path)["device"]
         assert "owner" not in device and "owner_absent" not in device
 
-    def test_the_key_the_platform_answers_with_is_kept_for_the_next_report(self, tmp_path: Path) -> None:
+    def test_the_key_the_platform_answers_with_is_kept_for_the_next_report(
+        self, tmp_path: Path
+    ) -> None:
         store = LocalStore(tmp_path)
 
-        def answer(method: str, url: str, *, body: bytes | None, headers: dict[str, str]) -> tuple[int, bytes]:
+        def answer(
+            method: str, url: str, *, body: bytes | None, headers: dict[str, str]
+        ) -> tuple[int, bytes]:
             return 202, json.dumps(Answers.with_key()).encode()
 
         receipt = ReportQueue.deliver(
-            {"device": {"install_id": "abc"}}, store, url="https://x.example", token="t", transport=answer
+            {"device": {"install_id": "abc"}},
+            store,
+            url="https://x.example",
+            token="t",
+            transport=answer,
         )
         assert receipt == "r-1"
         assert DeviceOwner.fields(ADDRESS) == {"owner": {"hash": PLATFORM_HASH, "key_id": KEY_ID}}

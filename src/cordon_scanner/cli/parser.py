@@ -7,9 +7,9 @@ import argparse
 import sys
 from typing import Any, ClassVar
 
+from cordon_scanner.cli.commands.account.ci_run import CiRunCommand
 from cordon_scanner.cli.commands.account.login import LoginCommand
 from cordon_scanner.cli.commands.account.logout import LogoutCommand
-from cordon_scanner.cli.commands.account.ci_run import CiRunCommand
 from cordon_scanner.cli.commands.account.whoami import WhoamiCommand
 from cordon_scanner.cli.commands.advisories import AdvisoriesCommand
 from cordon_scanner.cli.commands.agent import AgentCommand

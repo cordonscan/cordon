@@ -200,7 +200,9 @@ class TestReadsWhenTheBatchCannotAnswer:
     def test_a_staged_path_the_protocol_cannot_name_is_read_from_the_index(self, tmp_path) -> None:
         root = self.staged(tmp_path)
         git = GitRepository(root)
-        if os.name == "nt":  # Git for Windows refuses the name at `git add`: nothing is staged, and the read says so
+        if (
+            os.name == "nt"
+        ):  # Git for Windows refuses the name at `git add`: nothing is staged, and the read says so
             assert git.staged_content(self.NAME) is None
             assert "stdout b''" in self.listed(root)
             return
@@ -235,7 +237,9 @@ class TestReadsWhenTheBatchCannotAnswer:
         plumb("update-ref", "HEAD", commit)
         git = GitRepository(root)
         read = git.blob_at("HEAD", self.NAME)
-        if os.name == "nt":  # nothing could be staged under that name, so the commit holds no such path
+        if (
+            os.name == "nt"
+        ):  # nothing could be staged under that name, so the commit holds no such path
             assert read is None
             assert git.run(["ls-tree", "-r", "-z", "--full-tree", "HEAD"], check=False) == ""
             return

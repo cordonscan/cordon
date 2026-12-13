@@ -46,7 +46,9 @@ class DeviceOwner:
     MIN_BYTES: ClassVar[int] = 16
     HASH_HEX: ClassVar[int] = 16
     NO_EMAIL: ClassVar[str] = "git has no user.email on this device"
-    NO_KEY: ClassVar[str] = "no ownership key has come from the platform yet (it arrives in the answer to a report)"
+    NO_KEY: ClassVar[str] = (
+        "no ownership key has come from the platform yet (it arrives in the answer to a report)"
+    )
 
     @classmethod
     def parse(cls, found: object) -> OwnerKey | None:
@@ -54,7 +56,11 @@ class DeviceOwner:
         if not isinstance(found, dict):
             return None
         secret, key_id = found.get("key"), found.get("key_id")
-        if not isinstance(secret, str) or not isinstance(key_id, str) or not cls.KEY_ID.fullmatch(key_id):
+        if (
+            not isinstance(secret, str)
+            or not isinstance(key_id, str)
+            or not cls.KEY_ID.fullmatch(key_id)
+        ):
             return None
         try:
             raw = base64.urlsafe_b64decode(secret + "=" * (-len(secret) % 4))
@@ -76,7 +82,9 @@ class DeviceOwner:
             return False
         if cls.load() == key:
             return True
-        body = json.dumps({"key": found["key"], "key_id": key.key_id}, sort_keys=True, separators=(",", ":"))
+        body = json.dumps(
+            {"key": found["key"], "key_id": key.key_id}, sort_keys=True, separators=(",", ":")
+        )
         try:
             path = cls.path()
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -115,7 +123,11 @@ class DeviceOwner:
                 text=True,
                 env=GitRepository._environment(),
             )
-        except (subprocess.TimeoutExpired, OSError, SourceError):  # no git here is an absent address, not a failed report
+        except (
+            subprocess.TimeoutExpired,
+            OSError,
+            SourceError,
+        ):  # no git here is an absent address, not a failed report
             return ""
         return done.stdout.strip() if done.returncode == 0 else ""
 

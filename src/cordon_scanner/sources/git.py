@@ -841,7 +841,11 @@ class GitIndexSource:
         """
         raw = self._repository.staged_content(entry.rel_path)
         if raw is None:
-            return Skipped(entry.rel_path, SkipReason.UNREADABLE, WindowsGitNames.why_unreadable(entry.rel_path))
+            return Skipped(
+                entry.rel_path,
+                SkipReason.UNREADABLE,
+                WindowsGitNames.why_unreadable(entry.rel_path),
+            )
         return FileContent.from_bytes(entry.rel_path, raw, limits=limits)
 
     @property
@@ -884,7 +888,11 @@ class GitTreeSource(GitIndexSource):
     def load(self, entry: WalkEntry, limits: Limits) -> FileContent | Skipped:
         raw = self._repository.blob_at(self._rev, entry.rel_path)
         if raw is None:
-            return Skipped(entry.rel_path, SkipReason.UNREADABLE, WindowsGitNames.why_unreadable(entry.rel_path))
+            return Skipped(
+                entry.rel_path,
+                SkipReason.UNREADABLE,
+                WindowsGitNames.why_unreadable(entry.rel_path),
+            )
         return FileContent.from_bytes(entry.rel_path, raw, limits=limits)
 
     @property
