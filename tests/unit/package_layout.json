@@ -1563,6 +1563,7 @@
     "test_feed_models.py": "intel/malware",
     "test_feed_provisional.py": "intel/malware",
     "test_feed_refusals.py": "intel/malware",
+    "test_the_promotion_drill.py": "rules/learned",
     "test_feed_rules.py": "intel/malware",
     "test_feed_serials.py": "cloud/agent",
     "test_fetch_fdroid_apks.py": "repository/release",
