@@ -1983,6 +1983,7 @@
     "test_os_package_findings.py": "detect/supply/advisories",
     "test_os_packages_edges.py": "images",
     "test_osv_delta.py": "intel/advisories",
+    "test_a_scan_made_outside_a_test_never_asks_osv.py": "engine/engine",
     "test_osv_edges.py": "intel/advisories/osv_import",
     "test_osv_import.py": "intel/advisories",
     "test_osv_import_edges.py": "intel/advisories/nvd",

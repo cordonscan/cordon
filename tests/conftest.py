@@ -13,8 +13,14 @@ setting a variable -- the whole point of `key_dir` is that no variable moves it.
 
 from __future__ import annotations
 
+import os
 import stat
 from collections.abc import Iterator
+
+# Before the scanner is imported: the advisory refresh reads this once, at import, so a scan made by a fixture wider than
+# one test (a class's, a module's, the session's: the autouse `_no_osv_refresh` below is per test) never asks OSV what
+# changed. Set here, no scan in this process can reach the network for it, whichever fixture made the scan.
+os.environ["CORDON_NO_ADVISORY_REFRESH"] = "1"
 
 import pytest
 
