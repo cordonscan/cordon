@@ -182,3 +182,32 @@ def test_the_command_is_registered_and_needs_a_base(flag: str) -> None:
 
     with pytest.raises(SystemExit):
         CommandParser.build().parse_args(["gate"])
+
+
+class TestTheUpload:
+    def test_the_document_goes_up_inside_the_results_with_the_exit_code_of_the_gate(
+        self, tmp_path, monkeypatch, capsys
+    ) -> None:
+        from cordon_scanner.cli.commands.scan.output import ScanOutput
+
+        sent: dict = {}
+
+        def capture(args, result, verdict, target, gate=None):
+            sent.update(gate=gate, exit_code=verdict.exit_code, reason=verdict.reason, url=args.cloud_url)
+
+        monkeypatch.setattr(ScanOutput, "upload", staticmethod(capture))
+        root = Repo.make(tmp_path, {"ms": "2.0.0"}, {"ms": "2.0.0", "chalk": "5.3.0"})
+        code = GateCommand.run(Repo.args(root, upload=True, cloud_url="https://api.cordon.test"))
+        document = json.loads(capsys.readouterr().out)
+        assert code == int(ExitCode.FINDINGS) and sent["exit_code"] == code
+        assert sent["gate"] == document and sent["url"] == "https://api.cordon.test"
+        assert sent["reason"].startswith("gate: ")
+
+    def test_nothing_is_uploaded_without_the_flag(self, tmp_path, monkeypatch) -> None:
+        from cordon_scanner.cli.commands.scan.output import ScanOutput
+
+        monkeypatch.setattr(
+            ScanOutput, "upload", staticmethod(lambda *a, **k: pytest.fail("uploaded without --upload"))
+        )
+        root = Repo.make(tmp_path, {"ms": "2.0.0"}, {"ms": "2.0.0", "chalk": "5.3.0"})
+        GateCommand.run(Repo.args(root))

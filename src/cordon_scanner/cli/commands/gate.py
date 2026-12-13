@@ -26,6 +26,12 @@ class GateCommand:
         )
         gate.add_argument("--environment", default="ci", help="the environment the gate decides for")
         gate.add_argument("--output", metavar="FILE", help="write the gate document to FILE")
+        gate.add_argument(
+            "--upload",
+            action="store_true",
+            help="scan the head and send the results, with the gate document inside what is signed",
+        )
+        gate.add_argument("--cloud-url", default=None)
         gate.add_argument("--quiet", action="store_true", help="no progress on stderr")
 
     @staticmethod
@@ -55,11 +61,29 @@ class GateCommand:
             policy=policy,
         ).run()
         text = json.dumps(document, sort_keys=True, indent=2)
+        code = int(ExitCode.CLEAN if document["passes"] else ExitCode.FINDINGS)
+        if getattr(args, "upload", False):
+            GateCommand.upload(args, target, document, code)
         if args.output:
             Path(args.output).write_text(text + "\n", encoding="utf-8")
         else:
             print(text)
-        return int(ExitCode.CLEAN if document["passes"] else ExitCode.FINDINGS)
+        return code
+
+    @staticmethod
+    def upload(args: argparse.Namespace, target: Path, document: dict, code: int) -> None:
+        """Scan the head as `scan --upload` does and send its results with the gate document in them; the gate
+        document is in the signed results, so a changed one fails the signature. Reported on stderr, never allowed to
+        change the exit code."""
+        from types import SimpleNamespace
+
+        from cordon_scanner import Scanner
+        from cordon_scanner.cli.commands.scan.output import ScanOutput
+        from cordon_scanner.foundation.config.settings import Config
+
+        result = Scanner(Config.default()).scan(target)
+        verdict = SimpleNamespace(exit_code=code, reason="gate: " + str(document["state"]))
+        ScanOutput.upload(args, result, verdict, target, gate=document)
 
 
 __all__ = ["GateCommand"]
