@@ -689,6 +689,16 @@ class TestStartingUnderLoad:
         )
         assert "setup_that_hangs" in outcome.isolation["start"]
 
+    def test_run_or_lose_keeps_where_a_crashed_worker_was_in_each_reason(self) -> None:
+        """The Windows CI report said "died, exit 3221225477" and dropped the stack the dying worker had written."""
+        outcome = Harness.supervisor(
+            Bounds(), workers=1, setup="setup_that_crashes_in_native_code"
+        ).run_or_lose([Unit(0, ("echo", 1), 1)])
+        reason = outcome.failed[0]
+        assert reason.startswith("unavailable: no worker could start")
+        assert "its threads when it ended:" in reason
+        assert "setup_that_crashes_in_native_code" in reason
+
     def test_run_or_lose_leaves_a_run_that_started_alone(self) -> None:
         outcome = Harness.supervisor(Bounds(), workers=2).run_or_lose([Unit(0, ("echo", 1), 1)])
         assert outcome.results and outcome.failed == {}

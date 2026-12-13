@@ -688,7 +688,11 @@ class Supervisor:
         except IsolationUnavailable as unavailable:
             why = str(unavailable)
             self.outcome.isolation["start"] = why
-            short = why.split("; its threads before the backstop:", 1)[0]
+            short, _, threads = why.partition("; its threads before the backstop:")
+            if threads.strip():
+                # A worker the system ended with a fatal error wrote its threads' stacks (`StartStacks`): kept, cut, so the
+                # report says where it was and not only how it ended.
+                short += f"; its threads when it ended:{threads[:2000]}"
             for unit in queued:
                 if unit.index not in self.outcome.results and unit.index not in self.outcome.failed:
                     self.outcome.failed[unit.index] = f"{Reason.UNAVAILABLE}: {short}"
