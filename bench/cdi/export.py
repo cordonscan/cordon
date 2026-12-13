@@ -2,6 +2,10 @@
 
     export(units, out_dir, area, fresh_after) -> {"train": n, "eval": n, "fresh": n, "excluded": n}
 
+The scheduled job runs it over a file of units, one JSON object per line, and prints the counts only:
+
+    python -m bench.cdi.export --units UNITS.jsonl --out DIR --area AREA --fresh-after YYYY-MM-DD
+
 A unit is `{"digest", "family", "first_seen"}` (first_seen an ISO date). The split:
   fresh     first seen on or after `fresh_after`: the units the model cannot have been fitted or tuned on. Every family may appear here.
   eval      the units of the families that fall in the eval bucket of the family hash (`sha256(family)`, one family in `EVAL_EVERY`), seen before `fresh_after`.
@@ -16,8 +20,10 @@ Each file is a dataset manifest (`manifests.py`): `{"dataset", "split", "artifac
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import Any, Final
 
@@ -78,3 +84,57 @@ class DatasetExport:
         return {str(d) for d in document["artifacts"]}, {
             str(f) for f in document.get("families", ())
         }
+
+
+class ExportJob:
+    """The scheduled per-area export: one run reads the area's units and writes its three lists. Only counts leave the
+    process (never a digest or a family name), so its output can be printed and logged where the units cannot."""
+
+    @staticmethod
+    def units(path: Path) -> list[dict[str, Any]]:
+        out = []
+        with path.open(encoding="utf-8") as handle:
+            for line in handle:
+                if line.strip():
+                    row = json.loads(line)
+                    out.append(
+                        {
+                            "digest": str(row["digest"]),
+                            "family": str(row["family"]),
+                            "first_seen": str(row["first_seen"]),
+                        }
+                    )
+        return out
+
+    @staticmethod
+    def main(argv: list[str] | None = None) -> int:
+        parser = argparse.ArgumentParser(
+            prog="python -m bench.cdi.export",
+            description="Write an area's train, eval and fresh lists.",
+        )
+        parser.add_argument(
+            "--units",
+            required=True,
+            type=Path,
+            help="one unit per line: digest, family, first_seen",
+        )
+        parser.add_argument(
+            "--out",
+            required=True,
+            type=Path,
+            help="the area's dataset folder; its eval list is kept",
+        )
+        parser.add_argument("--area", required=True)
+        parser.add_argument(
+            "--fresh-after", required=True, help="the date (YYYY-MM-DD) from which a unit is fresh"
+        )
+        args = parser.parse_args(argv)
+        counts = DatasetExport.export(
+            ExportJob.units(args.units), args.out, args.area, args.fresh_after
+        )
+        print(json.dumps({"area": args.area, **counts}, sort_keys=True))
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(ExportJob.main())

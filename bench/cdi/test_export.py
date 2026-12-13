@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from bench.cdi.export import DatasetExport
+from bench.cdi.export import DatasetExport, ExportJob
 from bench.cdi.manifests import Manifests
 
 EVAL_FAMILY = next(f for f in (f"fam{i}" for i in range(1_000)) if DatasetExport.eval_family(f))
@@ -166,3 +166,40 @@ class TestEvalIsFrozen:
         assert snapshot == {
             n: (tmp_path / f"{n}.json").read_text(encoding="utf-8") for n in snapshot
         }
+
+
+class TestTheScheduledJob:
+    """The job as the schedule runs it: a units file in, the three lists out, counts only on stdout, and a second run with
+    new units never changes the eval list."""
+
+    @staticmethod
+    def run(tmp_path: Path, units: list[dict[str, Any]], name: str, capsys) -> dict[str, Any]:
+        path = tmp_path / f"{name}.jsonl"
+        path.write_text("".join(json.dumps(u) + "\n" for u in units), encoding="utf-8")
+        out = str(tmp_path / "out")
+        code = ExportJob.main(
+            ["--units", str(path), "--out", out, "--area", "pypi", "--fresh-after", "2026-11-01"]
+        )
+        assert code == 0
+        return json.loads(capsys.readouterr().out)
+
+    def test_a_run_writes_the_three_lists_and_prints_counts_only(
+        self, tmp_path: Path, capsys
+    ) -> None:
+        printed = self.run(tmp_path, UNITS, "first", capsys)
+        assert printed == {"area": "pypi", "train": 2, "eval": 2, "fresh": 2, "excluded": 0}
+        assert {p.name for p in (tmp_path / "out").iterdir()} >= {
+            "train.json",
+            "eval.json",
+            "fresh.json",
+        }
+        text = json.dumps(printed)
+        assert not any(u["digest"] in text or u["family"] in text for u in UNITS)
+
+    def test_a_second_run_with_new_units_never_changes_eval(self, tmp_path: Path, capsys) -> None:
+        self.run(tmp_path, UNITS, "first", capsys)
+        before = Kit.read(tmp_path / "out", "eval")
+        more = [*UNITS, Kit.unit("e3", EVAL_FAMILY), Kit.unit("t3", TRAIN_FAMILIES[2])]
+        printed = self.run(tmp_path, more, "second", capsys)
+        assert Kit.read(tmp_path / "out", "eval") == before
+        assert printed["excluded"] == 1 and printed["train"] == 3
