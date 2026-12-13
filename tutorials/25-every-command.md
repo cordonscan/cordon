@@ -1514,6 +1514,7 @@ Serve Cordon to AI agents over the Model Context Protocol (stdio).
 - `login`: sign in to Cordon Cloud (SSO)
 - `logout`: end the Cordon Cloud sign-in
 - `whoami`: the Cordon Cloud sign-in in use
+- `ci-run`: what a pipeline run built
 - `runner`: run Cloud jobs in your network
 - `agent`: AI agents and MCP servers (MDM)
 - `facts`: release the queued scan counts
@@ -1535,6 +1536,21 @@ Forget the stored Cordon Cloud sign-in.
 ## whoami
 
 Show the Cordon Cloud sign-in in use.
+
+## ci-run
+
+Record what a pipeline run built and used, by hash.
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│ --pipeline PIPELINE       the pipeline's name                              │
+│ --run RUN                 this run's id                                    │
+│ --revision REVISION       the commit it ran on                             │
+│ --built NAME=PATH                                                          │
+│ --used NAME=PATH                                                           │
+│ --cloud-url CLOUD_URL                                                      │
+└────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## runner
 

@@ -26,9 +26,9 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from cordon_scanner.cli.commands.account.ci_run import CiRunCommand
 from cordon_scanner.cli.commands.account.login import LoginCommand
 from cordon_scanner.cli.commands.account.logout import LogoutCommand
-from cordon_scanner.cli.commands.account.ci_run import CiRunCommand
 from cordon_scanner.cli.commands.account.whoami import WhoamiCommand
 from cordon_scanner.cli.commands.advisories import AdvisoriesCommand
 from cordon_scanner.cli.commands.agent import AgentCommand
@@ -102,11 +102,6 @@ class CommandLine:
 
     @classmethod
     def run(cls, argv: Sequence[str] | None = None) -> int:
-        from cordon_scanner.cli.commands.completion import CompletionCommand
-        from cordon_scanner.cli.commands.deps import DepsCommand
-        from cordon_scanner.cli.commands.incoming import IncomingCommand
-        from cordon_scanner.cli.commands.review import ReviewCommand
-        from cordon_scanner.cli.commands.suppressions import SuppressCommand
         from cordon_scanner.engine.netguard import NetworkGuard
 
         # Before anything connects: with CORDON_PUBLIC_NETWORK_ONLY set, no name may lead inside (netguard).
@@ -125,7 +120,51 @@ class CommandLine:
             GroupHelp.show(parser, group, sys.stderr)
             return int(ExitCode.CONFIG_ERROR)
 
-        commands: dict[str, Callable[[argparse.Namespace], int]] = {
+        handler = cls._commands(parser).get(args.command)
+        if handler is None:
+            parser.print_help(sys.stderr)
+            return int(ExitCode.CONFIG_ERROR)
+
+        try:
+            return handler(args)
+        except CordonError as exc:
+            # Typed errors carry their own exit code, so the caller learns whether
+            # this was their mistake or ours.
+            print(f"{cls.PROGRAM}: {exc.message}", file=sys.stderr)
+            if exc.hint:
+                print(f"  {exc.hint}", file=sys.stderr)
+            return int(exc.exit_code)
+        except KeyboardInterrupt:
+            print(f"\n{cls.PROGRAM}: interrupted", file=sys.stderr)
+            return int(ExitCode.SCANNER_ERROR)
+        except BrokenPipeError:
+            # `cordon scan . | head` is a normal thing to do.
+            return int(ExitCode.CLEAN)
+        except Exception as exc:  # noqa: BLE001
+            # An untyped exception reaching here is a bug in Cordon, and is reported
+            # as one rather than dressed up as a scan result. Reporting it as
+            # "findings" would be worse than useless: it would look like the code
+            # was bad when the tool was.
+            print(f"{cls.PROGRAM}: internal error: {type(exc).__name__}: {exc}", file=sys.stderr)
+            cls._note_error_type(exc)
+            print(
+                "  This is a bug in cordon. Please report it with the command you ran.",
+                file=sys.stderr,
+            )
+            return int(ExitCode.SCANNER_ERROR)
+
+    @classmethod
+    def _commands(
+        cls, parser: argparse.ArgumentParser
+    ) -> dict[str, Callable[[argparse.Namespace], int]]:
+        """Each command's name and the function that runs it."""
+        from cordon_scanner.cli.commands.completion import CompletionCommand
+        from cordon_scanner.cli.commands.deps import DepsCommand
+        from cordon_scanner.cli.commands.incoming import IncomingCommand
+        from cordon_scanner.cli.commands.review import ReviewCommand
+        from cordon_scanner.cli.commands.suppressions import SuppressCommand
+
+        return {
             "scan": ScanCommand.run,
             "inventory": InventoryCommand.run,
             "rules": RulesCommand.run,
@@ -160,38 +199,6 @@ class CommandLine:
                 CompletionCommand.run, parser=parser, program=cls.PROGRAM
             ),
         }
-        handler = commands.get(args.command)
-        if handler is None:
-            parser.print_help(sys.stderr)
-            return int(ExitCode.CONFIG_ERROR)
-
-        try:
-            return handler(args)
-        except CordonError as exc:
-            # Typed errors carry their own exit code, so the caller learns whether
-            # this was their mistake or ours.
-            print(f"{cls.PROGRAM}: {exc.message}", file=sys.stderr)
-            if exc.hint:
-                print(f"  {exc.hint}", file=sys.stderr)
-            return int(exc.exit_code)
-        except KeyboardInterrupt:
-            print(f"\n{cls.PROGRAM}: interrupted", file=sys.stderr)
-            return int(ExitCode.SCANNER_ERROR)
-        except BrokenPipeError:
-            # `cordon scan . | head` is a normal thing to do.
-            return int(ExitCode.CLEAN)
-        except Exception as exc:  # noqa: BLE001
-            # An untyped exception reaching here is a bug in Cordon, and is reported
-            # as one rather than dressed up as a scan result. Reporting it as
-            # "findings" would be worse than useless: it would look like the code
-            # was bad when the tool was.
-            print(f"{cls.PROGRAM}: internal error: {type(exc).__name__}: {exc}", file=sys.stderr)
-            cls._note_error_type(exc)
-            print(
-                "  This is a bug in cordon. Please report it with the command you ran.",
-                file=sys.stderr,
-            )
-            return int(ExitCode.SCANNER_ERROR)
 
     ERROR_TYPE_FILE = "CORDON_ERROR_TYPE_FILE"
     """The environment variable naming a file the class name of an internal error is written to, so a harness running many scans can record what ended each one (the message is never written: it can hold a path or a line of the scanned code)."""

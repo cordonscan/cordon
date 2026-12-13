@@ -11,7 +11,7 @@ import pytest
 
 from cordon_scanner.cloud import CloudError
 from cordon_scanner.cloud.auth import Credentials
-from cordon_scanner.cloud.ci_run import CiRunReport
+from cordon_scanner.cloud.ci.ci_run import CiRunReport
 
 MARKER = b"CUSTOMER_FILE_CONTENT_9d2e7a"
 
@@ -29,31 +29,36 @@ class Wire:
         return self.status, json.dumps(self.answer).encode()
 
 
-@pytest.fixture
-def credentials() -> Credentials:
-    return Credentials(
-        url="https://api.cordon.test",
-        org="acme",
-        access_token="at-1",
-        refresh_token="rt-1",
-        expires_at=2e9,
-        subject="ci",
-        policy_keys={},
-    )
+class Fixtures:
+    """The cloud credentials and the two files every test here sends."""
+
+    @pytest.fixture
+    def credentials(self) -> Credentials:
+        return Credentials(
+            url="https://api.cordon.test",
+            org="acme",
+            access_token="at-1",
+            refresh_token="rt-1",
+            expires_at=2e9,
+            subject="ci",
+            policy_keys={},
+        )
+
+    @pytest.fixture
+    def files(self, tmp_path: Path) -> dict[str, Path]:
+        made = {"wheel": tmp_path / "pkg.whl", "lock": tmp_path / "lock.txt"}
+        made["wheel"].write_bytes(b"wheel-bytes" + MARKER)
+        made["lock"].write_bytes(b"lock-bytes")
+        return made
 
 
-@pytest.fixture
-def files(tmp_path: Path) -> dict[str, Path]:
-    made = {"wheel": tmp_path / "pkg.whl", "lock": tmp_path / "lock.txt"}
-    made["wheel"].write_bytes(b"wheel-bytes" + MARKER)
-    made["lock"].write_bytes(b"lock-bytes")
-    return made
-
-
-class TestTheFilesAreHashedHere:
+class TestTheFilesAreHashedHere(Fixtures):
     def test_a_named_file_is_its_name_and_the_sha256_of_its_bytes(self, files):
         got = CiRunReport.artifact(f"app.whl={files['wheel']}")
-        assert got == {"name": "app.whl", "sha256": "sha256:" + hashlib.sha256(b"wheel-bytes" + MARKER).hexdigest()}
+        assert got == {
+            "name": "app.whl",
+            "sha256": "sha256:" + hashlib.sha256(b"wheel-bytes" + MARKER).hexdigest(),
+        }
 
     def test_a_bare_path_is_named_by_its_file_name(self, files):
         assert CiRunReport.artifact(str(files["lock"]))["name"] == "lock.txt"
@@ -68,17 +73,21 @@ class TestTheFilesAreHashedHere:
             CiRunReport.body("p", "r", ["a=/x"] * 1001, [])
 
 
-class TestWhatIsSent:
+class TestWhatIsSent(Fixtures):
     def test_the_body_has_the_names_and_hashes_and_none_of_the_content(self, files, credentials):
         wire = Wire()
-        body = CiRunReport.body("release", "run-1", [f"w={files['wheel']}"], [f"l={files['lock']}"], "c0ffee1")
+        body = CiRunReport.body(
+            "release", "run-1", [f"w={files['wheel']}"], [f"l={files['lock']}"], "c0ffee1"
+        )
         CiRunReport.send(credentials, body, transport=wire)
         method, url, headers, raw = wire.sent[0]
         assert (method, url) == ("POST", "https://api.cordon.test/v1/ci/runs")
         assert headers["Authorization"] == "Bearer at-1"
         sent = json.loads(raw or b"")
         assert (sent["pipeline"], sent["run"], sent["revision"]) == ("release", "run-1", "c0ffee1")
-        assert [a["name"] for a in sent["built"]] == ["w"] and [a["name"] for a in sent["used"]] == ["l"]
+        assert [a["name"] for a in sent["built"]] == ["w"] and [
+            a["name"] for a in sent["used"]
+        ] == ["l"]
         assert MARKER not in (raw or b"")
 
     def test_no_revision_is_left_out_not_sent_empty(self):

@@ -21,7 +21,7 @@ class CiRunCommand:
     @staticmethod
     def run(args: argparse.Namespace) -> int:
         from cordon_scanner.cloud import CloudError, auth
-        from cordon_scanner.cloud.ci_run import CiRunReport
+        from cordon_scanner.cloud.ci.ci_run import CiRunReport
 
         try:
             body = CiRunReport.body(args.pipeline, args.run, args.built, args.used, args.revision)
@@ -31,7 +31,9 @@ class CiRunCommand:
             print(f"error: {exc}")
             return int(ExitCode.CONFIG_ERROR)
         state = "recorded" if answer.get("recorded", True) else "already recorded"
-        print(f"{args.pipeline} {args.run}: {state}, {len(body['built'])} built, {len(body['used'])} used")
+        print(
+            f"{args.pipeline} {args.run}: {state}, {len(body['built'])} built, {len(body['used'])} used"
+        )
         return int(ExitCode.CLEAN)
 
 

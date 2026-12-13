@@ -35,7 +35,9 @@ class CiRunReport:
         pipeline: str, run: str, built: list[str], used: list[str], revision: str = ""
     ) -> dict[str, Any]:
         if len(built) > MAX_ARTIFACTS or len(used) > MAX_ARTIFACTS:
-            raise CloudError(f"a run lists at most {MAX_ARTIFACTS} built and {MAX_ARTIFACTS} used files")
+            raise CloudError(
+                f"a run lists at most {MAX_ARTIFACTS} built and {MAX_ARTIFACTS} used files"
+            )
         body: dict[str, Any] = {
             "pipeline": pipeline,
             "run": run,
