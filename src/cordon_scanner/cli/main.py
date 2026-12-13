@@ -30,6 +30,7 @@ from cordon_scanner.cli.commands.account.ci_run import CiRunCommand
 from cordon_scanner.cli.commands.account.login import LoginCommand
 from cordon_scanner.cli.commands.account.logout import LogoutCommand
 from cordon_scanner.cli.commands.account.whoami import WhoamiCommand
+from cordon_scanner.cli.commands.gate import GateCommand
 from cordon_scanner.cli.commands.advisories import AdvisoriesCommand
 from cordon_scanner.cli.commands.agent import AgentCommand
 from cordon_scanner.cli.commands.baseline import BaselineCommand
@@ -186,6 +187,7 @@ class CommandLine:
             "agent": AgentCommand.run,
             "whoami": WhoamiCommand.run,
             "ci-run": CiRunCommand.run,
+            "gate": GateCommand.run,
             "sbom": SbomCommand.run,
             "integrate": IntegrateCommand.run,
             "verify": VerifyInstallCommand.run,

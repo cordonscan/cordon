@@ -553,7 +553,7 @@ class HelpScreen:
         ),
         ("THREAT INTEL", ("advisories", "intel", "bundle", "policy", "decide", "pr-comment")),
         ("AI AGENTS", ("mcp",)),
-        ("CORDON CLOUD", ("login", "logout", "whoami", "ci-run", "runner", "agent", "facts")),
+        ("CORDON CLOUD", ("login", "logout", "whoami", "ci-run", "gate", "runner", "agent", "facts")),
         ("GENERAL", ("help", "completion")),
     )
     """Every command, once, under what it is for. A test fails if a command is added to the
@@ -563,6 +563,7 @@ class HelpScreen:
         "scan": "scan a folder, file or archive",
         "inventory": "what the repository is, and why",
         "ci-run": "what a pipeline run built",
+        "gate": "decide what a change adds",
         "deps": "dependency graph and findings",
         "review": "what a dependency update adds",
         "clone": "clone, scanned before checkout",

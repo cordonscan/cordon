@@ -177,13 +177,14 @@ class GraphDiff:
 
     @staticmethod
     def pinned_at(dependency: Dependency) -> str | None:
-        """What a dependency is pinned at: its version, else the ref it is declared at (`ref:<tag or commit>`, how an
-        action, a chart, a module or a flake input is pinned), so repinning one is a change the review sees. An unlocked
-        range is not a version and never enters the diff as one."""
+        """What a dependency is pinned at: its version, else the ref it is declared at (`ref:<tag or commit>`, or
+        `sha:<commit>` for an action pinned to a full commit; how an action, a chart, a module or a flake input is
+        pinned), so repinning one is a change the review sees. An unlocked range is not a version and never enters
+        the diff as one."""
         if dependency.version:
             return dependency.version
         spec = dependency.declared_spec or ""
-        return spec if spec.startswith("ref:") else None
+        return spec if spec.startswith(("ref:", "sha:")) else None
 
     @staticmethod
     def diff(old: tuple[Dependency, ...], new: tuple[Dependency, ...]) -> list[PackageChange]:

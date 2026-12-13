@@ -11,6 +11,7 @@ from cordon_scanner.cli.commands.account.ci_run import CiRunCommand
 from cordon_scanner.cli.commands.account.login import LoginCommand
 from cordon_scanner.cli.commands.account.logout import LogoutCommand
 from cordon_scanner.cli.commands.account.whoami import WhoamiCommand
+from cordon_scanner.cli.commands.gate import GateCommand
 from cordon_scanner.cli.commands.advisories import AdvisoriesCommand
 from cordon_scanner.cli.commands.agent import AgentCommand
 from cordon_scanner.cli.commands.baseline import BaselineCommand
@@ -130,6 +131,7 @@ tutorials for this version ({__version__}):
         LogoutCommand.add_parser(sub)
         WhoamiCommand.add_parser(sub)
         CiRunCommand.add_parser(sub)
+        GateCommand.add_parser(sub)
 
         IntelCommand.add_parser(sub)
         NotifyCommand.add_parser(sub)
