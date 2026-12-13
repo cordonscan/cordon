@@ -15,7 +15,12 @@ from typing import Any, ClassVar
 
 from cordon_scanner.decide.build_gate import BuildGate
 from cordon_scanner.decide.decision.compiler import PolicyCompiler
-from cordon_scanner.decide.decision.evidence import ArtifactRef, EvidenceSet, FindingFact, IntelMatch
+from cordon_scanner.decide.decision.evidence import (
+    ArtifactRef,
+    EvidenceSet,
+    FindingFact,
+    IntelMatch,
+)
 from cordon_scanner.decide.decision.pipeline import Completeness
 from cordon_scanner.decide.decision.policy_source import PolicySource
 from cordon_scanner.decide.decision.table import CompiledPolicy
@@ -43,7 +48,9 @@ class GateRun:
     notes: list[str] = field(default_factory=list)
 
     #: A finding's category as a decision reads it; anything else a release scan says is suspicious.
-    CATEGORIES: ClassVar[frozenset[str]] = frozenset({"malicious", "suspicious", "vulnerable", "policy", "operational"})
+    CATEGORIES: ClassVar[frozenset[str]] = frozenset(
+        {"malicious", "suspicious", "vulnerable", "policy", "operational"}
+    )
 
     @staticmethod
     def baseline(scope: str = "ci") -> CompiledPolicy:
@@ -74,7 +81,10 @@ class GateRun:
         """The subject a change is about: an action, an image or a package, by the id its kind has."""
         if change.ecosystem == "actions":
             return ArtifactRef(
-                kind="ci_action", subject_id=f"ci:github/{change.name}", version=change.new, ecosystem="actions"
+                kind="ci_action",
+                subject_id=f"ci:github/{change.name}",
+                version=change.new,
+                ecosystem="actions",
             )
         if change.ecosystem == "image":
             digest = change.new if str(change.new).startswith("sha256:") else None
@@ -86,7 +96,10 @@ class GateRun:
                 ecosystem="image",
             )
         return ArtifactRef(
-            kind="package", subject_id=f"pkg:{change.ecosystem}/{change.name}", version=change.new, ecosystem=change.ecosystem
+            kind="package",
+            subject_id=f"pkg:{change.ecosystem}/{change.name}",
+            version=change.new,
+            ecosystem=change.ecosystem,
         )
 
     def gather(self, change: Any, policy: CompiledPolicy) -> Gathered:
@@ -95,9 +108,11 @@ class GateRun:
         answered, missing = ["intel"], []
         seen = self.clock.strftime("%Y-%m-%dT%H:%M:%SZ")
         intel = tuple(
-            IntelMatch(kind="known_malware", id=str(item), source="bundled", first_seen=seen) for item in change.malicious
+            IntelMatch(kind="known_malware", id=str(item), source="bundled", first_seen=seen)
+            for item in change.malicious
         ) + tuple(
-            IntelMatch(kind="advisory", id=str(item), source="bundled", first_seen=seen) for item, _ in change.vulnerable
+            IntelMatch(kind="advisory", id=str(item), source="bundled", first_seen=seen)
+            for item, _ in change.vulnerable
         )
         findings: tuple[FindingFact, ...] = ()
         if self.online and change.release:
@@ -121,7 +136,10 @@ class GateRun:
         if Completeness.reads_provenance(policy):
             missing.append("provenance")
         evidence = EvidenceSet(
-            findings=findings, intel=intel, complete="scan" in answered, required_missing=tuple(sorted(missing))
+            findings=findings,
+            intel=intel,
+            complete="scan" in answered,
+            required_missing=tuple(sorted(missing)),
         )
         return Gathered(evidence, tuple(answered), tuple(missing))
 
@@ -130,7 +148,10 @@ class GateRun:
         added = [c for c in self.changes if c.new is not None]
         gathered = {(c.ecosystem, c.name, c.new): self.gather(c, policy) for c in added}
         refs = [(self.artifact(c), c) for c in added]
-        by_subject = {ref.subject_id + "@" + str(ref.version): gathered[(c.ecosystem, c.name, c.new)] for ref, c in refs}
+        by_subject = {
+            ref.subject_id + "@" + str(ref.version): gathered[(c.ecosystem, c.name, c.new)]
+            for ref, c in refs
+        }
         verdict = BuildGate.locked(
             [ref for ref, _ in refs],
             lambda ref: by_subject[ref.subject_id + "@" + str(ref.version)].evidence,

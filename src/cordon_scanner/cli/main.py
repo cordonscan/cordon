@@ -30,13 +30,13 @@ from cordon_scanner.cli.commands.account.ci_run import CiRunCommand
 from cordon_scanner.cli.commands.account.login import LoginCommand
 from cordon_scanner.cli.commands.account.logout import LogoutCommand
 from cordon_scanner.cli.commands.account.whoami import WhoamiCommand
-from cordon_scanner.cli.commands.gate import GateCommand
 from cordon_scanner.cli.commands.advisories import AdvisoriesCommand
 from cordon_scanner.cli.commands.agent import AgentCommand
 from cordon_scanner.cli.commands.baseline import BaselineCommand
 from cordon_scanner.cli.commands.bundle import BundleCommand
 from cordon_scanner.cli.commands.config import ConfigCommand
 from cordon_scanner.cli.commands.decision.decide import DecideCommand
+from cordon_scanner.cli.commands.decision.gate import GateCommand
 from cordon_scanner.cli.commands.decision.pr_comment import PrCommentCommand
 from cordon_scanner.cli.commands.facts.command import FactsCommand
 from cordon_scanner.cli.commands.guard import GuardCommand

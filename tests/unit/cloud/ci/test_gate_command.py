@@ -9,9 +9,9 @@ from datetime import UTC, datetime
 
 import pytest
 
-from cordon_scanner.cli.commands.gate import GateCommand
+from cordon_scanner.cli.commands.decision.gate import GateCommand
 from cordon_scanner.cli.commands.review import ChangeReview
-from cordon_scanner.cloud.gate_run import GateRun
+from cordon_scanner.cloud.ci.gate_run import GateRun
 from cordon_scanner.decide.decision.compiler import PolicyCompiler
 from cordon_scanner.decide.decision.policy_source import PolicySource
 from cordon_scanner.foundation.errors import ExitCode
@@ -24,6 +24,18 @@ class Repo:
     """A git repository with a lockfile and a workflow, committed, then changed in the working tree."""
 
     @staticmethod
+    def base(root):
+        """The repository's HEAD checked out into a fresh folder: the base a change is diffed against."""
+        import tempfile
+        from pathlib import Path
+
+        from cordon_scanner.cli.commands.review import GraphDiff
+
+        into = Path(tempfile.mkdtemp(prefix="gate-base-"))
+        GraphDiff.at_revision(root, "HEAD", into)
+        return into
+
+    @staticmethod
     def lock(packages: dict[str, str]) -> str:
         entries = {f"node_modules/{n}": {"version": v} for n, v in packages.items()}
         return json.dumps(
@@ -31,14 +43,19 @@ class Repo:
                 "name": "app",
                 "version": "1.0.0",
                 "lockfileVersion": 3,
-                "packages": {"": {"name": "app", "version": "1.0.0", "dependencies": dict(packages)}, **entries},
+                "packages": {
+                    "": {"name": "app", "version": "1.0.0", "dependencies": dict(packages)},
+                    **entries,
+                },
             }
         )
 
     @staticmethod
     def workflow(*uses: str) -> str:
         steps = "".join(f"      - uses: {item}\n" for item in uses)
-        return f"name: ci\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n{steps}"
+        return (
+            f"name: ci\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n{steps}"
+        )
 
     @classmethod
     def make(cls, root, before: dict[str, str], after: dict[str, str], actions=((), ())):
@@ -95,7 +112,11 @@ class TestTheGateDocument:
         document = json.loads(capsys.readouterr().out)
         assert code == int(ExitCode.FINDINGS) and document["passes"] is False
         (chalk,) = [a for a in document["artifacts"] if a["name"] == "chalk"]
-        assert (chalk["change"], chalk["subject"], chalk["version"]) == ("added", "pkg:npm/chalk", "5.3.0")
+        assert (chalk["change"], chalk["subject"], chalk["version"]) == (
+            "added",
+            "pkg:npm/chalk",
+            "5.3.0",
+        )
         assert (chalk["evidence"], chalk["missing"]) == (["intel"], ["scan"])
         assert chalk["state"] in ("BLOCK", "REVIEW") and chalk["reason_codes"]
 
@@ -103,18 +124,29 @@ class TestTheGateDocument:
         root = Repo.make(tmp_path, {"ms": "2.0.0"}, {"ms": "2.0.0"})
         assert GateCommand.run(Repo.args(root)) == int(ExitCode.CLEAN)
         document = json.loads(capsys.readouterr().out)
-        assert (document["artifacts"], document["passes"], document["schema"]) == ([], True, "cordon.gate/v1")
+        assert (document["artifacts"], document["passes"], document["schema"]) == (
+            [],
+            True,
+            "cordon.gate/v1",
+        )
 
-    def test_the_document_is_written_to_the_file_named_and_not_printed(self, tmp_path, capsys) -> None:
+    def test_the_document_is_written_to_the_file_named_and_not_printed(
+        self, tmp_path, capsys
+    ) -> None:
         repo = tmp_path / "repo"
         repo.mkdir()
         root = Repo.make(repo, {"ms": "2.0.0"}, {"ms": "2.0.0", "chalk": "5.3.0"})
         out = tmp_path / "gate.json"
         GateCommand.run(Repo.args(root, output=str(out)))
-        assert capsys.readouterr().out == "" and json.loads(out.read_text())["base"] == "HEAD"
+        assert (
+            capsys.readouterr().out == ""
+            and json.loads(out.read_text(encoding="utf-8"))["base"] == "HEAD"
+        )
 
     def test_a_workflow_action_added_is_decided_as_a_ci_action(self, tmp_path, capsys) -> None:
-        root = Repo.make(tmp_path, {"ms": "2.0.0"}, {"ms": "2.0.0"}, actions=((), (f"actions/checkout@{SHA}",)))
+        root = Repo.make(
+            tmp_path, {"ms": "2.0.0"}, {"ms": "2.0.0"}, actions=((), (f"actions/checkout@{SHA}",))
+        )
         GateCommand.run(Repo.args(root))
         document = json.loads(capsys.readouterr().out)
         (action,) = [a for a in document["artifacts"] if a["ecosystem"] == "actions"]
@@ -123,7 +155,9 @@ class TestTheGateDocument:
 
 
 class TestWhatDecidesAnArtifact:
-    def test_known_malware_in_the_intel_blocks_whatever_the_policy_allows(self, tmp_path, monkeypatch) -> None:
+    def test_known_malware_in_the_intel_blocks_whatever_the_policy_allows(
+        self, tmp_path, monkeypatch
+    ) -> None:
         root = Repo.make(tmp_path, {"ms": "2.0.0"}, {"ms": "2.0.0", "evil": "1.0.0"})
 
         def marked(changes):
@@ -134,24 +168,30 @@ class TestWhatDecidesAnArtifact:
         monkeypatch.setattr(ChangeReview, "advisories", staticmethod(marked))
         from cordon_scanner.cli.commands.review import GraphDiff
 
-        changes = GraphDiff.diff(
-            GraphDiff.graph(_base(root)), GraphDiff.graph(root)
-        )
+        changes = GraphDiff.diff(GraphDiff.graph(Repo.base(root)), GraphDiff.graph(root))
         marked(changes)
         document = GateRun(
-            base="HEAD", clock=datetime(2026, 12, 1, tzinfo=UTC), changes=changes, policy=Repo.allowing()
+            base="HEAD",
+            clock=datetime(2026, 12, 1, tzinfo=UTC),
+            changes=changes,
+            policy=Repo.allowing(),
         ).run()
         (evil,) = [a for a in document["artifacts"] if a["name"] == "evil"]
         assert evil["state"] == "BLOCK" and "R100" in evil["reason_codes"]
         assert document["passes"] is False
 
-    def test_an_allowing_policy_passes_an_added_package_and_still_names_the_missing_scan(self, tmp_path) -> None:
+    def test_an_allowing_policy_passes_an_added_package_and_still_names_the_missing_scan(
+        self, tmp_path
+    ) -> None:
         root = Repo.make(tmp_path, {"ms": "2.0.0"}, {"ms": "2.0.0", "chalk": "5.3.0"})
         from cordon_scanner.cli.commands.review import GraphDiff
 
-        changes = GraphDiff.diff(GraphDiff.graph(_base(root)), GraphDiff.graph(root))
+        changes = GraphDiff.diff(GraphDiff.graph(Repo.base(root)), GraphDiff.graph(root))
         document = GateRun(
-            base="HEAD", clock=datetime(2026, 12, 1, tzinfo=UTC), changes=changes, policy=Repo.allowing()
+            base="HEAD",
+            clock=datetime(2026, 12, 1, tzinfo=UTC),
+            changes=changes,
+            policy=Repo.allowing(),
         ).run()
         (chalk,) = [a for a in document["artifacts"] if a["name"] == "chalk"]
         assert document["passes"] is True and chalk["missing"] == ["scan"]
@@ -160,28 +200,20 @@ class TestWhatDecidesAnArtifact:
         root = Repo.make(tmp_path, {"ms": "2.0.0", "chalk": "5.3.0"}, {"ms": "2.0.0"})
         from cordon_scanner.cli.commands.review import GraphDiff
 
-        changes = GraphDiff.diff(GraphDiff.graph(_base(root)), GraphDiff.graph(root))
-        document = GateRun(base="HEAD", clock=datetime(2026, 12, 1, tzinfo=UTC), changes=changes).run()
+        changes = GraphDiff.diff(GraphDiff.graph(Repo.base(root)), GraphDiff.graph(root))
+        document = GateRun(
+            base="HEAD", clock=datetime(2026, 12, 1, tzinfo=UTC), changes=changes
+        ).run()
         assert document["artifacts"] == []
 
 
-def _base(root):
-    import tempfile
-    from pathlib import Path
+class TestTheCommand:
+    @pytest.mark.parametrize("flag", ["--base"])
+    def test_the_command_is_registered_and_needs_a_base(self, flag: str) -> None:
+        from cordon_scanner.cli.parser import CommandParser
 
-    from cordon_scanner.cli.commands.review import GraphDiff
-
-    into = Path(tempfile.mkdtemp(prefix="gate-base-"))
-    GraphDiff.at_revision(root, "HEAD", into)
-    return into
-
-
-@pytest.mark.parametrize("flag", ["--base"])
-def test_the_command_is_registered_and_needs_a_base(flag: str) -> None:
-    from cordon_scanner.cli.parser import CommandParser
-
-    with pytest.raises(SystemExit):
-        CommandParser.build().parse_args(["gate"])
+        with pytest.raises(SystemExit):
+            CommandParser.build().parse_args(["gate"])
 
 
 class TestTheUpload:
@@ -193,7 +225,9 @@ class TestTheUpload:
         sent: dict = {}
 
         def capture(args, result, verdict, target, gate=None):
-            sent.update(gate=gate, exit_code=verdict.exit_code, reason=verdict.reason, url=args.cloud_url)
+            sent.update(
+                gate=gate, exit_code=verdict.exit_code, reason=verdict.reason, url=args.cloud_url
+            )
 
         monkeypatch.setattr(ScanOutput, "upload", staticmethod(capture))
         root = Repo.make(tmp_path, {"ms": "2.0.0"}, {"ms": "2.0.0", "chalk": "5.3.0"})
@@ -207,7 +241,9 @@ class TestTheUpload:
         from cordon_scanner.cli.commands.scan.output import ScanOutput
 
         monkeypatch.setattr(
-            ScanOutput, "upload", staticmethod(lambda *a, **k: pytest.fail("uploaded without --upload"))
+            ScanOutput,
+            "upload",
+            staticmethod(lambda *a, **k: pytest.fail("uploaded without --upload")),
         )
         root = Repo.make(tmp_path, {"ms": "2.0.0"}, {"ms": "2.0.0", "chalk": "5.3.0"})
         GateCommand.run(Repo.args(root))

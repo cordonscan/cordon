@@ -13,7 +13,7 @@ import json
 import os
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -298,9 +298,11 @@ class TestSignedResults(CloudFixtures):
         [(_, _, headers, _)] = [r for r in cloud.requests if r[1].endswith("/v1/scans")]
         assert headers["Authorization"] == "Bearer at-1"
 
-    GATE = {"schema": "cordon.gate/v1", "passes": False, "artifacts": []}
+    GATE: ClassVar[dict[str, Any]] = {"schema": "cordon.gate/v1", "passes": False, "artifacts": []}
 
-    def test_the_gate_document_is_inside_the_results_the_statement_names(self, cloud, result) -> None:
+    def test_the_gate_document_is_inside_the_results_the_statement_names(
+        self, cloud, result
+    ) -> None:
         results.SignedResults.upload(
             result, CloudHelpers.signed_in(cloud), exit_code=1, reason="gate", gate=self.GATE
         )
@@ -316,8 +318,10 @@ class TestSignedResults(CloudFixtures):
         assert hashlib.sha256(sent).hexdigest() != hashlib.sha256(changed).hexdigest()
 
     def test_results_without_a_gate_document_are_exactly_what_they_were(self, result) -> None:
-        assert b"\"gate\"" not in results.SignedResults.results_bytes(result)
-        assert results.SignedResults.results_bytes(result) == results.SignedResults.results_bytes(result, None, None)
+        assert b'"gate"' not in results.SignedResults.results_bytes(result)
+        assert results.SignedResults.results_bytes(result) == results.SignedResults.results_bytes(
+            result, None, None
+        )
 
     def test_a_signer_bundle_travels_with_the_upload(self, cloud, result) -> None:
         seen: list[bytes] = []

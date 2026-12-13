@@ -6,6 +6,7 @@ import argparse
 import json
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from cordon_scanner.foundation.errors import CordonError, ExitCode
 
@@ -16,15 +17,25 @@ class GateCommand:
         gate = sub.add_parser(
             "gate", help="decide what a change adds, and say what evidence decided each artifact"
         )
-        gate.add_argument("target", nargs="?", default=".", help="repository directory (default: .)")
-        gate.add_argument("--base", required=True, metavar="REF", help="the revision to compare with")
         gate.add_argument(
-            "--online", action="store_true", help="fetch and scan each changed release from its registry"
+            "target", nargs="?", default=".", help="repository directory (default: .)"
         )
         gate.add_argument(
-            "--policy-bundle", metavar="FILE", help="a compiled policy (default: the strict baseline)"
+            "--base", required=True, metavar="REF", help="the revision to compare with"
         )
-        gate.add_argument("--environment", default="ci", help="the environment the gate decides for")
+        gate.add_argument(
+            "--online",
+            action="store_true",
+            help="fetch and scan each changed release from its registry",
+        )
+        gate.add_argument(
+            "--policy-bundle",
+            metavar="FILE",
+            help="a compiled policy (default: the strict baseline)",
+        )
+        gate.add_argument(
+            "--environment", default="ci", help="the environment the gate decides for"
+        )
         gate.add_argument("--output", metavar="FILE", help="write the gate document to FILE")
         gate.add_argument(
             "--upload",
@@ -39,7 +50,7 @@ class GateCommand:
         from datetime import UTC, datetime
 
         from cordon_scanner.cli.commands.review import ChangeReview, GraphDiff
-        from cordon_scanner.cloud.gate_run import GateRun
+        from cordon_scanner.cloud.ci.gate_run import GateRun
 
         target = Path(args.target)
         if not target.is_dir():
@@ -71,7 +82,7 @@ class GateCommand:
         return code
 
     @staticmethod
-    def upload(args: argparse.Namespace, target: Path, document: dict, code: int) -> None:
+    def upload(args: argparse.Namespace, target: Path, document: dict[str, Any], code: int) -> None:
         """Scan the head as `scan --upload` does and send its results with the gate document in them; the gate
         document is in the signed results, so a changed one fails the signature. Reported on stderr, never allowed to
         change the exit code."""

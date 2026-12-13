@@ -72,7 +72,9 @@ class TestResults:
         assert SignedResults.ai_inventory(tmp_path, result) is None  # type: ignore[arg-type]
 
     def test_an_upload_the_server_refuses_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(SignedResults, "results_bytes", staticmethod(lambda r, v: b"{}"))
+        monkeypatch.setattr(
+            SignedResults, "results_bytes", staticmethod(lambda r, v, gate=None: b"{}")
+        )
         monkeypatch.setattr(SignedResults, "statement", staticmethod(lambda *a, **k: {}))
         signed = types.SimpleNamespace(envelope={}, signing="none", bundle=None)
         monkeypatch.setattr(SignedResults, "sign", staticmethod(lambda statement, signer: signed))

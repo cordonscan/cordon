@@ -1515,6 +1515,7 @@ Serve Cordon to AI agents over the Model Context Protocol (stdio).
 - `logout`: end the Cordon Cloud sign-in
 - `whoami`: the Cordon Cloud sign-in in use
 - `ci-run`: what a pipeline run built
+- `gate`: decide what a change adds
 - `runner`: run Cloud jobs in your network
 - `agent`: AI agents and MCP servers (MDM)
 - `facts`: release the queued scan counts
@@ -1549,6 +1550,26 @@ Record what a pipeline run built and used, by hash.
 │ --built NAME=PATH                                                          │
 │ --used NAME=PATH                                                           │
 │ --cloud-url CLOUD_URL                                                      │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+## gate
+
+Decide what a change adds, and say what evidence decided each artifact.
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│ target                    repository directory (default: .)                │
+│ --base REF                the revision to compare with                     │
+│ --online                  fetch and scan each changed release from its     │
+│                           registry                                         │
+│ --policy-bundle FILE      a compiled policy (default: the strict baseline) │
+│ --environment ENVIRONMENT the environment the gate decides for             │
+│ --output FILE             write the gate document to FILE                  │
+│ --upload                  scan the head and send the results, with the     │
+│                           gate document inside what is signed              │
+│ --cloud-url CLOUD_URL                                                      │
+│ --quiet                   no progress on stderr                            │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 

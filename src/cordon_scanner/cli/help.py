@@ -553,7 +553,10 @@ class HelpScreen:
         ),
         ("THREAT INTEL", ("advisories", "intel", "bundle", "policy", "decide", "pr-comment")),
         ("AI AGENTS", ("mcp",)),
-        ("CORDON CLOUD", ("login", "logout", "whoami", "ci-run", "gate", "runner", "agent", "facts")),
+        (
+            "CORDON CLOUD",
+            ("login", "logout", "whoami", "ci-run", "gate", "runner", "agent", "facts"),
+        ),
         ("GENERAL", ("help", "completion")),
     )
     """Every command, once, under what it is for. A test fails if a command is added to the
