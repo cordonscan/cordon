@@ -50,7 +50,7 @@ from cordon_scanner.cli.commands.runner import RunnerCommand
 from cordon_scanner.cli.commands.sbom import SbomCommand
 from cordon_scanner.cli.commands.scan.command import ScanCommand
 from cordon_scanner.cli.commands.verify_install import VerifyInstallCommand
-from cordon_scanner.cli.help import GroupHelp, HelpCommand
+from cordon_scanner.cli.help import ColourArgumentParser, GroupHelp, HelpCommand
 from cordon_scanner.cli.parser import CommandParser
 from cordon_scanner.foundation.errors import CordonError, ExitCode
 from cordon_scanner.version import PROGRAM as PROGRAM_NAME
@@ -155,7 +155,7 @@ class CommandLine:
 
     @classmethod
     def _commands(
-        cls, parser: argparse.ArgumentParser
+        cls, parser: ColourArgumentParser
     ) -> dict[str, Callable[[argparse.Namespace], int]]:
         """Each command's name and the function that runs it."""
         from cordon_scanner.cli.commands.completion import CompletionCommand

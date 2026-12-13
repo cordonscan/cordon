@@ -23,7 +23,7 @@ from cordon_scanner.foundation.files.atomic import AtomicFile
 from cordon_scanner.foundation.paths import StatePaths
 
 #: What the platform's `OwnershipKeyService.author_hash` gives for this key and address (pinned in inventory/tests/services/test_the_author_hash_is_a_fixed_function_the_device_agent_repeats.py).
-SECRET = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+SECRET = base64.urlsafe_b64encode(bytes(range(32))).decode().rstrip("=")
 ADDRESS = "Ada.Lovelace@Example.com"
 PLATFORM_HASH = "a92abc83902280fc"
 KEY_ID = "ok-1a2b3c4d"
