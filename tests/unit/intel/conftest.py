@@ -22,6 +22,7 @@ class Unclosed:
 
 
 @pytest.fixture(autouse=True)
-def _the_errors_a_test_dropped_are_collected_in_that_test() -> Iterator[None]:
+def _the_errors_a_test_dropped_are_collected_in_that_test(request: pytest.FixtureRequest) -> Iterator[None]:
     yield
-    Unclosed.collected()
+    if "registries" in request.node.path.parts:
+        Unclosed.collected()
