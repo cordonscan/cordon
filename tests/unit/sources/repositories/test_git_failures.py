@@ -18,7 +18,7 @@ from cordon_scanner.foundation.content import Skipped, SkipReason
 from cordon_scanner.foundation.errors import SourceError
 from cordon_scanner.foundation.files.walk import Walker
 from cordon_scanner.sources import git as git_module
-from cordon_scanner.sources.git import GitIndexSource, GitRepository, GitTreeSource
+from cordon_scanner.sources.git import GitIndexSource, GitRepository, GitTreeSource, WindowsGitNames
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 
@@ -200,7 +200,17 @@ class TestReadsWhenTheBatchCannotAnswer:
     def test_a_staged_path_the_protocol_cannot_name_is_read_from_the_index(self, tmp_path) -> None:
         root = self.staged(tmp_path)
         git = GitRepository(root)
+        if os.name == "nt":  # Git for Windows refuses the name at `git add`: nothing is staged, and the read says so
+            assert git.staged_content(self.NAME) is None
+            assert "stdout b''" in self.listed(root)
+            return
         assert git.staged_content(self.NAME) == b"const staged = 1;\n", self.listed(root)
+
+    def test_a_name_with_a_line_break_is_said_plainly_to_be_unreadable_on_windows(self) -> None:
+        said = WindowsGitNames.why_unreadable(self.NAME, windows=True)
+        assert "Git for Windows cannot hold a file name with a line break" in said
+        assert WindowsGitNames.why_unreadable("plain.js", windows=True) == ""
+        assert WindowsGitNames.why_unreadable(self.NAME, windows=False) == ""
 
     def test_a_path_that_is_not_staged_reads_as_absent(self, tmp_path) -> None:
         git = GitRepository(self.staged(tmp_path))
@@ -225,6 +235,10 @@ class TestReadsWhenTheBatchCannotAnswer:
         plumb("update-ref", "HEAD", commit)
         git = GitRepository(root)
         read = git.blob_at("HEAD", self.NAME)
+        if os.name == "nt":  # nothing could be staged under that name, so the commit holds no such path
+            assert read is None
+            assert git.run(["ls-tree", "-r", "-z", "--full-tree", "HEAD"], check=False) == ""
+            return
         # What git listed is in the message: on Windows this read once came back absent with no reason given.
         listed = git.run(["ls-tree", "-r", "-z", "--full-tree", "HEAD"], check=False)
         assert read == b"const staged = 1;\n", f"HEAD lists {listed!r} for {self.NAME!r}"

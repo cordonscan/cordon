@@ -745,8 +745,7 @@ class TestAReadyWorkersMemoryLimit:
         assert sup.outcome.isolation == {"sandbox": "on", "memory_limit": "enforced"}
 
 
-@pytest.mark.skipif(os.name != "nt", reason="the Windows Job Object cap")
-class TestTheWindowsJobCap:
+class TestTheJobCap:
     """Whether the Job Object memory cap a Windows worker puts on itself is what ends a worker at its start: one worker
     starts with the cap and one without, and each says how it ended. The run itself reports the difference."""
 

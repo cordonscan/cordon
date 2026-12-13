@@ -188,6 +188,20 @@ class GitInfo:
     remote: str | None = None
 
 
+class WindowsGitNames:
+    """What Git for Windows cannot hold: a file name with a line break is refused when it is added to the index, so a path
+    like that is never listed there and cannot be read back. Said in the finding, not left as an empty read."""
+
+    @staticmethod
+    def why_unreadable(path: str, windows: bool | None = None) -> str:
+        if (os.name == "nt" if windows is None else windows) and ("\n" in path or "\r" in path):
+            return (
+                "Git for Windows cannot hold a file name with a line break, so this path is not in the git index or "
+                "commit on this platform and cannot be read here; scan it from a checkout on Linux or macOS"
+            )
+        return ""
+
+
 class GitRepository:
     """One git repository, and every git invocation Cordon makes.
 
@@ -827,7 +841,7 @@ class GitIndexSource:
         """
         raw = self._repository.staged_content(entry.rel_path)
         if raw is None:
-            return Skipped(entry.rel_path, SkipReason.UNREADABLE)
+            return Skipped(entry.rel_path, SkipReason.UNREADABLE, WindowsGitNames.why_unreadable(entry.rel_path))
         return FileContent.from_bytes(entry.rel_path, raw, limits=limits)
 
     @property
@@ -870,7 +884,7 @@ class GitTreeSource(GitIndexSource):
     def load(self, entry: WalkEntry, limits: Limits) -> FileContent | Skipped:
         raw = self._repository.blob_at(self._rev, entry.rel_path)
         if raw is None:
-            return Skipped(entry.rel_path, SkipReason.UNREADABLE)
+            return Skipped(entry.rel_path, SkipReason.UNREADABLE, WindowsGitNames.why_unreadable(entry.rel_path))
         return FileContent.from_bytes(entry.rel_path, raw, limits=limits)
 
     @property
