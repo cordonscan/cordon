@@ -1783,6 +1783,7 @@
     "test_ip_logger.py": "analysis/python/implants",
     "test_ip_logger_hosts.py": "analysis/shared",
     "test_isolated_detection.py": "engine/isolation",
+    "test_javascript_analysis_needs_no_tree_sitter.py": "detect/code",
     "test_javascript_command_flow.py": "detect/code",
     "test_js_analysis_edges.py": "analysis/javascript",
     "test_js_eval.py": "analysis/javascript",
