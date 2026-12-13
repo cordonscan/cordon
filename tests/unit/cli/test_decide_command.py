@@ -195,6 +195,21 @@ class TestTheAdmissionAnswer:
         pod = self.review({"containers": [{"image": "registry.example/app:1"}]})
         assert self.ask(pod, {})["allowed"] is False
 
+    def test_every_image_is_decided_at_the_deploy_admission_point(self, monkeypatch) -> None:
+        from cordon_scanner.decide.build_gate import BuildGate
+
+        points: list[str] = []
+        real = BuildGate.locked
+
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            points.append(kwargs["point"])
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(BuildGate, "locked", staticmethod(spy))
+        pod = self.review({"containers": [{"image": "registry.example/app:1"}]})
+        self.ask(pod, {"registry.example/app:1": {}})
+        assert points == ["deploy_admission"]
+
 
 class TestTheFourGatesAreInTheRepository:
     GATES = (
