@@ -221,6 +221,34 @@ class TestTheSupervisor:
         assert outcome.failed == {4: Reason.DIED}
         assert outcome.results == {i: i for i in range(4)}
 
+    def test_workers_that_keep_dying_with_no_result_stop_the_run_and_say_so(
+        self, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(Supervisor, "DEATH_STREAK", 3)
+        units = [Unit(i, ("die", None), 1) for i in range(12)]
+        outcome = Harness.supervisor(Bounds(), workers=2).run(units)
+        assert sorted(outcome.failed) == list(range(12))  # none left without a verdict
+        assert not outcome.results
+        given_up = [
+            why for why in outcome.failed.values() if "in a row ended with no result" in why
+        ]
+        assert given_up, outcome.failed  # the units never tried say why, not only that they died
+        assert all(why.startswith(Reason.UNAVAILABLE) for why in given_up)
+
+    def test_a_result_between_deaths_starts_the_count_again(self, monkeypatch) -> None:
+        monkeypatch.setattr(Supervisor, "DEATH_STREAK", 3)
+        units = []
+        for i in range(8):  # a death, then a result, over and over: never three in a row
+            units.append(Unit(2 * i, ("die", None), 1))
+            units.append(Unit(2 * i + 1, ("echo", i), 1))
+        outcome = Harness.supervisor(Bounds(), workers=1).run(units)
+        assert outcome.results == {
+            2 * i + 1: i for i in range(8)
+        }  # every unit after a death still ran
+        # The dead units are tried once more, alone, and those are three deaths in a row: the rest are given up, none unsaid.
+        assert sorted(outcome.failed) == [2 * i for i in range(8)]
+        assert [w for w in outcome.failed.values() if w == Reason.DIED]
+
     def test_a_unit_that_raises_is_named_and_its_worker_goes_on(self) -> None:
         units = [Unit(0, ("raise", None), 1)] + [Unit(i, ("echo", i), 1) for i in range(1, 5)]
         supervisor = Harness.supervisor(Bounds(), workers=1)

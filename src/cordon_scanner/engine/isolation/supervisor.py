@@ -623,6 +623,8 @@ class Supervisor:
         self.retry: list[Unit] = []
         #: This run's private directory for `StartStacks`, removed when the run ends.
         self._stacks: str | None = None
+        #: Workers that were ready and ended holding a unit, since a unit last came back (a result or a named failure).
+        self._deaths = 0
 
     def run(self, units: Iterable[Unit]) -> Outcome:
         queue = deque(units)
@@ -635,6 +637,9 @@ class Supervisor:
             self._drain(pool, queue, retried=False)
             # Each unit that died in company, once more, alone: nothing else in flight beside it.
             for unit in self.retry:
+                if self._tripped():
+                    self._give_up([unit])
+                    continue
                 self._drain([self._start()], deque([unit]), retried=True)
         finally:
             if self._stacks is not None:
@@ -647,6 +652,18 @@ class Supervisor:
     START_SCALE_MAX: ClassVar[int] = 4
     #: How many times one worker slot is replaced when its worker never became ready; after that the slot is dropped.
     MAX_START_ATTEMPTS: ClassVar[int] = 2
+    #: Workers in a row that ended holding a unit with no unit coming back between: past this, the units not yet given out
+    #: are reported lost at once, not each tried in a new worker. A host whose workers all crash (a native fault at start-up,
+    #: seen on Windows) otherwise spends a worker start per unit and an hour on a scan that cannot succeed.
+    DEATH_STREAK: ClassVar[int] = 12
+
+    def _tripped(self) -> bool:
+        return self._deaths >= self.DEATH_STREAK
+
+    def _give_up(self, units: Iterable[Unit]) -> None:
+        why = f"{Reason.UNAVAILABLE}: {self._deaths} workers in a row ended with no result; the rest of the run was not tried"
+        for unit in units:
+            self.outcome.failed[unit.index] = why
 
     def _start(self, scale: int = 1, attempt: int = 0) -> Worker:
         backstop = Worker.START_BACKSTOP * max(1, min(scale, self.START_SCALE_MAX))
@@ -713,6 +730,8 @@ class Supervisor:
                         retried,
                     )
                     worker.end()
+                    if worker.ready and worker.unit is not None:
+                        self._deaths += 1
                     if not worker.ready:
                         # It ended before it was ready: tried once more in a fresh worker; when no
                         # worker has started at all and that one ends too, nothing can run here.
@@ -729,6 +748,9 @@ class Supervisor:
                         if worker.attempt < self.MAX_START_ATTEMPTS:
                             starting = 1 + sum(1 for other in pool if not other.ready)
                             pool.append(self._start(starting, worker.attempt + 1))
+                    elif self._tripped():
+                        self._give_up(queue)
+                        queue.clear()
                     elif queue:
                         pool.append(self._start())
             # A pool that shrank to nothing with units left: each is reported lost, never left
@@ -818,12 +840,14 @@ class Supervisor:
                     self.outcome.isolation["memory_limit"] = "enforced"
         elif message[0] == "done" and worker.unit is not None and message[1] == worker.unit.index:
             self.outcome.results[message[1]] = message[2]
+            self._deaths = 0
             worker.unit = None
             if self.on_result is not None:
                 self.on_result(message[1], message[2])
         elif message[0] == "failed" and worker.unit is not None and message[1] == worker.unit.index:
             # The same exception from the same input: not run again, which would only repeat it.
             self.outcome.failed[message[1]] = message[2]
+            self._deaths = 0
             worker.unit = None
 
     def _lost(self, worker: Worker, reason: str | None, retried: bool) -> None:
