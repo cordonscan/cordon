@@ -112,6 +112,26 @@ class TestADetectorIsLearnedOnlyFromSeveralFamilies:
         assert all("decode" not in term for term in run.candidate["predicate"])
         assert run.refused.get("single_or_few_families", 0) > 0
 
+    def test_three_families_behind_one_publisher_are_one_family_and_make_no_detector(self) -> None:
+        def run(publisher_of):
+            units = [
+                replace(u, publisher=publisher_of(u)) if u.label == "mal" else u
+                for u in FactsKit.planted(4, 5)
+                + FactsKit.legit(12_000)
+                + FactsKit.planted(2, 3, split="confirm")
+                + FactsKit.legit(9_000, split="confirm", seed=11)
+            ]
+            return Distiller().distill(units)
+
+        one_actor = run(lambda u: "the-same-publisher")
+        assert one_actor.candidate is None
+        assert one_actor.refused.get("single_or_few_families", 0) > 0
+        apart = run(lambda u: f"publisher-of-{u.family}")
+        assert apart.candidate is not None and apart.candidate["train"]["families"] == 4
+        assert (
+            apart.search["params"]["family_rule"] == "family-rule/1"
+        )  # the rule a count was made under is recorded
+
     def test_the_same_input_gives_the_same_candidate_and_search_record(self) -> None:
         units = (
             FactsKit.planted(3, 4)

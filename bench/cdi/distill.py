@@ -35,6 +35,7 @@ from datetime import UTC, datetime
 from statistics import NormalDist
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
+from bench.cdi.families import RULE_VERSION
 from bench.cdi.leakage import Leakage
 
 from cordon_scanner.rules.fact_terms import FactTerms
@@ -72,6 +73,9 @@ class Unit:
     benign_from: str = "registry"
     """Where a legit unit's benign label came from: `registry` (an established package's own record), or `appeal`, `allowlist`
     or `upload`, which never make benign evidence."""
+    publisher: str = ""
+    """Who published a malicious unit, for counting independent families only (LL-62): families that share one publisher count as
+    one actor (`bench.cdi.families.Families`). Never a term; empty when not recorded, which joins nothing."""
 
 
 @dataclass
@@ -326,8 +330,10 @@ class Distiller:
         )
         covered = 0
         for family in families:
-            own = [u for u in units if u.label == "mal" and u.family == family]
-            rest = [u for u in units if not (u.label == "mal" and u.family == family)]
+            # What is left out is the whole independent family: every family that shares a publisher with it goes too.
+            group = {u.family for u in units if space.actor_of.get(u.key) == family} or {family}
+            own = [u for u in units if u.label == "mal" and u.family in group]
+            rest = [u for u in units if not (u.label == "mal" and u.family in group)]
             chosen = inner.distill(rest).candidate
             if chosen is None:
                 continue
@@ -356,6 +362,7 @@ class Distiller:
             "lofo": self.lofo,
             "max_unscored_share": self.max_unscored_share,
             "min_legit_for_bar": self.min_legit_for_bar,
+            "family_rule": RULE_VERSION,
             "refused_families": len(self.refused_families),
             "refused_families_digest": hashlib.sha256(names).hexdigest(),
         }
@@ -413,18 +420,37 @@ class _Space:
         self.mal_strata: dict[str, int] = {}
         self.missed_mask = 0
         self.legit_mask = 0
+        actor_of = self.actor_of = self._actors(units)
         for i, u in enumerate(sorted(units, key=lambda u: u.key)):
             bit = 1 << i
             for term in terms_of(u.facts):
                 self.term_masks[term] = self.term_masks.get(term, 0) | bit
             if u.label == "mal" and u.missed:
                 self.missed_mask |= bit
-                self.family_masks[u.family] = self.family_masks.get(u.family, 0) | bit
+                actor = actor_of[u.key]
+                self.family_masks[actor] = self.family_masks.get(actor, 0) | bit
                 self.ecosystem_masks[u.ecosystem] = self.ecosystem_masks.get(u.ecosystem, 0) | bit
                 self.mal_strata[u.stratum] = self.mal_strata.get(u.stratum, 0) | bit
             elif u.label == "legit":
                 self.legit_mask |= bit
                 self.strata[u.stratum] = self.strata.get(u.stratum, 0) | bit
+
+    @staticmethod
+    def _actors(units: list[Unit]) -> dict[str, str]:
+        """Each missed malicious unit's independent family (LL-62): its own family, merged with every family that shares a
+        publisher, so three families behind one publisher count as one."""
+        from bench.cdi.families import Families
+
+        missed = [u for u in units if u.label == "mal" and u.missed]
+        groups = Families.independent(
+            [
+                {"digest": u.key, "content": u.family, "campaign": "", "publisher": u.publisher}
+                for u in missed
+            ]
+        )
+        family_of = {u.key: u.family for u in missed}
+        # Named by a family (the smallest in the group), because the leave-one-out check leaves families out by name.
+        return {key: min(family_of[k] for k in group) for group in groups for key in group}
 
     def mask_of(self, predicate: tuple[tuple[str, ...], ...]) -> int:
         mask = -1

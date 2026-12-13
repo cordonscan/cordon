@@ -168,6 +168,7 @@ class TestTheRunCanBeReplayed:
             "lofo": True,
             "max_unscored_share": 0.02,
             "min_legit_for_bar": 740,
+            "family_rule": "family-rule/1",
             "refused_families": 0,
             "refused_families_digest": run.search["params"]["refused_families_digest"],
         }
