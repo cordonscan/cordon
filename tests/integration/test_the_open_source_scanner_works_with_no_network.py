@@ -88,12 +88,11 @@ class Offline:
         return self.run("scan", str(self.project), "--offline", "--no-cache", *options)
 
 
-@pytest.fixture
-def offline(tmp_path: Path) -> Offline:
-    return Offline(tmp_path)
-
-
 class TestTheScannerAloneOnOneMachine:
+    @pytest.fixture
+    def offline(self, tmp_path: Path) -> Offline:
+        return Offline(tmp_path)
+
     def test_the_recorder_does_see_an_attempt_to_resolve_a_name(self, offline: Offline) -> None:
         offline.run(
             code=RECORDER

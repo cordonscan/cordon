@@ -208,33 +208,97 @@ class TestTheCommandLine:
         )
 
 
-class TestTheSigner:
-    def test_what_the_release_script_signs_verifies_in_the_stdlib_verifier(
-        self, tmp_path: Path
-    ) -> None:
-        ec = pytest.importorskip("cryptography.hazmat.primitives.asymmetric.ec")
-        from cryptography.hazmat.primitives import serialization
+class Script:
+    """`scripts/release/sign_artifacts.py`, loaded by path (it imports the verifier beside it)."""
 
-        private = ec.generate_private_key(ec.SECP256R1())
-        pem = private.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-        public = (
-            private.public_key()
-            .public_bytes(
-                serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-            )
-            .decode()
-        )
+    @staticmethod
+    def load() -> ModuleType:
         spec = importlib.util.spec_from_file_location(
             "sign_artifacts", ROOT / "scripts" / "release" / "sign_artifacts.py"
         )
         assert spec is not None and spec.loader is not None
-        signer = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(signer)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+
+class TestTheSigner:
+    signing = Script.load().ArtifactSigning
+    #: RFC 6979 appendix A.2.5: the P-256 key, the message "sample", SHA-256, and the signature the standard gives.
+    RFC_KEY = 0xC9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721
+    RFC_R = 0xEFD48B2AACB6A8FD1140DD9CD45E81D69D2C877B56AAF991C34D0EA84EAF3716
+    RFC_S = 0xF7CB1C942D657C41D436C7A1B6E29F65F3E900DBB9AFF4064DC4AB2F843ACDA8
+
+    def test_the_signature_is_the_one_the_standard_gives_for_its_test_vector(self) -> None:
+        der = self.signing.sign(self.RFC_KEY, b"sample")
+        r, s = Loaded.verifier().P256._rs(der)
+        assert (r, s) == (self.RFC_R, self.RFC_S)
+
+    def test_signing_twice_gives_the_same_bytes(self) -> None:
+        assert self.signing.sign(SECRET, b"x" * 100) == self.signing.sign(SECRET, b"x" * 100)
+        assert self.signing.sign(SECRET, b"x" * 100) != self.signing.sign(SECRET, b"y" * 100)
+
+    def test_what_the_script_signs_verifies_under_the_public_key_it_prints(
+        self, tmp_path: Path
+    ) -> None:
         Release.build(tmp_path)
-        assert len(signer.ArtifactSigning.sign_all(tmp_path, pem)) == 3
-        key = Loaded.verifier().P256.key(public)
+        assert len(self.signing.sign_all(tmp_path, SECRET)) == 3
+        key = Loaded.verifier().P256.key(self.signing.public_pem(SECRET))
+        assert key == Signer.public(SECRET)
         assert Loaded.verifier().ArtifactVerifier.problems(tmp_path, key) == []
+
+    @pytest.mark.parametrize("text", ["", "zz" * 32, "00" * 32, "ab" * 31, "ab" * 33])
+    def test_a_key_that_is_not_a_scalar_of_64_hex_digits_is_refused(self, text: str) -> None:
+        with pytest.raises(SystemExit):
+            self.signing.secret(text)
+
+    def test_the_command_signs_a_directory_and_prints_the_public_key(self, tmp_path: Path) -> None:
+        Release.build(tmp_path)
+        script = str(ROOT / "scripts" / "release" / "sign_artifacts.py")
+        env = {"CORDON_RELEASE_SIGNING_KEY": f"{SECRET:064x}"}
+        done = subprocess.run(
+            [sys.executable, script, str(tmp_path)],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+            cwd=ROOT,
+        )
+        assert done.returncode == 0 and done.stdout.split() == sorted(
+            p.name + ".sig"
+            for p in tmp_path.iterdir()
+            if p.name.endswith((".whl", ".tar.gz", ".vsix"))
+        )
+        shown = subprocess.run(
+            [sys.executable, script, "--public"],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+            cwd=ROOT,
+        )
+        assert shown.stdout == Signer.pem(SECRET)
+        missing = subprocess.run(
+            [sys.executable, script, str(tmp_path)],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={},
+            cwd=ROOT,
+        )
+        assert missing.returncode == 2
+
+    def test_a_signature_the_cryptography_library_makes_verifies_here_and_the_other_way(
+        self, tmp_path: Path
+    ) -> None:
+        ec = pytest.importorskip("cryptography.hazmat.primitives.asymmetric.ec")
+        from cryptography.hazmat.primitives import hashes, serialization
+
+        private = ec.derive_private_key(SECRET, ec.SECP256R1())
+        public = private.public_key()
+        message = b"a release artefact" * 50
+        assert Loaded.verifier().P256.verify(
+            Signer.public(SECRET), message, private.sign(message, ec.ECDSA(hashes.SHA256()))
+        )
+        public.verify(self.signing.sign(SECRET, message), message, ec.ECDSA(hashes.SHA256()))
+        assert serialization  # the import above is what proves the library is present

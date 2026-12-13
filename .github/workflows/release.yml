@@ -690,9 +690,6 @@ jobs:
         with:
           subject-path: artefacts/*.vsix
 
-      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
-        with:
-          python-version: "3.12"
       - name: Sign each artefact with the release key
         # A detached P-256 signature beside every wheel, sdist and vsix (`<artefact>.sig`), checked offline by
         # `scripts/release/verify_artifacts.py DIR --key release.pub` with the standard library alone. Skips cleanly while
@@ -711,7 +708,6 @@ jobs:
             echo "::notice::CORDON_RELEASE_SIGNING_KEY is not set; the artefacts carry the keyless signature only"
             exit 0
           fi
-          pip install --require-hashes --only-binary :all: -r ci/release-signing-requirements.txt
           python3 scripts/release/sign_artifacts.py artefacts/dist
           python3 scripts/release/sign_artifacts.py artefacts
 
