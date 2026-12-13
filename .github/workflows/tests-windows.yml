@@ -122,6 +122,14 @@ jobs:
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
           pytest -q -n auto -o faulthandler_timeout=600 -o faulthandler_exit_on_timeout=true ${{ github.run_attempt > 1 && '--lf' || '' }}
+      # A worker that ends with an access violation leaves its faulting module in the Application event log (event 1000):
+      # which library, at what offset. Printed after every run, so a crash is attributed to code and not only to an exit code.
+      - name: Crashes the system recorded
+        if: always()
+        shell: pwsh
+        run: |
+          Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000} -MaxEvents 30 -ErrorAction SilentlyContinue |
+            ForEach-Object { $_.TimeCreated.ToString('o') + ' ' + ($_.Message -replace '\r?\n', ' | ') }
       # Kept even when the tests fail: that is the list a rerun needs.
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: always()
