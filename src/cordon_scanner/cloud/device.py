@@ -435,6 +435,7 @@ class DeviceInventory:
         collection: Mapping[str, str] | None = None,
         *,
         verify_extensions: bool = False,
+        owner: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The payload: device, inventory and findings, and how well it was collected when the caller says (`CollectionStatus.payload`). Nothing else leaves the machine."""
         home = home or Path.home()
@@ -459,7 +460,7 @@ class DeviceInventory:
         report: dict[str, Any] = {
             "schema": SCHEMA,
             "agent_version": __version__,
-            "device": DeviceInventory._device(),
+            "device": {**DeviceInventory._device(), **(owner or {})},
             "read": sorted(read),
             "inventory": {
                 "tools": sorted(tools),

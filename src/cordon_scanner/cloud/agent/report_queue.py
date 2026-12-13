@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from cordon_scanner.cloud import CloudEndpoint, CloudError
 from cordon_scanner.cloud.agent.canary_settings import CanarySettings
+from cordon_scanner.cloud.agent.device_owner import DeviceOwner
 from cordon_scanner.cloud.transport import CloudTransport, Transport
 
 if TYPE_CHECKING:
@@ -95,6 +96,7 @@ class ReportQueue:
 
         def keep(answer: dict[str, Any]) -> None:
             CanarySettings.keep(store, answer, datetime.now(UTC))
+            DeviceOwner.keep(answer)
 
         def send(item: Pending) -> None:
             try:

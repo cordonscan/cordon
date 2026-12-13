@@ -1322,6 +1322,7 @@
     "test_code_leftover_edges.py": "detect/code/edges",
     "test_code_model.py": "decide",
     "test_collection_status.py": "cloud/agent",
+    "test_device_owner.py": "cloud/agent",
     "test_collector.py": "foundation",
     "test_command_line_exits.py": "cli/commands",
     "test_comments.py": "foundation/text",
