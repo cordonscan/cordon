@@ -82,7 +82,7 @@ class AgentCommand:
             print(f"{PROGRAM}: agent needs inventory, report or mcp-approve", file=sys.stderr)
             return int(ExitCode.CONFIG_ERROR)
         from cordon_scanner.cloud.agent.collection_status import CollectionStatus
-        from cordon_scanner.cloud.agent.device_owner import DeviceOwner
+        from cordon_scanner.cloud.agent.owner.device_owner import DeviceOwner
 
         payload = device.DeviceInventory.collect(
             collection=CollectionStatus.payload(CollectionStatus.reason()),

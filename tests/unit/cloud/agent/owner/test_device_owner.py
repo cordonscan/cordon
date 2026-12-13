@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from cordon_scanner.cloud.agent.device_owner import DeviceOwner
+from cordon_scanner.cloud.agent.owner.device_owner import DeviceOwner
 from cordon_scanner.cloud.agent.report_queue import ReportQueue
 from cordon_scanner.cloud.device import DeviceInventory
 from cordon_scanner.cloud.local_store import LocalStore
