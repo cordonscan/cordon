@@ -214,6 +214,10 @@ jobs:
       - run: pip install --require-hashes -r bench/model/requirements.txt
       - name: Test the benchmark and the training lane
         run: pytest -q -n auto -m "not perf and not fuzz and not network" tests/unit/bench
+      # The learning loop's and the training lane's own test files sit beside their code, outside `tests/`, so the run above never
+      # collects them; `python -m` puts the repository root on the path so `import bench.cdi` resolves.
+      - name: Test the files kept beside the benchmark code
+        run: python -m pytest -q -n auto -m "not perf and not fuzz and not network" bench/cdi bench/model
 
   repository-self-scan:
     # The repository scanned whole by the scanner it ships: every tracked file, the bundled intelligence data among them

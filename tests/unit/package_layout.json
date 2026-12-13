@@ -2387,6 +2387,7 @@
     "test_verify_image.py": "repository/signing_keys",
     "test_sarif_upload.py": "repository/ci_integration",
     "test_jetbrains_job.py": "repository/ci_integration",
+    "test_every_test_file_runs_in_a_workflow.py": "repository/ci_integration",
     "test_verify_install_command.py": "cli/commands",
     "test_versions.py": "intel/advisories",
     "test_vex_csaf.py": "decide",
