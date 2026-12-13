@@ -31,8 +31,9 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from statistics import NormalDist
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 from bench.cdi.leakage import Leakage
 
@@ -80,6 +81,41 @@ class Distillation:
     candidate: dict[str, Any] | None
     refused: dict[str, int] = field(default_factory=dict)
     search: dict[str, Any] = field(default_factory=dict)
+
+
+class Strata:
+    """A unit's stratum: its ecosystem and the age band of its first publication (LL-66). Age only stratifies, it is never a
+    term (`FactTerms.REFUSED`): the gate's legit bound is taken per stratum, and missed malware is judged only against legit
+    controls of its own age. An age that is not recorded is its own band, never read as old."""
+
+    #: Upper edges of the age bands, in days, youngest first; past the last edge a package is in the oldest band.
+    EDGES: ClassVar[tuple[tuple[int, str], ...]] = ((30, "under-30d"), (365, "30d-1y"), (3 * 365, "1y-3y"))
+    OLDEST: ClassVar[str] = "3y-plus"
+    UNKNOWN: ClassVar[str] = "age-unknown"
+
+    @classmethod
+    def age_band(cls, first_published: str | None, as_of: str) -> str:
+        """The band of a package first published at `first_published` (ISO 8601), seen at `as_of`. A missing, unreadable or
+        future date is `UNKNOWN`."""
+        if not first_published:
+            return cls.UNKNOWN
+        try:
+            days = (cls._when(as_of) - cls._when(first_published)).days
+        except ValueError:
+            return cls.UNKNOWN
+        if days < 0:
+            return cls.UNKNOWN
+        return next((name for edge, name in cls.EDGES if days < edge), cls.OLDEST)
+
+    @classmethod
+    def of(cls, ecosystem: str, first_published: str | None, as_of: str) -> str:
+        return f"{ecosystem}/{cls.age_band(first_published, as_of)}"
+
+    @staticmethod
+    def _when(value: str) -> datetime:
+        when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        # A date with no zone is read as UTC, so the band is the same on every host.
+        return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
 class Terms:
@@ -373,6 +409,8 @@ class _Space:
         self.family_masks: dict[str, int] = {}
         self.ecosystem_masks: dict[str, int] = {}
         self.strata: dict[str, int] = {}
+        #: The strata the missed malicious units sit in (LL-66): each must have legit controls of the same age to be judged.
+        self.mal_strata: dict[str, int] = {}
         self.missed_mask = 0
         self.legit_mask = 0
         for i, u in enumerate(sorted(units, key=lambda u: u.key)):
@@ -383,6 +421,7 @@ class _Space:
                 self.missed_mask |= bit
                 self.family_masks[u.family] = self.family_masks.get(u.family, 0) | bit
                 self.ecosystem_masks[u.ecosystem] = self.ecosystem_masks.get(u.ecosystem, 0) | bit
+                self.mal_strata[u.stratum] = self.mal_strata.get(u.stratum, 0) | bit
             elif u.label == "legit":
                 self.legit_mask |= bit
                 self.strata[u.stratum] = self.strata.get(u.stratum, 0) | bit
@@ -404,10 +443,15 @@ class _Space:
 
     def legit_upper(self, predicate: tuple[tuple[str, ...], ...], z: float) -> tuple[float, str]:
         """The worst stratum's Wilson upper bound of the predicate's legit fire rate, and that stratum's name. With
-        no legit unit at all the bound is 1: no evidence is never a pass."""
+        no legit unit at all the bound is 1: no evidence is never a pass. Age-matched (LL-66): when the predicate fires
+        on missed malware in a stratum (an age band) that holds no legit unit, its fire rate on packages of that age
+        was never measured, so the bound is 1 there too and that stratum is named."""
         mask = self.mask_of(predicate)
         if not self.strata:
             return 1.0, ""
+        unmatched = sorted(name for name, sm in self.mal_strata.items() if mask & sm and name not in self.strata)
+        if unmatched:
+            return 1.0, unmatched[0]
         return max(
             (
                 (Wilson.upper((mask & sm).bit_count(), sm.bit_count(), z), name)

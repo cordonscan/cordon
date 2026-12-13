@@ -39,6 +39,31 @@ class TestReadingTheStore:
         Store.write(tmp_path / "a.jsonl", units[:10])
         assert DistillRun.read(str(tmp_path)) == units
 
+    def test_a_row_with_no_stratum_gets_its_age_band_and_an_unknown_age_is_never_old(
+        self, tmp_path: Path
+    ) -> None:
+        """LL-66: the store need not carry strata; each row is placed by its age when it was seen."""
+        base = dataclasses.asdict(Evasion.first_window()[0])
+        rows = []
+        for key, published, as_of in (
+            ("young", "2026-11-20T00:00:00Z", "2026-12-13T00:00:00Z"),
+            ("old", "2019-01-01T00:00:00Z", "2026-12-13T00:00:00Z"),
+            ("no-date", None, "2026-12-13T00:00:00Z"),
+            ("no-as-of", "2019-01-01T00:00:00Z", None),
+        ):
+            row = {k: v for k, v in base.items() if k != "stratum"}
+            row.update(key=key, first_published=published, as_of=as_of)
+            rows.append(json.dumps(row))
+        path = tmp_path / "s.jsonl"
+        path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        eco = base["ecosystem"]
+        assert {u.key: u.stratum for u in DistillRun.read(str(path))} == {
+            "young": f"{eco}/under-30d",
+            "old": f"{eco}/3y-plus",
+            "no-date": f"{eco}/age-unknown",
+            "no-as-of": f"{eco}/age-unknown",
+        }
+
 
 class TestTheRun:
     def test_the_record_counts_the_families_the_rules_covered_when_left_out(self) -> None:

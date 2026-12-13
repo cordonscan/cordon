@@ -13,7 +13,7 @@ from support import ROOT as REPO
 
 sys.path.insert(0, str(REPO))
 
-from bench.cdi.distill import Distiller, Terms, Unit
+from bench.cdi.distill import Distiller, Strata, Terms, Unit
 from bench.cdi.leakage import Leakage, LeakageRefused
 
 CAPS = ("spawn", "egress", "read_file", "write_file", "decode", "env")
@@ -558,3 +558,59 @@ class TestASmallEcosystemHoldsItsCandidateAtShadow:
     def test_the_two_thresholds_are_recorded_with_the_run(self) -> None:
         params = Distiller(max_unscored_share=0.05, min_legit_for_bar=500).params()
         assert params["max_unscored_share"] == 0.05 and params["min_legit_for_bar"] == 500
+
+
+class TestMalwareIsJudgedOnlyAgainstLegitControlsOfItsOwnAge:
+    """LL-66: age stratifies and is never a term; a predicate is measured on legit packages of the same age band as the
+    missed malware it catches, and with none of that age it is refused, never passed on older packages' rate."""
+
+    AS_OF = "2026-12-13T00:00:00Z"
+
+    @pytest.mark.parametrize(
+        ("published", "band"),
+        [
+            ("2026-11-14T00:00:00Z", "under-30d"),
+            ("2026-11-13T00:00:00Z", "30d-1y"),
+            ("2025-12-14T00:00:00Z", "30d-1y"),
+            ("2025-12-13T00:00:00Z", "1y-3y"),
+            ("2023-12-16T00:00:00Z", "1y-3y"),
+            ("2023-12-13T00:00:00Z", "3y-plus"),
+            ("2026-11-14", "under-30d"),
+            (None, "age-unknown"),
+            ("", "age-unknown"),
+            ("not a date", "age-unknown"),
+            ("2027-01-01T00:00:00Z", "age-unknown"),
+        ],
+    )
+    def test_each_age_falls_in_one_band_and_an_unknown_or_future_age_is_never_old(
+        self, published, band
+    ) -> None:
+        assert Strata.age_band(published, self.AS_OF) == band
+        assert Strata.of("npm", published, self.AS_OF) == f"npm/{band}"
+
+    @staticmethod
+    def aged(units: list[Unit], stratum: str) -> list[Unit]:
+        return [replace(u, stratum=stratum) for u in units]
+
+    def run(self, *, young_legit: bool):
+        young, old = "npm/under-30d", "npm/3y-plus"
+        units = (
+            self.aged(FactsKit.planted(3, 4), young)
+            + self.aged(FactsKit.legit(9_000), old)
+            + self.aged(FactsKit.planted(1, 2, split="confirm"), young)
+            + self.aged(FactsKit.legit(6_000, split="confirm", seed=3), old)
+        )
+        if young_legit:
+            units += self.aged(FactsKit.legit(9_000, seed=5), young)
+            units += self.aged(FactsKit.legit(6_000, split="confirm", seed=9), young)
+        return Distiller().distill(units)
+
+    def test_malware_of_an_age_no_legit_package_has_is_refused_by_the_legit_bound(self) -> None:
+        run = self.run(young_legit=False)
+        assert run.candidate is None
+        assert run.refused.get("over_legit_budget", 0) > 0
+
+    def test_the_same_shape_passes_once_legit_packages_of_that_age_are_measured(self) -> None:
+        run = self.run(young_legit=True)
+        assert run.candidate is not None
+        assert ["file", "unreached", "egress", "spawn"] in run.candidate["predicate"]

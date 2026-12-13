@@ -19,14 +19,16 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from bench.cdi.distill import Distiller, Unit
+from bench.cdi.distill import Distiller, Strata, Unit
 from bench.cdi.gate import Gate
 
 
 class DistillRun:
     @staticmethod
     def read(path: str) -> list[Unit]:
-        """Every unit in `path` (a file, or the `.jsonl` files of a directory in name order)."""
+        """Every unit in `path` (a file, or the `.jsonl` files of a directory in name order). A row with no `stratum` is
+        given its age-matched one (LL-66) from `first_published` and `as_of`, when the release was seen; with either missing
+        it is the ecosystem's `age-unknown` stratum, never an old one."""
         base = Path(path)
         files = sorted(base.glob("*.jsonl")) if base.is_dir() else [base]
         units: list[Unit] = []
@@ -34,7 +36,11 @@ class DistillRun:
             with file.open(encoding="utf-8") as handle:
                 for line in handle:
                     if line.strip():
-                        units.append(Unit(**json.loads(line)))
+                        row = json.loads(line)
+                        as_of = str(row.pop("as_of", "") or "")
+                        if "stratum" not in row:
+                            row["stratum"] = Strata.of(row["ecosystem"], row.get("first_published"), as_of)
+                        units.append(Unit(**row))
         return units
 
     @staticmethod
