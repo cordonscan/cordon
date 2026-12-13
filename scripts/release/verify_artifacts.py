@@ -8,11 +8,14 @@ the release could hide a defect in. For a directory holding the wheels, the sdis
 - each artifact has an in-toto statement (`<artifact>.intoto.json`) whose subject names the artifact with its digest;
 - each artifact opens as what its name says (a wheel and a vsix as a zip, the sdist as a gzip tar).
 
-It refuses a modified artifact, a missing or extra one and a statement about different bytes. It does not check the
-signature on a statement: that needs the signer's identity and the transparency log, and is done by `gh attestation verify`
-or `cosign verify-blob` against the published bundle.
+It refuses a modified artifact, a missing or extra one and a statement about different bytes. Given the release's public
+key (`--key release.pub`, a P-256 key in PEM, which the verifier is handed and never reads from the directory it checks) it
+also requires `<artifact>.sig` beside each artifact: the base64 DER ECDSA signature of the artifact's bytes under that
+key; a missing, malformed or non-verifying signature is refused. The keyless signature on a statement needs the signer's
+identity and the transparency log, and is done by `gh attestation verify` against the published bundle.
 
     python3 scripts/release/verify_artifacts.py dist
+    python3 scripts/release/verify_artifacts.py dist --key release.pub
     python3 scripts/release/verify_artifacts.py --image DIR
 
 `--image` verifies a recorded signed container image offline (`ImageVerifier`): the cosign signature over the image's
@@ -36,9 +39,10 @@ class ArtifactVerifier:
     KINDS = (".whl", ".tar.gz", ".vsix")
     SUMS = "SHA256SUMS"
     STATEMENT = ".intoto.json"
+    SIGNATURE = ".sig"
 
     @classmethod
-    def problems(cls, directory: Path) -> list[str]:
+    def problems(cls, directory: Path, key: tuple[int, int] | None = None) -> list[str]:
         artifacts = sorted(p for p in directory.iterdir() if p.name.endswith(cls.KINDS))
         if not artifacts:
             return ["no artifact to verify"]
@@ -56,7 +60,23 @@ class ArtifactVerifier:
         for path in artifacts:
             found_problems += cls._statement(directory, path.name, digests[path.name])
             found_problems += cls._opens(path)
+            if key is not None:
+                found_problems += cls._signed(path, key)
         return found_problems
+
+    @classmethod
+    def _signed(cls, path: Path, key: tuple[int, int]) -> list[str]:
+        """The artifact's own bytes verify under `key` with the signature beside it."""
+        sig = path.with_name(path.name + cls.SIGNATURE)
+        try:
+            signature = base64.b64decode(sig.read_text(encoding="utf-8").strip(), validate=True)
+        except OSError:
+            return [f"{path.name}: no signature ({sig.name})"]
+        except ValueError:
+            return [f"{path.name}: the signature is not base64"]
+        if not P256.verify(key, path.read_bytes(), signature):
+            return [f"{path.name}: the signature does not verify under the release key"]
+        return []
 
     @classmethod
     def _sums(cls, path: Path) -> dict[str, str]:
@@ -277,6 +297,18 @@ if __name__ == "__main__":
         found = ImageVerifier.problems(Path(sys.argv[2]))
         print("\n".join(found) if found else "the image verifies")
         sys.exit(1 if found else 0)
-    found = ArtifactVerifier.problems(Path(sys.argv[1] if len(sys.argv) > 1 else "dist"))
+    args = sys.argv[1:]
+    release_key = None
+    if "--key" in args:
+        at = args.index("--key")
+        try:
+            release_key = P256.key(Path(args[at + 1]).read_text(encoding="utf-8"))
+        except (IndexError, OSError):
+            release_key = None
+        if release_key is None:
+            print("--key: missing or not a P-256 public key")
+            sys.exit(1)
+        del args[at : at + 2]
+    found = ArtifactVerifier.problems(Path(args[0] if args else "dist"), release_key)
     print("\n".join(found) if found else "every artifact verifies")
     sys.exit(1 if found else 0)

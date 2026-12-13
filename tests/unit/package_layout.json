@@ -2384,6 +2384,7 @@
     "test_verified_download_edges.py": "detect/code/edges",
     "test_verified_download_guards.py": "detect/code/edges",
     "test_verify_artifacts.py": "repository/release",
+    "test_verify_artifact_signatures.py": "repository/signing_keys",
     "test_verify_image.py": "repository/signing_keys",
     "test_sarif_upload.py": "repository/ci_integration",
     "test_jetbrains_job.py": "repository/ci_integration",
