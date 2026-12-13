@@ -65,6 +65,8 @@ class TestJavaScriptWithoutTreeSitter:
         declared = project.get("optional-dependencies", {})
         assert "ast-js" not in declared and not declared
         text = (
-            " ".join(project.get("dependencies", [])) + " " + " ".join(sum(declared.values(), []))
+            " ".join(project.get("dependencies", []))
+            + " "
+            + " ".join(name for names in declared.values() for name in names)
         )
         assert not any(name.replace("_", "-") in text for name in PACKAGES)
