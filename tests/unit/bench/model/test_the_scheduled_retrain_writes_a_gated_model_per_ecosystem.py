@@ -1,0 +1,271 @@
+"""The scheduled per-ecosystem retrain (bench/model/retrain_job.py): a run produces, for each ecosystem that is due, the
+model, metrics.json and the training list's sha256; validation folds are grouped by family; the line is recalibrated on
+fresh benign rows; a model that would lose a block or loosen the line is refused and the last one stays; held-out and
+sealed rows are never trained on; and nothing it prints names a row."""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any, ClassVar
+
+import pytest
+from bench.model.area import Contract
+from bench.model.retrain_job import RetrainJob, Row
+
+NOW = datetime(2026, 12, 14, 3, 0, tzinfo=UTC)
+
+
+class StubTrainer:
+    """A deterministic learner: the score is a logistic of `x` against the midpoint of the two labels' means. A
+    `backwards` learner ranks them the wrong way round, so it lets through what a sound one blocked."""
+
+    def __init__(self, backwards: bool = False) -> None:
+        self.backwards = backwards
+        self.fits = 0
+
+    def fit(
+        self, features: Sequence[Mapping[str, float]], labels: Sequence[int], seed: int
+    ) -> dict[str, Any]:
+        self.fits += 1
+        mal = [f.get("x", 0.0) for f, y in zip(features, labels, strict=True) if y == 1]
+        leg = [f.get("x", 0.0) for f, y in zip(features, labels, strict=True) if y == 0]
+        mid = (sum(mal) / len(mal) + sum(leg) / len(leg)) / 2
+        return {"kind": "stub", "mid": mid, "sign": -1.0 if self.backwards else 1.0}
+
+    def score(
+        self, model: Mapping[str, Any], features: Sequence[Mapping[str, float]]
+    ) -> list[float]:
+        return [
+            1 / (1 + math.exp(-model["sign"] * (f.get("x", 0.0) - model["mid"]))) for f in features
+        ]
+
+
+class Kit:
+    FRESH: ClassVar[int] = 400
+
+    @staticmethod
+    def rows(
+        ecosystem: str = "npm", *, extra: Sequence[dict[str, Any]] = ()
+    ) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for i in range(60):
+            out.append(
+                {
+                    "id": f"{ecosystem}-m{i}",
+                    "ecosystem": ecosystem,
+                    "family": f"mf{i // 3}",
+                    "label": 1,
+                    "split": "train",
+                    "features": {"x": 6.0 + (i % 5)},
+                }
+            )
+        for i in range(120):
+            out.append(
+                {
+                    "id": f"{ecosystem}-l{i}",
+                    "ecosystem": ecosystem,
+                    "family": f"lf{i}",
+                    "label": 0,
+                    "split": "train",
+                    "features": {"x": float(i % 4)},
+                }
+            )
+        for i in range(Kit.FRESH):
+            out.append(
+                {
+                    "id": f"{ecosystem}-f{i}",
+                    "ecosystem": ecosystem,
+                    "family": f"ff{i}",
+                    "label": 0,
+                    "split": "fresh",
+                    "features": {"x": (i % 40) / 10},
+                }
+            )
+        return out + list(extra)
+
+    @staticmethod
+    def write(tmp_path: Path, rows: Sequence[dict[str, Any]]) -> Path:
+        path = tmp_path / "rows.jsonl"
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        return path
+
+    @staticmethod
+    def job(tmp_path: Path, trainer: StubTrainer | None = None, now: datetime = NOW) -> RetrainJob:
+        return RetrainJob(trainer or StubTrainer(), tmp_path / "models", now)
+
+
+class TestARunProducesTheModelTheMetricsAndTheListDigest:
+    def test_each_due_ecosystem_gets_all_three_and_its_run_record(self, tmp_path: Path) -> None:
+        rows = Kit.rows("npm") + Kit.rows("pypi")
+        results = {r["ecosystem"]: r for r in Kit.job(tmp_path).run(Kit.write(tmp_path, rows))}
+        for ecosystem in ("npm", "pypi"):
+            assert results[ecosystem]["outcome"] == "accepted"
+            out = tmp_path / "models" / ecosystem
+            assert {p.name for p in out.iterdir()} == {
+                "model.json",
+                "metrics.json",
+                "training_list.sha256",
+                "run.json",
+            }
+            train_ids = [
+                r["id"] for r in rows if r["ecosystem"] == ecosystem and r["split"] == "train"
+            ]
+            assert (out / "training_list.sha256").read_text(
+                encoding="utf-8"
+            ).strip() == Contract.training_list_sha(train_ids)
+            metrics = json.loads((out / "metrics.json").read_text(encoding="utf-8"))
+            assert metrics["n_train"] == 180 and metrics["area"] == ecosystem
+            assert metrics["recall_oof"][:2] == [60, 60] and metrics["folds"] == 5
+
+    def test_an_ecosystem_with_no_rows_or_too_few_fresh_benign_is_not_retrained(
+        self, tmp_path: Path
+    ) -> None:
+        rows = [
+            r
+            for r in Kit.rows("npm")
+            if not (r["split"] == "fresh" and int(r["id"].split("-f")[1]) >= 50)
+        ]
+        results = {r["ecosystem"]: r for r in Kit.job(tmp_path).run(Kit.write(tmp_path, rows))}
+        assert (
+            results["npm"]["outcome"] == "not_retrained"
+            and results["mcp"]["outcome"] == "not_retrained"
+        )
+        assert not (tmp_path / "models" / "npm").exists()
+
+
+class TestTheSchedule:
+    def test_an_ecosystem_retrains_only_when_its_interval_has_passed(self, tmp_path: Path) -> None:
+        path = Kit.write(tmp_path, Kit.rows("npm"))
+        Kit.job(tmp_path).run(path)
+        soon = {r["ecosystem"]: r for r in Kit.job(tmp_path, now=NOW + timedelta(days=3)).run(path)}
+        assert soon["npm"]["outcome"] == "not_due"
+        later = {
+            r["ecosystem"]: r for r in Kit.job(tmp_path, now=NOW + timedelta(days=7)).run(path)
+        }
+        assert later["npm"]["outcome"] == "accepted"
+        ran = json.loads((tmp_path / "models" / "npm" / "run.json").read_text(encoding="utf-8"))[
+            "ran_at"
+        ]
+        assert ran == (NOW + timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def test_an_ecosystem_not_on_the_schedule_is_never_retrained(self, tmp_path: Path) -> None:
+        results = Kit.job(tmp_path).run(Kit.write(tmp_path, Kit.rows("cargo")))
+        assert "cargo" not in {r["ecosystem"] for r in results}
+        assert not (tmp_path / "models" / "cargo").exists()
+
+
+class TestValidationIsGroupedByFamily:
+    def test_no_family_is_on_both_sides_of_a_fold_and_every_row_is_validated_once(self) -> None:
+        rows = [
+            Row(id=r["id"], ecosystem="npm", family=r["family"], label=r["label"], split="train")
+            for r in Kit.rows("npm")
+            if r["split"] == "train"
+        ]
+        folds = RetrainJob.folds(rows, 5)
+        assert sorted(i for f in folds for i in f) == list(range(len(rows)))
+        for fold in folds:
+            inside = {rows[i].family for i in fold}
+            outside = {rows[i].family for f in folds if f is not fold for i in f}
+            assert not inside & outside
+        assert all(
+            any(rows[i].label == 1 for i in f) and any(rows[i].label == 0 for i in f) for f in folds
+        )
+
+
+class TestTheLineIsRecalibratedOnFreshBenign:
+    def test_the_line_flags_at_most_the_budget_of_fresh_benign(self) -> None:
+        scores = [i / 1000 for i in range(1000)]
+        line = RetrainJob.line(scores, 0.005)
+        assert sum(1 for s in scores if s >= line) == 5
+        assert sum(1 for s in scores if s >= RetrainJob.line(scores, 0.0)) == 0
+
+    def test_the_recorded_fresh_flag_rate_is_within_the_budget(self, tmp_path: Path) -> None:
+        Kit.job(tmp_path).run(Kit.write(tmp_path, Kit.rows("npm")))
+        flagged, n = json.loads(
+            (tmp_path / "models" / "npm" / "metrics.json").read_text(encoding="utf-8")
+        )["fresh_benign_flagged"][:2]
+        assert n == Kit.FRESH and flagged <= math.floor(0.005 * n)
+
+
+class TestTheGate:
+    def test_a_retrain_that_would_unblock_what_the_last_model_blocked_is_refused_and_the_last_stays(
+        self, tmp_path: Path
+    ) -> None:
+        path = Kit.write(tmp_path, Kit.rows("npm"))
+        Kit.job(tmp_path).run(path)
+        kept = (tmp_path / "models" / "npm" / "model.json").read_bytes()
+        loose = {
+            r["ecosystem"]: r
+            for r in Kit.job(tmp_path, StubTrainer(backwards=True), NOW + timedelta(days=7)).run(
+                path
+            )
+        }
+        assert loose["npm"]["outcome"] == "refused" and "never-lose" in loose["npm"]["reason"]
+        assert (tmp_path / "models" / "npm" / "model.json").read_bytes() == kept
+        assert not (tmp_path / "models" / ".npm.staged").exists()
+
+
+class TestWhatIsNeverTrainedOn:
+    def test_held_out_and_sealed_rows_are_never_fitted(self, tmp_path: Path) -> None:
+        held = [
+            {
+                "id": f"h{i}",
+                "ecosystem": "npm",
+                "family": "hx",
+                "label": 1,
+                "split": s,
+                "features": {"x": 99.0},
+            }
+            for i, s in enumerate(("heldout", "sealed"))
+        ]
+        Kit.job(tmp_path).run(Kit.write(tmp_path, Kit.rows("npm", extra=held)))
+        metrics = json.loads(
+            (tmp_path / "models" / "npm" / "metrics.json").read_text(encoding="utf-8")
+        )
+        assert metrics["n_train"] == 180
+
+    def test_a_row_of_an_unknown_split_refuses_the_whole_file(self, tmp_path: Path) -> None:
+        odd = [
+            {
+                "id": "o",
+                "ecosystem": "npm",
+                "family": "o",
+                "label": 1,
+                "split": "holdout",
+                "features": {},
+            }
+        ]
+        with pytest.raises(SystemExit, match="split"):
+            Kit.job(tmp_path).run(Kit.write(tmp_path, Kit.rows("npm", extra=odd)))
+
+
+class TestNothingPrintedNamesARow:
+    def test_main_prints_counts_only(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch
+    ) -> None:
+        monkeypatch.setattr("bench.model.retrain_job.LightGbmTrainer", StubTrainer)
+        path = Kit.write(tmp_path, Kit.rows("npm"))
+        assert (
+            RetrainJob.main(
+                [
+                    "--rows",
+                    str(path),
+                    "--models",
+                    str(tmp_path / "models"),
+                    "--now",
+                    "2026-12-14T03:00:00Z",
+                ]
+            )
+            == 0
+        )
+        printed = capsys.readouterr().out
+        assert (
+            "npm-m" not in printed
+            and "npm-l" not in printed
+            and "mf" not in printed
+            and '"x"' not in printed
+        )
