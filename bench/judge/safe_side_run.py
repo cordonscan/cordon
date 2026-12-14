@@ -80,6 +80,22 @@ class SafeSide:
         half = cls.Z * math.sqrt(p * (1 - p) / n + z2 / (4 * n * n))
         return max(0.0, (centre - half) / (1 + z2 / n))
 
+    #: What an unscored call's message may say, by the words the providers use (`cordon_scanner.judge.providers`):
+    #: a fixed vocabulary, so a verdict row never carries a message's own text.
+    WHY: ClassVar[tuple[tuple[str, str], ...]] = (
+        ("timed out", "timeout"),
+        ("answered 4", "http-4xx"),
+        ("answered 5", "http-5xx"),
+        ("could not be reached", "unreachable"),
+        ("did not answer with", "not-json"),
+        ("too much", "too-long"),
+    )
+
+    @classmethod
+    def why(cls, error: Exception) -> str:
+        message = str(error)
+        return next((word for words, word in cls.WHY if words in message), "other")
+
     @classmethod
     def loopback(cls, url: str) -> str:
         host = urllib.parse.urlsplit(url).hostname or ""
@@ -190,6 +206,11 @@ class SafeSide:
             help="build and keep the list, print its size and sha256, stop",
         )
         a.add_argument("--stop-after", type=float, default=0.0, help="seconds; 0 runs to the end")
+        a.add_argument(
+            "--rejudge-unscored",
+            action="store_true",
+            help="judge again, in their places, the units an earlier run left unscored",
+        )
         args = a.parse_args(argv)
         triage = LoopbackModel(args.triage_model, cls.loopback(args.triage))
         confirm = LoopbackModel(args.confirm_model, cls.loopback(args.confirm))
@@ -234,6 +255,11 @@ class SafeSide:
             if verdicts.exists()
             else []
         )
+        if args.rejudge_unscored and any(r["verdict"] == "unscored" for r in rows):
+            # A unit left unscored (a call cut short) is judged again, in its own place in the sample's order.
+            rows = [r for r in rows if r["verdict"] != "unscored"]
+            verdicts.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        done = {r["place"] for r in rows}
         print(
             f"list units {len(raw.decode().splitlines())} sha256 {meta['list_sha256']} take {len(units)} "
             f"resuming at {len(rows)}",
@@ -242,7 +268,7 @@ class SafeSide:
         judge = PackageJudge(triage, confirm)
         started = time.monotonic()
         with verdicts.open("a", encoding="utf-8") as sink:
-            for place in range(len(rows), len(units)):
+            for place in (p for p in range(len(units)) if p not in done):
                 if args.stop_after and time.monotonic() - started > args.stop_after:
                     break
                 t0 = time.monotonic()
@@ -260,6 +286,7 @@ class SafeSide:
                         "verdict": "unscored",
                         "stage": 0,
                         "reason": type(error).__name__,
+                        "why": cls.why(error),
                     }
                 row["seconds"] = round(time.monotonic() - t0, 2)
                 sink.write(json.dumps(row) + "\n")

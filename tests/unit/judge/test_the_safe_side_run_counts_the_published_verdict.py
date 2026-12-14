@@ -96,8 +96,10 @@ class Running:
         class Run:
             out = tmp_path / "out"
 
-            def __call__(self, **extra: str) -> int:
-                return module.SafeSide.main(Kit.args(root, listing, self.out, **extra))
+            def __call__(self, *flags: str, **extra: str) -> int:
+                return module.SafeSide.main(
+                    Kit.args(root, listing, self.out, **extra) + list(flags)
+                )
 
             def summary(self) -> dict[str, Any]:
                 return json.loads(
@@ -170,6 +172,29 @@ class TestARunResumesAndRefusesAChangedSet(Running):
             json.loads(x)["place"] for x in verdicts.read_text(encoding="utf-8").splitlines()
         ] == list(range(10))
 
+    def test_unscored_units_stay_unscored_unless_asked_and_are_then_judged_again_in_their_places(
+        self, run: Any
+    ) -> None:
+        run.answers["triage-m"] = "no verdict here"
+        run()
+        assert run.summary()["unscored"] == 10
+        del run.answers["triage-m"]
+        run.calls.clear()
+        run()
+        assert run.calls == [] and run.summary()["unscored"] == 10
+        run("--rejudge-unscored")
+        s = run.summary()
+        assert (s["usable_both"], s["unscored"], s["blocked_candidate"], s["done"]) == (
+            10,
+            0,
+            2,
+            10,
+        )
+        verdicts = run.out / "benign-2000" / "verdicts.jsonl"
+        assert [
+            json.loads(x)["place"] for x in verdicts.read_text(encoding="utf-8").splitlines()
+        ] == list(range(10))
+
     def test_another_seed_on_a_started_pool_is_refused(self, run: Any) -> None:
         run()
         with pytest.raises(SystemExit, match="another list, seed, take or judge"):
@@ -207,6 +232,22 @@ class TestTheBound(Running):
         assert upper(0, 2000) == pytest.approx(0.001917, abs=1e-5)
         assert upper(0, 2000) <= 0.005 < upper(6, 2000)
         assert upper(0, 0) == 1.0
+
+
+class TestWhyAUnitIsUnscored(Running):
+    def test_the_reason_is_a_word_from_a_fixed_list_never_the_messages_text(self, run: Any) -> None:
+        why = run.module.SafeSide.why
+        providers = run.module.sys.modules["cordon_scanner.judge.providers"].ProviderUnavailable
+        assert (
+            why(providers("the judge at 127.0.0.1 could not be reached (timed out)")) == "timeout"
+        )
+        assert why(providers("the judge at 127.0.0.1 answered 400")) == "http-4xx"
+        assert why(providers("the judge at 127.0.0.1 answered 503")) == "http-5xx"
+        assert (
+            why(providers("the judge at 127.0.0.1 could not be reached (refused)")) == "unreachable"
+        )
+        assert why(providers("the judge at 127.0.0.1 did not answer with JSON")) == "not-json"
+        assert why(ValueError("SECRET_PACKAGE_TEXT")) == "other"
 
 
 class TestAMaliciousPool(Running):
