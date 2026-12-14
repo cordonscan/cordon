@@ -14,6 +14,7 @@ what analysis added on each side. It names no unit: the keys enter only the list
 from __future__ import annotations
 
 import hashlib
+import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import ClassVar
@@ -48,16 +49,16 @@ class CombinedRun:
 
     @classmethod
     def interval(cls, k: int, n: int) -> tuple[float, float]:
+        """Wilson interval at 95%, widened outward to four places so a rounded bound never claims more than the data.
+        An empty side knows nothing: its interval is the whole range, never a certain zero."""
         if n == 0:
-            return (0.0, 0.0)
+            return (0.0, 1.0)
         p, z = k / n, cls.Z
         centre = p + z * z / (2 * n)
         spread = z * ((p * (1 - p) + z * z / (4 * n)) / n) ** 0.5
         denominator = 1 + z * z / n
-        return (
-            round((centre - spread) / denominator, 4),
-            round((centre + spread) / denominator, 4),
-        )
+        low, high = (centre - spread) / denominator, (centre + spread) / denominator
+        return (max(0.0, math.floor(low * 10_000) / 10_000), min(1.0, math.ceil(high * 10_000) / 10_000))
 
     @classmethod
     def with_verdicts(cls, units: Iterable[Unit], source: VerdictSource) -> list[Unit]:

@@ -108,3 +108,23 @@ class TestTheSetIsChecked:
     def test_a_content_block_must_be_a_static_block(self) -> None:
         with pytest.raises(ValueError):
             CombinedRun.outcome(Unit("x", "legit", static_blocked=False, content_blocked=True))
+
+
+class TestTheIntervalNeverClaimsMoreThanTheData:
+    @staticmethod
+    def exact(k: int, n: int) -> tuple[float, float]:
+        p, z = k / n, CombinedRun.Z
+        centre = p + z * z / (2 * n)
+        spread = z * ((p * (1 - p) + z * z / (4 * n)) / n) ** 0.5
+        denominator = 1 + z * z / n
+        return (centre - spread) / denominator, (centre + spread) / denominator
+
+    def test_an_empty_side_is_the_whole_range_not_a_certain_zero(self):
+        assert CombinedRun.interval(0, 0) == (0.0, 1.0)
+
+    @pytest.mark.parametrize("k, n", [(0, 1000), (1, 1000), (5, 997), (3, 600), (499, 500), (17, 4321)])
+    def test_each_bound_is_rounded_outward(self, k, n):
+        low, high = CombinedRun.interval(k, n)
+        exact_low, exact_high = self.exact(k, n)
+        assert low <= exact_low and high >= exact_high
+        assert exact_low - low < 1e-4 and high - exact_high < 1e-4
