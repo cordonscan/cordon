@@ -15,9 +15,9 @@ import pytest
 from cordon_scanner import Scanner
 from cordon_scanner.foundation.config.settings import Config
 from cordon_scanner.intel.malware.feed_rules import FeedRules
+from cordon_scanner.rules.budgets.pack_work import PackWork
 from cordon_scanner.rules.feed_packs import FeedPacks
 from cordon_scanner.rules.loader import RuleLoader
-from cordon_scanner.rules.pack_work import PackWork
 from kits.delivered_sets import Isolated, Sets
 
 PACK = """

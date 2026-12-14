@@ -1049,6 +1049,7 @@
     "report/vex": "report/vex",
     "rules/anchored": "rules/anchored",
     "rules/benign_fixtures": "rules/benign_fixtures",
+    "rules/budgets/pack_work": "rules/budgets/pack_work",
     "rules/calibration": "rules/calibration",
     "rules/canary": "rules/canary",
     "rules/demotion": "rules/demotion",

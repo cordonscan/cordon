@@ -37,9 +37,9 @@ from cordon_scanner.foundation.models import (
     Severity,
 )
 from cordon_scanner.foundation.results import NO_RISK
+from cordon_scanner.rules.budgets.pack_work import PackWork
 from cordon_scanner.rules.fact_terms import UNREACHED, FactTerms, Term
 from cordon_scanner.rules.learned import LearnedBlock
-from cordon_scanner.rules.pack_work import PackWork
 from cordon_scanner.rules.warn_list import WarnList
 
 if TYPE_CHECKING:

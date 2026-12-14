@@ -17,8 +17,8 @@ from cordon_scanner import Scanner
 from cordon_scanner.decide.package_rules import WORK_GAP, PackageFacts
 from cordon_scanner.detect.base import ScanContext
 from cordon_scanner.foundation.config.settings import Config
+from cordon_scanner.rules.budgets.pack_work import PackWork
 from cordon_scanner.rules.loader import RuleLoader, RuleSet
-from cordon_scanner.rules.pack_work import PackWork
 
 ONE = """
 pack: {{id: test.work, version: 1.0.0, license: Apache-2.0}}

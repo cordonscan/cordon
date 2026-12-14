@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 
 from cordon_scanner.rules.benign_fixtures import BenignFixtures
+from cordon_scanner.rules.budgets.pack_work import PackWork
 from cordon_scanner.rules.canary import CanaryContext, CanaryMembership
 from cordon_scanner.rules.demotion import RuleDemotion
 from cordon_scanner.rules.fact_terms import Term
@@ -37,7 +38,6 @@ from cordon_scanner.rules.feed_floor import FeedFloor
 from cordon_scanner.rules.pack import RulePack
 from cordon_scanner.rules.pack_signatures import PackSignatures
 from cordon_scanner.rules.pack_time import PackTime
-from cordon_scanner.rules.pack_work import PackWork
 from cordon_scanner.rules.warn_list import WarnList
 
 logger = logging.getLogger("cordon_scanner.intel.malware.feed_rules")
