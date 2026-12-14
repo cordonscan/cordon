@@ -24,6 +24,10 @@ GOOD = {
     "full": {"malware_lost": 0, "denominator": 5400, "expected_denominator": 5400},
     "paired_gate": {"decision": "pass", "lost": 0},
 }
+UNSEEN = {"n": 16785, "sha256": "de" * 32}
+BENIGN = {"n": 2000, "sha256": "be" * 32}
+PINNED = {"unseen": UNSEEN, "benign": BENIGN}
+WITH_SETS = {**GOOD, "unseen": UNSEEN, "benign": BENIGN}
 RULE = "src/cordon_scanner/detect/code/rule.py"
 DOCS = "docs/notes.md"
 
@@ -65,8 +69,9 @@ class Repo:
         self.git("commit", "-q", "-m", message)
         return self.git("rev-parse", "HEAD")
 
-    def gate(self, start: str | None) -> LadderGate:
-        return LadderGate(self.root, {"start": start}, self.records)
+    def gate(self, start: str | None, sets: dict | None = None) -> LadderGate:
+        config = {"start": start} if sets is None else {"start": start, "sets": sets}
+        return LadderGate(self.root, config, self.records)
 
     def record(self, sha: str, record: dict) -> None:
         patch_id = LadderGate(self.root, {}, self.records).git.patch_ids(f"{sha}^!")[sha]
@@ -112,6 +117,53 @@ class TestBothSidesOfTheStart(WithARepo):
         start = repo.commit(DOCS, "the gate starts here\n", "wire the gate")
         repo.commit(DOCS, "more notes\n", "docs only")
         assert repo.gate(start).problems() == []
+
+
+class TestARecordIsHeldToTheSetsThePinnedHashesNameThem(WithARepo):
+    @pytest.fixture
+    def late(self, repo):
+        self.start = repo.commit(DOCS, "the gate starts here\n", "wire the gate")
+        return repo.commit(RULE, "rule = 2\n", "a new detection change")
+
+    def test_a_record_made_on_the_pinned_sets_passes(self, repo, late):
+        repo.record(late, WITH_SETS)
+        assert repo.gate(self.start, PINNED).problems() == []
+
+    @pytest.mark.parametrize("name", ["unseen", "benign"])
+    def test_a_record_made_on_another_list_is_refused(self, repo, late, name):
+        repo.record(late, {**WITH_SETS, name: {**PINNED[name], "sha256": "aa" * 32}})
+        assert repo.gate(self.start, PINNED).problems() == [
+            f"{late[:12]}: the record's {name} set is not the pinned one"
+        ]
+
+    @pytest.mark.parametrize("name", ["unseen", "benign"])
+    def test_a_record_made_on_a_set_of_another_size_is_refused(self, repo, late, name):
+        repo.record(late, {**WITH_SETS, name: {**PINNED[name], "n": PINNED[name]["n"] - 1}})
+        assert repo.gate(self.start, PINNED).problems() == [
+            f"{late[:12]}: the record's {name} set is not the pinned one"
+        ]
+
+    @pytest.mark.parametrize("name", ["unseen", "benign"])
+    def test_a_record_that_names_no_set_is_refused(self, repo, late, name):
+        record = {k: v for k, v in WITH_SETS.items() if k != name}
+        repo.record(late, record)
+        assert repo.gate(self.start, PINNED).problems() == [
+            f"{late[:12]}: the record names no {name} set (its n and sha256)"
+        ]
+
+    def test_a_set_that_is_not_pinned_refuses_every_record(self, repo, late):
+        repo.record(late, WITH_SETS)
+        problems = repo.gate(self.start, {**PINNED, "benign": {"n": 2000, "sha256": ""}}).problems()
+        assert problems == [f"{late[:12]}: the benign set is not pinned in ladder_gate.json"]
+
+    def test_a_config_that_pins_no_set_at_all_refuses_every_record_too(self, repo, late):
+        repo.record(late, WITH_SETS)
+        assert len(repo.gate(self.start, {}).problems()) == 2
+
+    def test_a_change_with_no_record_is_one_problem_not_three(self, repo, late):
+        assert repo.gate(self.start, PINNED).problems() == [
+            f"{late[:12]}: a detection change has no ladder record"
+        ]
 
 
 class TestGrandfatheringIsByPatchId(WithARepo):
@@ -180,3 +232,13 @@ class TestTheGateConfig:
     def test_it_names_a_start_commit_in_this_repository(self):
         start = json.loads(CONFIG.read_text(encoding="utf-8"))["start"]
         assert isinstance(start, str) and len(start) == 40
+
+    def test_it_pins_both_ladder_sets_and_the_unseen_one_by_the_hash_the_note_records(self):
+        sets = json.loads(CONFIG.read_text(encoding="utf-8"))["sets"]
+        assert set(sets) == {"unseen", "benign"}
+        assert sets["unseen"] == {
+            "n": 16785,
+            "sha256": "de88e96cdccd7515258d117cccc2eb8e83a0890ea05bdce1a4f8b26f43b3ddef",
+        }
+        assert sets["benign"]["n"] == 2000
+        assert sets["benign"]["sha256"] == "" or len(sets["benign"]["sha256"]) == 64
