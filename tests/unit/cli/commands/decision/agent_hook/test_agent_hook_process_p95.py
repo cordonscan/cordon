@@ -122,7 +122,9 @@ class Device:
         )
 
     @staticmethod
-    def call(config: Path, url: str, bytecode: bool = True) -> tuple[float, int, str]:
+    def call(
+        config: Path, url: str, bytecode: bool = True, agent: str = "claude-code"
+    ) -> tuple[float, int, str]:
         environment = Fresh.keyed(
             config,
             {
@@ -141,17 +143,10 @@ class Device:
         if not bytecode:
             environment.pop("PYTHONPYCACHEPREFIX")
             environment["PYTHONDONTWRITEBYTECODE"] = "1"
-        hook_input = json.dumps(
-            {
-                "session_id": "s",
-                "hook_event_name": "PreToolUse",
-                "tool_name": "Bash",
-                "tool_input": {"command": ADD},
-            }
-        )
+        hook_input = json.dumps(Device.hook_input(agent))
         started = time.perf_counter()
         done = subprocess.run(
-            [sys.executable, "-m", "cordon_scanner", "agent", "hook"],
+            [sys.executable, "-m", "cordon_scanner", "agent", "hook", "--format", agent],
             input=hook_input,
             capture_output=True,
             text=True,
@@ -160,6 +155,30 @@ class Device:
             timeout=30,
         )
         return time.perf_counter() - started, done.returncode, done.stdout
+
+    @staticmethod
+    def hook_input(agent: str) -> dict[str, Any]:
+        """The same MCP add, in the form each agent's hook sends it (Codex's and Claude Code's are one shape)."""
+        if agent == "cursor":
+            return {"command": ADD, "cwd": "/work", "hook_event_name": "beforeShellExecution"}
+        if agent == "gemini-cli":
+            return {"tool_name": "run_shell_command", "tool_input": {"command": ADD}}
+        return {
+            "session_id": "s",
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": ADD},
+        }
+
+    @staticmethod
+    def denied(agent: str, out: str) -> bool:
+        """Whether the answer is the agent's own deny."""
+        answer = json.loads(out)
+        if agent == "cursor":
+            return bool(answer["permission"] == "deny")
+        if agent == "gemini-cli":
+            return bool(answer["decision"] == "deny")
+        return bool(answer["hookSpecificOutput"]["permissionDecision"] == "deny")
 
     @staticmethod
     def p95(values: list[float]) -> float:
@@ -222,3 +241,29 @@ class TestTheWholeHookCall:
             assert p95 < BUDGET_S, (
                 f"p95 {p95 * 1000:.0f} ms (processes plus the platform round trip)"
             )
+
+    @pytest.mark.slow
+    @pytest.mark.perf
+    @pytest.mark.parametrize("agent", ["cursor", "gemini-cli", "codex"])
+    def test_p95_over_a_thousand_whole_calls_of_each_other_agent_is_under_the_budget(
+        self, tmp_path: Path, agent: str, record_property: Any
+    ) -> None:
+        """BP-2-3: the same measurement for each agent's own hook format (Claude Code's is the test above): 1,000 whole calls as installed
+        with a delivered rule-pack set, each answered with that agent's deny, plus the platform round trip."""
+        Device.pulled(tmp_path)
+        Fresh.deliver_packs(tmp_path)
+        took: list[float] = []
+        with FakePlatform() as platform:
+            Device.call(tmp_path, platform.url, True, agent)
+            for _ in range(CALLS):
+                seconds, code, out = Device.call(tmp_path, platform.url, True, agent)
+                assert code == 0
+                assert Device.denied(agent, out), out
+                took.append(seconds)
+            trips = [Device.round_trip(platform.url) for _ in range(CALLS)]
+        p95 = Device.p95(took) + Device.p95(trips)
+        record_property("p95_ms", round(p95 * 1000))
+        print(f"BP-2-3 {agent}: p95 {p95 * 1000:.0f} ms over {CALLS} calls (as installed)")
+        assert p95 < BUDGET_S, (
+            f"{agent}: p95 {p95 * 1000:.0f} ms (processes plus the platform round trip)"
+        )
