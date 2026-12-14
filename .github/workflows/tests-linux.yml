@@ -136,7 +136,7 @@ jobs:
     # The decision function is the one thing every enforcement point shares, and its output must be
     # the same bytes on every machine. This runs the decision and contract goldens, by name and as their
     # own job, on each CPU architecture and operating system a user runs (Linux x86_64 and arm64, macOS,
-    # Windows) on the oldest and the newest Python, so a green check says these ids held there; inside
+    # Windows) on every supported Python, 3.11 to 3.15, so a green check says these ids held there; inside
     # the sharded suite above a pass is not shown.
     name: golden decisions (${{ matrix.os.name }}, python ${{ matrix.python }})
     runs-on: ${{ matrix.os.runner }}
@@ -148,7 +148,7 @@ jobs:
           - {name: linux arm64, runner: ubuntu-24.04-arm}
           - {name: macos, runner: macos-latest}
           - {name: windows, runner: windows-latest}
-        python: ["3.11", "3.15"]
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
