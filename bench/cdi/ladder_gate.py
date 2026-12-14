@@ -13,6 +13,11 @@ A record is `ladder_records/<patch-id>.json` beside this file, keyed by that pat
 and holds the ladder's numbers and the paired-gate decision (`ladder.Ladder`, `ladder.MergeCheck`). The patch-id is of
 the commit's change to the detection paths only, so adding the record in the same commit does not change it.
 
+A record also names the two sets it was measured on, each by its unit count and the sha256 of its list (`unseen` and
+`benign`, as docs in the platform's LADDER-SETS note define them), and `ladder_gate.json` pins both under `sets`. A record
+made on another set, one that names no set, and any record while a set is not yet pinned (its hash empty) are refused:
+a ladder number is a number on the pinned sets or it is not a ladder number.
+
 Exit 0 when every such commit has a complete record; 1 with one line per problem otherwise, and 1 when the start is
 not set, is not a commit, or is not in HEAD's history (a gate that cannot say where it starts refuses, it never passes).
 Runs where the scanner is installed (the bench package imports it); the gate reads only git and the records,
@@ -34,6 +39,7 @@ HERE: Final = Path(__file__).resolve().parent
 CONFIG: Final = HERE / "ladder_gate.json"
 RECORDS: Final = HERE / "ladder_records"
 SHA: Final = re.compile(r"^[0-9a-f]{40}$")
+SHA256: Final = re.compile(r"^[0-9a-f]{64}$")
 
 
 class GateRefused(RuntimeError):
@@ -122,17 +128,43 @@ class LadderGate:
             return {"unreadable": True}
         return found if isinstance(found, dict) else {"unreadable": True}
 
+    SETS: Final = ("unseen", "benign")
+
+    def set_problems(self, record: dict[str, Any] | None) -> list[str]:
+        """What is wrong with the sets a record names, against the pinned `sets` of the config; none when the config
+        pins none (a config without `sets` is checked by the test of the config, not here)."""
+        pinned = self.config.get("sets")
+        if pinned is None or record is None or record.get("unreadable"):
+            return []
+        problems = []
+        for name in self.SETS:
+            want = pinned.get(name) if isinstance(pinned, dict) else None
+            if not isinstance(want, dict) or not SHA256.match(str(want.get("sha256") or "")):
+                problems.append(f"the {name} set is not pinned in ladder_gate.json")
+                continue
+            got = record.get(name)
+            if not isinstance(got, dict) or "sha256" not in got or "n" not in got:
+                problems.append(f"the record names no {name} set (its n and sha256)")
+            elif got["sha256"] != want["sha256"] or got["n"] != want["n"]:
+                problems.append(f"the record's {name} set is not the pinned one")
+        return problems
+
     def problems(self, head: str = "HEAD") -> list[str]:
         start = self.start(head)
         grandfathered = set(self.git.patch_ids(start).values())
-        commits = []
+        commits: list[dict[str, Any]] = []
         for sha, patch_id in self.git.patch_ids(f"{start}..{head}").items():
             if patch_id in grandfathered:
                 continue
             commits.append(
                 {"sha": sha, "paths": self.git.paths(sha), "record": self.record(patch_id)}
             )
-        return MergeCheck.check(commits)
+        found = MergeCheck.check(commits)
+        for commit in commits:
+            found.extend(
+                f"{commit['sha'][:12]}: {why}" for why in self.set_problems(commit["record"])
+            )
+        return found
 
 
 class LadderGateCli:

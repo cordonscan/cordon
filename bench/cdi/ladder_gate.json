@@ -1,4 +1,14 @@
 {
-  "_doc": "The detection ladder gate (bench/cdi/ladder_gate.py). start: the commit that wired the gate into CI; a detection change whose patch-id its history does not hold needs ladder_records/<patch-id>.json.",
-  "start": "7f4dbc16e09f34b29570f053486d489f1dce5c48"
+  "_doc": "The detection ladder gate (bench/cdi/ladder_gate.py). start: the commit that wired the gate into CI; a detection change whose patch-id its history does not hold needs ladder_records/<patch-id>.json. sets: the two sets every record is made on, by unit count and the sha256 of the list (LADDER-SETS.md); an empty sha256 is a set not yet pinned, and while one is empty every record is refused. The benign list is pinned as the file is: 2,000 rows of which two ids occur twice (1,998 distinct), the hash over all 2,000 sorted ids; a record names n 2,000 and that hash, so the duplicates are part of the set, not dropped.",
+  "start": "7f4dbc16e09f34b29570f053486d489f1dce5c48",
+  "sets": {
+    "unseen": {
+      "n": 16785,
+      "sha256": "de88e96cdccd7515258d117cccc2eb8e83a0890ea05bdce1a4f8b26f43b3ddef"
+    },
+    "benign": {
+      "n": 2000,
+      "sha256": "629c14cb05f1c41e7af674c3890cd48afa439ae0e1ba643774f7c4b0544dfa75"
+    }
+  }
 }
