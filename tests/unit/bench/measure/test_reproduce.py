@@ -47,25 +47,28 @@ class Fake:
         return self.result
 
 
-@pytest.fixture
-def store(tmp_path: Path) -> Path:
-    folder = tmp_path / "manifests"
-    folder.mkdir()
-    manifest = tmp_path / "m.jsonl"
-    manifest.write_text('{"unit":"u1"}\n{"unit":"u2"}\n', encoding="utf-8")
-    shutil.copy(manifest, folder / f"{Manifests.digest(manifest)}.jsonl")
-    return folder
+class Stored:
+    """A content-addressed manifest store with one manifest, and the provenance record of a result over it."""
+
+    @pytest.fixture
+    def store(self, tmp_path: Path) -> Path:
+        folder = tmp_path / "manifests"
+        folder.mkdir()
+        manifest = tmp_path / "m.jsonl"
+        manifest.write_text('{"unit":"u1"}\n{"unit":"u2"}\n', encoding="utf-8")
+        shutil.copy(manifest, folder / f"{Manifests.digest(manifest)}.jsonl")
+        return folder
+
+    @staticmethod
+    def recorded(store: Path, sha: str = "c" * 40, result: bytes = RESULT) -> dict[str, object]:
+        manifest = next(store.iterdir())
+        return dict(vars(Reproduce.record(sha, IMAGE, manifest, result)))
 
 
-def recorded(store: Path, sha: str = "c" * 40, result: bytes = RESULT) -> dict[str, object]:
-    manifest = next(store.iterdir())
-    return dict(vars(Reproduce.record(sha, IMAGE, manifest, result)))
-
-
-class TestARecordedResultReruns:
+class TestARecordedResultReruns(Stored):
     def test_a_result_reruns_from_its_three_hashes_and_matches(self, store: Path) -> None:
         inputs = Fake(trees=("c" * 40,))
-        verdict = Reproduce.rerun(recorded(store), inputs, store)
+        verdict = Reproduce.rerun(self.recorded(store), inputs, store)
         assert verdict.matched and verdict.rerun == verdict.recorded and not verdict.refused
         assert inputs.scans == 1
 
@@ -75,18 +78,20 @@ class TestARecordedResultReruns:
 
     def test_a_changed_result_is_a_mismatch_with_both_digests(self, store: Path) -> None:
         changed = RESULT.replace(b'"blocked":false', b'"blocked":true')
-        verdict = Reproduce.rerun(recorded(store), Fake(result=changed, trees=("c" * 40,)), store)
+        verdict = Reproduce.rerun(
+            self.recorded(store), Fake(result=changed, trees=("c" * 40,)), store
+        )
         assert not verdict.matched and not verdict.refused
         assert verdict.recorded == Canonical.digest(RESULT) and verdict.rerun == Canonical.digest(
             changed
         )
 
 
-class TestAnInputNotAtItsHashRefuses:
+class TestAnInputNotAtItsHashRefuses(Stored):
     def test_a_manifest_missing_from_the_store_refuses_before_any_scan(
         self, store: Path, tmp_path: Path
     ) -> None:
-        record = recorded(store)
+        record = self.recorded(store)
         empty = tmp_path / "empty"
         empty.mkdir()
         inputs = Fake(trees=("c" * 40,))
@@ -94,7 +99,7 @@ class TestAnInputNotAtItsHashRefuses:
         assert not verdict.matched and "no manifest" in verdict.refused and inputs.scans == 0
 
     def test_a_manifest_whose_bytes_changed_under_its_name_refuses(self, store: Path) -> None:
-        record = recorded(store)
+        record = self.recorded(store)
         kept = next(store.iterdir())
         kept.write_text('{"unit":"u1"}\n', encoding="utf-8")
         inputs = Fake(trees=("c" * 40,))
@@ -103,12 +108,12 @@ class TestAnInputNotAtItsHashRefuses:
 
     def test_an_image_not_held_at_its_digest_refuses(self, store: Path) -> None:
         inputs = Fake(images=(), trees=("c" * 40,))
-        verdict = Reproduce.rerun(recorded(store), inputs, store)
+        verdict = Reproduce.rerun(self.recorded(store), inputs, store)
         assert "no image" in verdict.refused and inputs.scans == 0
 
     def test_a_commit_not_in_the_repository_refuses(self, store: Path) -> None:
         inputs = Fake(trees=())
-        verdict = Reproduce.rerun(recorded(store), inputs, store)
+        verdict = Reproduce.rerun(self.recorded(store), inputs, store)
         assert "no commit" in verdict.refused and inputs.scans == 0
 
     @pytest.mark.parametrize(
@@ -123,13 +128,13 @@ class TestAnInputNotAtItsHashRefuses:
     def test_a_record_naming_a_branch_a_tag_or_a_short_hash_is_refused(
         self, store: Path, field: str, value: str
     ) -> None:
-        record = recorded(store) | {field: value}
+        record = self.recorded(store) | {field: value}
         with pytest.raises(Refused):
             Provenance.of(record)
         assert Reproduce.rerun(record, Fake(trees=("c" * 40,)), store).refused
 
 
-class TestTheRealInputs:
+class TestTheRealInputs(Stored):
     @staticmethod
     def git(repo: Path, *args: str) -> str:
         env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t.invalid", "GIT_COMMITTER_NAME": "t",
