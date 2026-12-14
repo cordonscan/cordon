@@ -96,11 +96,13 @@ class Starlark:
     @staticmethod
     def literal_string(token: str) -> str:
         body = token.lstrip("rRbB")
+        if not body:
+            return ""
         quote = body[:3] if body[:3] in ('"""', "'''") else body[0]
         inner = body[len(quote) : -len(quote)]
         return (
             inner
-            if token[:1] in "rR"
+            if token.startswith(("r", "R"))
             else re.sub(
                 r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), inner
             )

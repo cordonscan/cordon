@@ -151,3 +151,10 @@ class TestRefusals:
     def test_a_lock_without_its_version_is_refused(self) -> None:
         graph = ModuleLock.parse(_Kit.fc("MODULE.bazel.lock", "{}"), "bazel")
         assert "without its lockFileVersion" in graph.parse_error
+
+
+class TestAnEmptyLiteral:
+    def test_an_empty_token_is_the_empty_string_and_not_a_raw_or_quoted_one(self) -> None:
+        assert Starlark.literal_string("") == ""
+        assert Starlark.literal_string("r'a\\n'") == "a\\n"
+        assert Starlark.literal_string("'a\\n'") == "a\n"
