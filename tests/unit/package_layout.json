@@ -2455,7 +2455,8 @@
     "test_stages.py": "bench/cdi",
     "test_refit_tools.py": "bench/tools",
     "test_measure_features.py": "bench/tools",
-    "test_concealment_features.py": "bench/tools"
+    "test_concealment_features.py": "bench/tools",
+    "test_the_scheduled_retrain_writes_a_gated_model_per_ecosystem.py": "bench/model"
   },
   "shims": {
     "intel/provenance/_der": {
