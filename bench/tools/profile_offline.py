@@ -54,6 +54,6 @@ class ProfileOffline:
         prefixes: tuple[str, ...] = ("install_", "import_", "agent_", "closure_"),
     ) -> str:
         keep = {k: v for k, v in vector.items() if k.startswith(prefixes)}
-        return hashlib.sha1(json.dumps(sorted(keep.items()), sort_keys=True).encode()).hexdigest()[
-            :12
-        ]
+        return hashlib.sha1(
+            json.dumps(sorted(keep.items()), sort_keys=True).encode(), usedforsecurity=False
+        ).hexdigest()[:12]

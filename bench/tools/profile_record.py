@@ -10,6 +10,7 @@ The pure parts (`flag_bits`, `file_entry`, `pick`, `shard_of`) are tested on syn
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -18,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Any, ClassVar
 
-sys.path[:0] = [os.path.dirname(os.path.abspath(__file__))]
+sys.path[:0] = [str(Path(__file__).resolve().parent)]
 from profile_offline import ProfileOffline  # noqa: E402
 
 
@@ -91,9 +92,11 @@ class ProfileRecord:
     def pick(paths: dict[str, str], keys_name: str, limit: int | None = None) -> list[str]:
         """The unit keys to scan: `ALL:<n>` is the first n of every key ordered by the sha1 of the key; any other name
         is a file of keys, kept when it is a known unit."""
-        name = os.path.basename(keys_name)
+        name = os.path.basename(keys_name)  # noqa: PTH119 -- basename's meaning, trailing slash included
         if name.startswith("ALL:"):
-            ordered = sorted(paths, key=lambda k: hashlib.sha1(k.encode()).hexdigest())
+            ordered = sorted(
+                paths, key=lambda k: hashlib.sha1(k.encode(), usedforsecurity=False).hexdigest()
+            )
             wanted = ordered[: int(name[4:].removesuffix(".txt"))]
         else:
             lines = Path(keys_name).read_text(encoding="utf-8").splitlines()
@@ -122,13 +125,11 @@ class ProfileRecord:
         """The unit keys the given row files already hold (a file that is not there holds none): a run skips these."""
         done: set[str] = set()
         for name in files:
-            if not os.path.exists(name):
+            if not Path(name).exists():
                 continue
             for line in Path(name).read_text(encoding="utf-8").splitlines():
-                try:
+                with contextlib.suppress(ValueError, KeyError):
                     done.add(json.loads(line)["k"])
-                except (ValueError, KeyError):
-                    pass
         return done
 
     @staticmethod
@@ -217,7 +218,7 @@ class ProfileRecord:
         )
         scanner = Scanner(config)
         if name == "SK":
-            paths = {u: f"/sk/units/{u}" for u in os.listdir("/sk/units")}
+            paths = {u.name: f"/sk/units/{u.name}" for u in Path("/sk/units").iterdir()}
         else:
             paths = {u["k"]: u["path"] for u in lever_pair.Harness.units(name, "all")}
         wanted = cls.pick(
@@ -228,7 +229,7 @@ class ProfileRecord:
         done = cls.done_keys([target])
         todo = [k for k in mine if k not in done]
         print(f"SHARD {shard} OF {shards} UNITS {len(mine)} TODO {len(todo)}", flush=True)
-        with open(target, "a", encoding="utf-8") as handle:
+        with Path(target).open("a", encoding="utf-8") as handle:
             for n, key in enumerate(todo, 1):
                 started = time.monotonic()
                 captured[:] = []

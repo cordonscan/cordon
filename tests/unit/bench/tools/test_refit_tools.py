@@ -13,16 +13,17 @@ import hashlib
 import json
 import subprocess
 import sys
+from typing import ClassVar
 
 from support import ROOT as REPO
 
 TOOLS = REPO / "bench" / "tools"
 sys.path.insert(0, str(TOOLS))
 
-from profile_offline import ProfileOffline as off
-from profile_record import ProfileRecord as rec
-from sealed_assert import SealedAssert as sealed
-from sealed_schema import SealedSchema as schema
+from profile_offline import ProfileOffline as off  # noqa: E402
+from profile_record import ProfileRecord as rec  # noqa: E402
+from sealed_assert import SealedAssert as sealed  # noqa: E402
+from sealed_schema import SealedSchema as schema  # noqa: E402
 
 INSTALL, IMPORT, AGENT, CLOSURE = 1, 2, 4, 8
 
@@ -108,7 +109,9 @@ class TestTheDigest:
         assert a != off.digest({"install_files": 1.0, "agent_files": 3.0})
 
     def test_it_is_twelve_hex_characters_of_the_sorted_pairs(self):
-        expected = hashlib.sha1(json.dumps([["install_files", 1.0]]).encode()).hexdigest()[:12]
+        expected = hashlib.sha1(
+            json.dumps([["install_files", 1.0]]).encode(), usedforsecurity=False
+        ).hexdigest()[:12]
         assert off.digest({"install_files": 1.0}) == expected
 
 
@@ -148,10 +151,12 @@ class TestTheFileRecord:
 
 
 class TestWhichUnitsAShardScans:
-    PATHS = {f"u{i}": f"/p/{i}" for i in range(10)}
+    PATHS: ClassVar[dict[str, str]] = {f"u{i}": f"/p/{i}" for i in range(10)}
 
     def test_all_n_takes_the_first_n_by_the_sha1_of_the_key(self):
-        order = sorted(self.PATHS, key=lambda k: hashlib.sha1(k.encode()).hexdigest())
+        order = sorted(
+            self.PATHS, key=lambda k: hashlib.sha1(k.encode(), usedforsecurity=False).hexdigest()
+        )
         assert (
             rec.pick(self.PATHS, "ALL:4.txt") == order[:4]
             and rec.pick(self.PATHS, "ALL:4") == order[:4]
@@ -178,7 +183,10 @@ class TestWhichUnitsAShardScans:
     def test_the_shards_are_disjoint_and_together_every_unit(self):
         wanted = rec.pick(self.PATHS, "ALL:10")
         parts = [rec.shard_of(wanted, s, 3) for s in range(3)]
-        assert sorted(sum(parts, [])) == sorted(wanted) and sum(len(p) for p in parts) == 10
+        assert (
+            sorted(k for part in parts for k in part) == sorted(wanted)
+            and sum(len(p) for p in parts) == 10
+        )
         assert parts[1] == wanted[1::3]
 
 
@@ -219,9 +227,8 @@ class TestTheSealedAssertion:
         listed.write_text(json.dumps({"file": "in1"}) + "\n", encoding="utf-8")
         runner = tmp_path / "run.py"
         runner.write_text(
-            "import sys\nsys.path.insert(0, %r)\nimport sealed_assert\n"
-            "sealed_assert.sys.path[:0] = [%r]\nsealed_assert.SealedAssert.main()\n"
-            % (str(TOOLS), str(lever)),
+            f"import sys\nsys.path.insert(0, {str(TOOLS)!r})\nimport sealed_assert\n"
+            f"sealed_assert.sys.path[:0] = [{str(lever)!r}]\nsealed_assert.SealedAssert.main()\n",
             encoding="utf-8",
         )
         done = subprocess.run(

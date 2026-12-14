@@ -25,13 +25,13 @@ class SealedAssert:
             if line.strip():
                 file = str(json.loads(line).get("file"))
                 listed.add(file)
-                listed.add(os.path.basename(file))
+                listed.add(os.path.basename(file))  # noqa: PTH119 -- the guard keeps basename's meaning
         return listed
 
     @staticmethod
     def outside(keys: list[str], listed: set[str]) -> list[str]:
         """The keys of a set that the list does not hold, by the key or by its basename."""
-        return [k for k in keys if k not in listed and os.path.basename(k) not in listed]
+        return [k for k in keys if k not in listed and os.path.basename(k) not in listed]  # noqa: PTH119
 
     @classmethod
     def main(cls) -> None:
