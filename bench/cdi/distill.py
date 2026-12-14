@@ -31,7 +31,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from statistics import NormalDist
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
@@ -487,6 +487,15 @@ class _Space:
         )
 
 
+#: How long a pack the loop emits stays valid, counted from the day it is signed. The pack header carries the end date as
+#: `expires`; a scanner that requires an expiry refuses the pack after it, so a rule nobody renewed leaves the feed.
+PACK_LIFETIME_DAYS: Final = 90
+
+
+class PackExpiryMissing(ValueError):
+    """A pack header names no valid `expires` date, or one that is not after the day the pack was signed."""
+
+
 class PackRenderer:
     """A distilled candidate as a rule pack the scanner loads (LL-16b): one package-scope composite whose terms are
     the predicate's, in the `LEARNED.<AREA>.<NNN>` namespace (LL-4). The pack carries no sample and no text from any
@@ -512,10 +521,12 @@ class PackRenderer:
         severity: str = "high",
         confidence: str = "medium",
         batch: str | None = None,
+        signed_on: date,
     ) -> str:
         """The pack text. The rule explains itself with what the distiller measured (`learned`): the families it was learned
         from, the rate legitimate releases fire it on rows never used to choose it, that rate's upper bound, and the batch. A pack
-        written without a `batch` carries no such block (a scanner that does not read it refuses the key)."""
+        written without a `batch` carries no such block (a scanner that does not read it refuses the key). The header always
+        carries `expires`: `signed_on` plus `PACK_LIFETIME_DAYS`."""
         if not PackRenderer.RULE_ID.fullmatch(rule_id):
             raise ValueError(f"a learned rule id is LEARNED.<AREA>.<n>, not {rule_id!r}")
         train, confirm = candidate["train"], candidate["confirm"]
@@ -543,8 +554,9 @@ class PackRenderer:
         )
         terms = "\n".join(f"        - {PackRenderer.spec(t)}" for t in candidate["predicate"])
         digest = candidate["predicate_digest"]
-        return (
-            f"pack: {{id: learned.{digest[:12]}, version: 1.0.0, license: Apache-2.0, source: cordon-learning-loop}}\n"
+        text = (
+            f"pack: {{id: learned.{digest[:12]}, version: 1.0.0, license: Apache-2.0, source: cordon-learning-loop, "
+            f"expires: {(signed_on + timedelta(days=PACK_LIFETIME_DAYS)).isoformat()}}}\n"
             "rules:\n"
             f"  - id: {rule_id}\n"
             "    category: suspicious\n"
@@ -561,10 +573,34 @@ class PackRenderer:
             "      all:\n"
             f"{terms}\n"
         )
+        PackRenderer.check(text, signed_on)
+        return text
 
     @staticmethod
     def quoted(text: str) -> str:
         return text.replace("'", "''")
+
+    @staticmethod
+    def check(text: str, signed_on: date | None = None) -> date:
+        """The `expires` date of a pack's header, or `PackExpiryMissing`: a pack with none, or one that is not a date, or that is
+        not after the day the pack was signed (when `signed_on` is given), is refused. The renderer checks its own output."""
+        import yaml
+
+        try:
+            header = (yaml.safe_load(text) or {}).get("pack")
+        except (yaml.YAMLError, ValueError) as exc:
+            raise PackExpiryMissing("the pack header names no valid `expires` date") from exc
+        expires = header.get("expires") if isinstance(header, dict) else None
+        if isinstance(expires, str):
+            try:
+                expires = date.fromisoformat(expires)
+            except ValueError:
+                expires = None
+        if not isinstance(expires, date):
+            raise PackExpiryMissing("the pack header names no valid `expires` date")
+        if signed_on is not None and expires <= signed_on:
+            raise PackExpiryMissing("the pack expires on or before the day it is signed")
+        return expires
 
 
 __all__ = [

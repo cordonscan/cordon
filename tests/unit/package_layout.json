@@ -2309,7 +2309,6 @@
     "test_spdx_round_trip.py": "report",
     "test_split_run.py": "bench/measure",
     "test_split_weights.py": "bench/model",
-    "test_stages.py": "bench/cdi",
     "test_stale_reasons.py": "repository/release",
     "test_standards_conformance.py": "report",
     "test_sarif_clauses.py": "report/sarif",
@@ -2445,7 +2444,15 @@
     "test_zstd.py": "intel/store",
     "test_prepush_performance.py": "engine/performance",
     "test_the_judge_is_the_users_opt_in_and_the_wheel_holds_no_large_model.py": "judge",
-    "test_lexer_reads_no_string_with_a_regular_expression.py": "analysis/javascript/front"
+    "test_lexer_reads_no_string_with_a_regular_expression.py": "analysis/javascript/front",
+    "test_improvement_report.py": "bench/loop",
+    "test_family_leakage.py": "bench/loop",
+    "test_age_strata.py": "bench/loop",
+    "test_loop_run.py": "bench/loop",
+    "test_sample_naming.py": "bench/loop",
+    "test_miss_batch.py": "bench/loop",
+    "test_a_candidate_record_names_what_a_reviewer_needs.py": "bench/loop",
+    "test_stages.py": "bench/cdi"
   },
   "shims": {
     "intel/provenance/_der": {

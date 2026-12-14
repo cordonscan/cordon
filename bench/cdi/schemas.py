@@ -64,6 +64,7 @@ REQUIRED: dict[str, frozenset[str]] = {
             "derived_from_miss_ids",
             "mechanism_addressed",
             "evidence",
+            "provenance",
             "expected_gain",
             "benign_lookalikes",
             "scope",

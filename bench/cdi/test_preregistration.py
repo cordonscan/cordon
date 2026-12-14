@@ -65,3 +65,19 @@ class TestTheGateRefusesAChangedThreshold:
     def test_a_policy_restated_with_the_same_values_is_accepted(self, tmp_path: Path) -> None:
         _, decision = Gate.evaluate(self.spec(tmp_path, policy=dict(DEFAULT_POLICY)))
         assert decision["outcome"] == "shadow"
+
+
+class TestWhatTheMutationsFound:
+    def test_the_digest_is_of_the_ascii_escaped_canonical_json(self) -> None:
+        import hashlib
+
+        expected = hashlib.sha256(b'{"policy_id":"\\u00e9"}').hexdigest()
+        assert Preregistration.digest({"policy_id": "é"}) == expected
+
+    def test_a_threshold_written_as_another_number_type_is_still_a_change_and_the_message_says_values(self) -> None:
+        policy = dict(DEFAULT_POLICY)
+        key = next(k for k, v in policy.items() if isinstance(v, int) and not isinstance(v, bool))
+        policy[key] = float(policy[key])
+        assert Preregistration.differences(policy) == []
+        with pytest.raises(ThresholdChanged, match=r"\(values\)"):
+            Preregistration.check(policy)
