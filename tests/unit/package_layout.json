@@ -1169,6 +1169,7 @@
     "test_benign_evidence_comes_only_from_established_packages.py": "bench/cdi/evidence",
     "test_device_intel_age.py": "cloud/agent/device_runtime",
     "test_agent_hook_formats.py": "cli",
+    "test_codex_hook_format.py": "cli",
     "test_agent_hook_overhead.py": "contracts",
     "test_agent_install_commands.py": "ecosystems/specs",
     "test_agent_judge_edges.py": "detect/agents/language_model",

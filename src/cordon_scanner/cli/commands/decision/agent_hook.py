@@ -33,6 +33,13 @@ class HookFormats:
       it cannot read, and exit code 2 denies.
     - Gemini CLI (`.gemini/settings.json`, `BeforeTool`): `{"tool_name": "run_shell_command",
       "tool_input": {"command": ...}}` in; `{"decision": "allow"|"deny", "reason"}` out.
+    - Codex (`hooks.json` or `[[hooks.PreToolUse]]` in `config.toml`): the input is already Claude Code's shape
+      (`tool_name`, `tool_input`, `tool_input.command` for `Bash`); the answer is a PreToolUse deny, or no output at all
+      for an allow. Codex runs the tool when a hook fails, times out or answers with a field it does not support
+      (`ask`, `approve`, `continue`, `stopReason`, `suppressOutput`), so the answer carries only the deny's three
+      fields, anything that is not an allow is a deny (a call that needs approval has no working `ask` there), and
+      a call that cannot be read exits 2 with its reason on stderr. A call to `apply_patch` or to a tool Cordon does not
+      gate is not decided here: Codex calls its hooks a guardrail, not a complete enforcement boundary.
     """
 
     @staticmethod
@@ -42,6 +49,14 @@ class HookFormats:
             if not isinstance(command, str):
                 raise ValueError("a Cursor shell hook input carries `command`")
             return {"tool_name": "Bash", "tool_input": {"command": command}}
+        if agent == "codex":
+            tool, arguments = hook_input.get("tool_name"), hook_input.get("tool_input")
+            if not isinstance(tool, str) or not tool:
+                raise ValueError("a Codex hook input carries `tool_name`")
+            return {
+                "tool_name": tool,
+                "tool_input": arguments if isinstance(arguments, dict) else {},
+            }
         if agent == "gemini-cli":
             tool, arguments = hook_input.get("tool_name"), hook_input.get("tool_input")
             if tool == "run_shell_command" and isinstance(arguments, dict):
@@ -57,6 +72,16 @@ class HookFormats:
         body = answer.get("hookSpecificOutput") or {}
         permission = "allow" if body.get("permissionDecision") == "allow" else "deny"
         reason = str(body.get("permissionDecisionReason") or "")
+        if agent == "codex":
+            if permission == "allow" or body.get("hookEventName", "PreToolUse") != "PreToolUse":
+                return {}
+            return {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": reason or "Cordon refused this call.",
+                }
+            }
         if agent == "cursor":
             out: dict[str, Any] = {"continue": True, "permission": permission}
             if reason:
@@ -68,6 +93,15 @@ class HookFormats:
                 gemini["reason"] = reason or "Cordon refused this call."
             return gemini
         return answer
+
+    @classmethod
+    def render(cls, agent: str, answer: dict[str, Any]) -> str:
+        """What the hook writes on standard output: the agent's JSON line, or nothing for a Codex allow (Codex continues
+        the tool on exit 0 with no output, and a field it does not know makes it mark the hook failed and continue)."""
+        translated = cls.from_claude(agent, answer)
+        if agent == "codex" and not translated:
+            return ""
+        return json.dumps(translated, sort_keys=True) + "\n"
 
 
 class AgentHookCommand:
@@ -103,7 +137,7 @@ class AgentHookCommand:
         except ValueError as problem:
             err.write(f"cordon-scanner agent hook: unreadable input, call refused ({problem})\n")
             denied = AgentHook.answer("deny", "Cordon could not read this call.")
-            out.write(json.dumps(HookFormats.from_claude(agent, denied), sort_keys=True) + "\n")
+            out.write(HookFormats.render(agent, denied))
             return 2
         if hook_input.get("hook_event_name") == "SessionStart":
             answer = cls._session_start(hook_input, clock, store_dir)
@@ -130,9 +164,9 @@ class AgentHookCommand:
                     f"cordon-scanner agent hook: no decision could be made, call refused ({problem!r})\n"
                 )
                 denied = AgentHook.answer("deny", cls.UNDECIDED)
-                out.write(json.dumps(HookFormats.from_claude(agent, denied), sort_keys=True) + "\n")
+                out.write(HookFormats.render(agent, denied))
                 return 2
-        out.write(json.dumps(HookFormats.from_claude(agent, answer), sort_keys=True) + "\n")
+        out.write(HookFormats.render(agent, answer))
         return int(ExitCode.CLEAN)
 
     UNDECIDED = (

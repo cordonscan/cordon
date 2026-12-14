@@ -1672,7 +1672,7 @@ This machine's AI agents and MCP servers, for an organisation's MDM (read-only, 
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
-│ --format {claude-code,cursor,gemini-cli}                                   │
+│ --format {claude-code,cursor,gemini-cli,codex}                             │
 │                           the agent whose hook format to read and answer   │
 │                           (default: claude-code)                           │
 └────────────────────────────────────────────────────────────────────────────┘

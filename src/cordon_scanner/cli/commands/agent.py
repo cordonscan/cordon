@@ -60,7 +60,7 @@ class AgentCommand:
         )
         hook.add_argument(
             "--format",
-            choices=("claude-code", "cursor", "gemini-cli"),
+            choices=("claude-code", "cursor", "gemini-cli", "codex"),
             default="claude-code",
             help="the agent whose hook format to read and answer (default: claude-code)",
         )
