@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import urllib.parse
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -72,6 +73,36 @@ class ScanCommand:
                 str(exc), hint="Check the name and version exist on the public registry."
             ) from exc
 
+    @staticmethod
+    def _announce_judge(config: Any) -> None:
+        """`--judge` is the user's own opt-in: before the scan sends anything, say on stderr what leaves this machine
+        and where. A default scan (no `--judge`) says nothing and makes no model call. A judge that cannot be built is
+        left to the judge's own report, which says why it did not run."""
+        spec = getattr(config, "judge", None)
+        if not spec:
+            return
+        from cordon_scanner.detect.agents.language_model.review import JudgeError, ModelProviders
+
+        try:
+            provider = ModelProviders.from_spec(str(spec))
+        except JudgeError:
+            return
+        if provider.remote:
+            host = (
+                urllib.parse.urlsplit(str(getattr(provider, "url", ""))).hostname
+                or "a remote service"
+            )
+            print(
+                f"--judge {provider.label}: agent-facing text (instruction files, skills, MCP tool descriptions, "
+                f"hook commands) will be sent to {host}, off this machine; source code and everything else stay here.",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                f"--judge {provider.label}: agent-facing text is judged on this machine; nothing leaves it.",
+                file=sys.stderr,
+            )
+
     @classmethod
     def run(cls, args: argparse.Namespace) -> int:
         from cordon_scanner.sources.package import PackageTarget
@@ -97,6 +128,7 @@ class ScanCommand:
         if TerminalText.should_show(sys.stderr, args.progress, quiet=args.quiet):
             progress = TerminalProgress(sys.stderr, color=ScanOutput.use_color(args.no_color))
 
+        cls._announce_judge(config)
         result = cls._scan(args, target, config, selected, source, progress)
         result = ScanSuppression.apply_baseline(args, result)
         result = ScanSuppression.apply_vex(args, result)
