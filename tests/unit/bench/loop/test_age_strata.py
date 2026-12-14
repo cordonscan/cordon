@@ -38,12 +38,12 @@ class TestTheBands:
     @pytest.mark.parametrize(
         ("days", "band"),
         [
-            (0, "new"),
-            (29.99, "new"),
-            (30, "settled"),
-            (364.9, "settled"),
-            (365, "old"),
-            (4000, "old"),
+            (0, "under-30d"),
+            (29.99, "under-30d"),
+            (30, "30d-1y"),
+            (364.9, "30d-1y"),
+            (365, "1y-3y"),
+            (4000, "3y-plus"),
         ],
     )
     def test_the_age_bands_change_exactly_at_thirty_days_and_a_year(
@@ -63,22 +63,24 @@ class TestTheBands:
     def test_an_age_or_history_nobody_recorded_is_its_own_band_never_old_or_established(
         self,
     ) -> None:
-        assert Strata.age_band(None) == UNKNOWN and Strata.publisher_band(None) == UNKNOWN
-        assert Strata.age_band(-1) == UNKNOWN and Strata.publisher_band(-3) == UNKNOWN
+        assert Strata.age_band(None) == "age-unknown" and Strata.publisher_band(None) == UNKNOWN
+        assert Strata.age_band(-1) == "age-unknown" and Strata.publisher_band(-3) == UNKNOWN
 
     def test_a_release_is_in_the_stratum_of_its_ecosystem_age_and_publisher(self) -> None:
-        assert Strata.assign("pypi", 12, 0) == "pypi:new:first"
-        assert Strata.assign("npm", 800, 40) == "npm:old:established"
-        assert Strata.assign("npm", None, None) == "npm:unknown:unknown"
+        assert Strata.assign("pypi", 12, 0) == "pypi:under-30d:first"
+        assert Strata.assign("npm", 800, 40) == "npm:1y-3y:established"
+        assert Strata.assign("npm", None, None) == "npm:age-unknown:unknown"
 
     def test_a_record_with_missing_fields_still_gets_a_stratum(self) -> None:
         assert (
             Strata.of_record({"ecosystem": "npm", "age_days": 5, "publisher_releases": 2})
-            == "npm:new:few"
+            == "npm:under-30d:few"
         )
-        assert Strata.of_record({"ecosystem": "npm"}) == "npm:unknown:unknown"
-        assert Strata.of_record({}) == "unknown:unknown:unknown"
-        assert Strata.of_record({"ecosystem": "npm", "age_days": "soon"}) == "npm:unknown:unknown"
+        assert Strata.of_record({"ecosystem": "npm"}) == "npm:age-unknown:unknown"
+        assert Strata.of_record({}) == "unknown:age-unknown:unknown"
+        assert (
+            Strata.of_record({"ecosystem": "npm", "age_days": "soon"}) == "npm:age-unknown:unknown"
+        )
 
 
 class TestAgeMatchedControls:

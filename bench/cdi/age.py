@@ -7,8 +7,9 @@ Wilson bound (`Unit.stratum` in the distiller), and a malicious release is match
 predicate that only fires on young releases is measured against young legitimate releases, never against the whole of the legit
 set.
 
-Bands are written down here, before any number is read: an age below 30 days is NEW, up to a year is SETTLED, past it is OLD; an age
-nobody recorded is its own band, never rounded to old; a publisher with no earlier release is FIRST, one with fewer than ten is
+The age bands are the distiller's (`bench.cdi.distill.Strata`: under 30 days, 30 days to a year, one to three years, three
+years and more, and an age nobody recorded in its own band, never rounded to old), so age has one definition. The publisher
+bands are written down here, before any number is read: a publisher with no earlier release is FIRST, one with fewer than ten is
 FEW, any other is ESTABLISHED, and an unrecorded history is its own band too. Facts only: nothing here reads a package."""
 
 from __future__ import annotations
@@ -17,24 +18,27 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any, ClassVar, Final
 
-NEW_DAYS: Final = 30.0
-SETTLED_DAYS: Final = 365.0
+from bench.cdi.distill import Strata as AgeBands
+
 FEW_RELEASES: Final = 10
 UNKNOWN: Final = "unknown"
 
 
 class Strata:
-    AGE_BANDS: ClassVar[tuple[str, ...]] = ("new", "settled", "old", UNKNOWN)
+    AGE_BANDS: ClassVar[tuple[str, ...]] = (
+        *(name for _, name in AgeBands.EDGES),
+        AgeBands.OLDEST,
+        AgeBands.UNKNOWN,
+    )
     PUBLISHER_BANDS: ClassVar[tuple[str, ...]] = ("first", "few", "established", UNKNOWN)
 
     @staticmethod
     def age_band(age_days: float | None) -> str:
-        """new (under 30 days), settled (under a year), old, or unknown when no age was recorded."""
+        """The distiller's age band of a release `age_days` old (`AgeBands.EDGES`), or its unknown band when no age was
+        recorded."""
         if age_days is None or age_days < 0:
-            return UNKNOWN
-        if age_days < NEW_DAYS:
-            return "new"
-        return "settled" if age_days < SETTLED_DAYS else "old"
+            return AgeBands.UNKNOWN
+        return next((name for edge, name in AgeBands.EDGES if age_days < edge), AgeBands.OLDEST)
 
     @staticmethod
     def publisher_band(earlier_releases: int | None) -> str:

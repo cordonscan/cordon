@@ -158,7 +158,7 @@ class TestStrataAndTheirControls:
             *Window.legit(2, age=5, earlier=0),
         ]
         by_key = {u.key: u.stratum for u in LoopRun.units(records)}
-        assert by_key["young"] == "npm:new:first" and by_key["old"] == "npm:old:established"
+        assert by_key["young"] == "npm:under-30d:first" and by_key["old"] == "npm:1y-3y:established"
 
     def test_a_young_malicious_release_is_matched_only_with_young_legitimate_controls(self) -> None:
         records = [
@@ -167,7 +167,7 @@ class TestStrataAndTheirControls:
             *Window.legit(500, age=900, earlier=80),
         ]
         have, short = LoopRun.controls(records, minimum=3)
-        assert have == {"npm:new:first": 4} and short == []
+        assert have == {"npm:under-30d:first": 4} and short == []
 
     def test_a_stratum_with_too_few_controls_is_named_in_the_runs_record_and_the_run_is_not_promotable(
         self,
@@ -180,8 +180,10 @@ class TestStrataAndTheirControls:
         for extra in range(2):
             records.append(Window.malicious(f"young-{extra}", age=5, earlier=0))
         _, record = LoopRun.distill(records, minimum_controls=10, **PARAMS)
-        assert record["strata_short"] == ["npm:new:first"]
-        assert record["strata_controls"]["npm:new:first"] == 0 and record["promotable"] is False
+        assert record["strata_short"] == ["npm:under-30d:first"]
+        assert (
+            record["strata_controls"]["npm:under-30d:first"] == 0 and record["promotable"] is False
+        )
 
     def test_the_run_record_holds_counts_and_stratum_labels_only(self) -> None:
         _, record = LoopRun.distill(Window.with_a_sealed_member_and_its_renamed_sibling(), **PARAMS)
@@ -213,7 +215,9 @@ class Stages:
 
 class TestACandidateGoesThroughTheStagesInOrder:
     @staticmethod
-    def advance(stages: Stages, *, hits: int, units: int = 4000, families=("a", "b", "c")) -> dict[str, Any]:
+    def advance(
+        stages: Stages, *, hits: int, units: int = 4000, families=("a", "b", "c")
+    ) -> dict[str, Any]:
         return LoopRun.advance(
             "cand-1",
             "npm",
@@ -227,7 +231,9 @@ class TestACandidateGoesThroughTheStagesInOrder:
             shadow=stages.run("shadow"),
         )
 
-    def test_a_candidate_that_fires_on_five_percent_of_the_legitimate_units_is_dropped_at_the_pretest(self) -> None:
+    def test_a_candidate_that_fires_on_five_percent_of_the_legitimate_units_is_dropped_at_the_pretest(
+        self,
+    ) -> None:
         stages = Stages()
         record = self.advance(stages, hits=200)
         assert (record["decision"], record["stopped_at"]) == ("drop", "pretest")
@@ -253,7 +259,9 @@ class TestACandidateGoesThroughTheStagesInOrder:
         assert stages.calls == [("gate", "cand-1")] and record["stopped_at"] == "gate"
         assert "shadow" not in record
 
-    def test_a_candidate_the_shadow_run_refuses_is_dropped_there_with_both_earlier_records(self) -> None:
+    def test_a_candidate_the_shadow_run_refuses_is_dropped_there_with_both_earlier_records(
+        self,
+    ) -> None:
         stages = Stages(shadow="drop")
         record = self.advance(stages, hits=0)
         assert record["stopped_at"] == "shadow" and record["gate"]["decision"] == "proceed"
