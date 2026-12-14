@@ -112,7 +112,7 @@ class SafeSide:
         id given twice is refused: the set would count it twice."""
         found: dict[str, str] = {}
         for path in paths:
-            with path.open() as rows:
+            with path.open(encoding="utf-8") as rows:
                 for line in rows:
                     if not line.strip():
                         continue
@@ -205,14 +205,14 @@ class SafeSide:
             "scorer_version": "safe_side_run-1",
         }
         state = out / "run.json"
-        if state.exists() and json.loads(state.read_text()) != meta:
+        if state.exists() and json.loads(state.read_text(encoding="utf-8")) != meta:
             raise SystemExit(
                 "refused: this pool was started with another list, seed, take or judge"
             )
-        state.write_text(json.dumps(meta, sort_keys=True))
+        state.write_text(json.dumps(meta, sort_keys=True), encoding="utf-8")
         verdicts = out / "verdicts.jsonl"
         rows = (
-            [json.loads(line) for line in verdicts.read_text().splitlines()]
+            [json.loads(line) for line in verdicts.read_text(encoding="utf-8").splitlines()]
             if verdicts.exists()
             else []
         )
@@ -223,7 +223,7 @@ class SafeSide:
         )
         judge = PackageJudge(triage, confirm)
         started = time.monotonic()
-        with verdicts.open("a") as sink:
+        with verdicts.open("a", encoding="utf-8") as sink:
             for place in range(len(rows), len(units)):
                 if args.stop_after and time.monotonic() - started > args.stop_after:
                     break
@@ -255,7 +255,7 @@ class SafeSide:
                         flush=True,
                     )
         s = cls.summary(args.pool, meta, rows)
-        (out / "summary.json").write_text(json.dumps(s, sort_keys=True, indent=1))
+        (out / "summary.json").write_text(json.dumps(s, sort_keys=True, indent=1), encoding="utf-8")
         spent = [r["seconds"] for r in rows]
         print(
             f"{args.pool}: done {s['done']} of {s['take']} ({s['share_done']:.1%}), judged {s['usable_both']}, "

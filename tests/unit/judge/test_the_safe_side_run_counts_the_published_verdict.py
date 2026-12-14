@@ -53,7 +53,7 @@ class Kit:
                     tar.addfile(info, io.BytesIO(data))
             (root / name).write_bytes(buf.getvalue())
         listing = tmp_path / "list.txt"
-        listing.write_text("\n".join(cls.NAMES) + "\n")
+        listing.write_text("\n".join(cls.NAMES) + "\n", encoding="utf-8")
         return root, listing
 
     @staticmethod
@@ -74,39 +74,42 @@ class Kit:
         return [part for pair in given.items() for part in pair]
 
 
-@pytest.fixture
-def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    module = Kit.module()
-    root, listing = Kit.corpus(tmp_path)
-    calls: list[str] = []
-    answers: dict[str, str] = {}
+class Running:
+    @pytest.fixture
+    def run(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+        module = Kit.module()
+        root, listing = Kit.corpus(tmp_path)
+        calls: list[str] = []
+        answers: dict[str, str] = {}
 
-    def exchange(self: Any, system: str, user: str) -> str:
-        calls.append(self.model)
-        flagged = "SHIPS_A_DROPPER" in user
-        if self.model in answers:
-            return answers[self.model]
-        return json.dumps(
-            {"verdict": "malicious" if flagged else "benign", "confidence": 90, "evidence": "x"}
-        )
+        def exchange(self: Any, system: str, user: str) -> str:
+            calls.append(self.model)
+            flagged = "SHIPS_A_DROPPER" in user
+            if self.model in answers:
+                return answers[self.model]
+            return json.dumps(
+                {"verdict": "malicious" if flagged else "benign", "confidence": 90, "evidence": "x"}
+            )
 
-    monkeypatch.setattr(module.LoopbackModel, "_exchange", exchange)
+        monkeypatch.setattr(module.LoopbackModel, "_exchange", exchange)
 
-    class Run:
-        out = tmp_path / "out"
+        class Run:
+            out = tmp_path / "out"
 
-        def __call__(self, **extra: str) -> int:
-            return module.SafeSide.main(Kit.args(root, listing, self.out, **extra))
+            def __call__(self, **extra: str) -> int:
+                return module.SafeSide.main(Kit.args(root, listing, self.out, **extra))
 
-        def summary(self) -> dict[str, Any]:
-            return json.loads((self.out / "benign-2000" / "summary.json").read_text())
+            def summary(self) -> dict[str, Any]:
+                return json.loads(
+                    (self.out / "benign-2000" / "summary.json").read_text(encoding="utf-8")
+                )
 
-    r = Run()
-    r.module, r.calls, r.answers, r.listing = module, calls, answers, listing  # type: ignore[attr-defined]
-    return r
+        r = Run()
+        r.module, r.calls, r.answers, r.listing = module, calls, answers, listing  # type: ignore[attr-defined]
+        return r
 
 
-class TestTheRunCountsThePublishedVerdict:
+class TestTheRunCountsThePublishedVerdict(Running):
     def test_what_triage_flags_and_confirmation_agrees_on_is_blocked_and_the_rest_passes(
         self, run: Any
     ) -> None:
@@ -151,21 +154,21 @@ class TestTheRunCountsThePublishedVerdict:
             assert key in s
 
 
-class TestARunResumesAndRefusesAChangedSet:
+class TestARunResumesAndRefusesAChangedSet(Running):
     def test_a_stopped_run_picks_up_where_it_stopped_without_judging_a_unit_twice(
         self, run: Any
     ) -> None:
         run()
         verdicts = run.out / "benign-2000" / "verdicts.jsonl"
-        lines = verdicts.read_text().splitlines()
-        verdicts.write_text("\n".join(lines[:4]) + "\n")
+        lines = verdicts.read_text(encoding="utf-8").splitlines()
+        verdicts.write_text("\n".join(lines[:4]) + "\n", encoding="utf-8")
         run.calls.clear()
         run()
         assert run.summary()["done"] == 10
         assert run.calls.count("triage-m") == 6
-        assert [json.loads(x)["place"] for x in verdicts.read_text().splitlines()] == list(
-            range(10)
-        )
+        assert [
+            json.loads(x)["place"] for x in verdicts.read_text(encoding="utf-8").splitlines()
+        ] == list(range(10))
 
     def test_another_seed_on_a_started_pool_is_refused(self, run: Any) -> None:
         run()
@@ -180,7 +183,7 @@ class TestARunResumesAndRefusesAChangedSet:
         assert sorted(draw(names, "s", 0)) == sorted(names)
 
 
-class TestNothingLeavesAndNothingNamesAUnit:
+class TestNothingLeavesAndNothingNamesAUnit(Running):
     def test_a_model_off_the_loopback_is_refused(self, run: Any) -> None:
         with pytest.raises(SystemExit, match="not on the loopback"):
             run(**{"--triage": "https://judge.cordon-fixture.test/v1"})
@@ -189,12 +192,14 @@ class TestNothingLeavesAndNothingNamesAUnit:
         self, run: Any, capsys: pytest.CaptureFixture[str]
     ) -> None:
         run()
-        written = "".join(p.read_text() for p in (run.out / "benign-2000").iterdir())
+        written = "".join(
+            p.read_text(encoding="utf-8") for p in (run.out / "benign-2000").iterdir()
+        )
         printed = capsys.readouterr().out
         assert not any(name.split("-")[0] in written + printed for name in Kit.NAMES)
 
 
-class TestTheBound:
+class TestTheBound(Running):
     def test_the_wilson_upper_bound_of_none_in_two_thousand_is_within_the_ceiling(
         self, run: Any
     ) -> None:
@@ -204,12 +209,12 @@ class TestTheBound:
         assert upper(0, 0) == 1.0
 
 
-class TestASetGivenAsAFolder:
+class TestASetGivenAsAFolder(Running):
     def test_every_archive_under_the_root_is_the_set_and_its_list_is_kept_in_the_output(
         self, run: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         root = tmp_path / "corpus"
-        (root / "notes.txt").write_text("not an archive")
+        (root / "notes.txt").write_text("not an archive", encoding="utf-8")
         listed = run.module.SafeSide.listed(root, tmp_path / "kept.txt")
         assert listed.decode().split() == sorted(Kit.NAMES)
         assert (tmp_path / "kept.txt").read_bytes() == listed
@@ -232,7 +237,7 @@ class TestASetGivenAsAFolder:
         assert run.summary()["usable_both"] == 10
 
 
-class TestASetGivenAsBuiltBundles:
+class TestASetGivenAsBuiltBundles(Running):
     @staticmethod
     def files(tmp_path: Path) -> list[Path]:
         made = []
@@ -249,7 +254,8 @@ class TestASetGivenAsBuiltBundles:
                     )
                     + "\n"
                     for i in ids
-                )
+                ),
+                encoding="utf-8",
             )
             made.append(path)
         return made
@@ -266,7 +272,7 @@ class TestASetGivenAsBuiltBundles:
         assert run.module.SafeSide.main(args) == 0
         s = run.summary()
         assert (s["usable_both"], s["blocked_candidate"]) == (10, 2)
-        kept = (run.out / "benign-2000" / "list.txt").read_text().split()
+        kept = (run.out / "benign-2000" / "list.txt").read_text(encoding="utf-8").split()
         assert kept == sorted(f"{i:016x}" for i in range(10))
 
     def test_a_unit_in_two_files_is_refused(self, run: Any, tmp_path: Path) -> None:
@@ -283,7 +289,7 @@ class TestASetGivenAsBuiltBundles:
             run.module.SafeSide.main(args)
 
 
-class TestTheListIsPinnedBeforeAnyUnitIsJudged:
+class TestTheListIsPinnedBeforeAnyUnitIsJudged(Running):
     def test_list_only_prints_the_size_and_digest_and_judges_nothing(
         self, run: Any, capsys: pytest.CaptureFixture[str]
     ) -> None:
