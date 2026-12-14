@@ -195,6 +195,20 @@ class TestARunResumesAndRefusesAChangedSet(Running):
             json.loads(x)["place"] for x in verdicts.read_text(encoding="utf-8").splitlines()
         ] == list(range(10))
 
+    def test_only_the_unscored_places_in_the_middle_are_judged_again(self, run: Any) -> None:
+        run()
+        verdicts = run.out / "benign-2000" / "verdicts.jsonl"
+        rows = [json.loads(x) for x in verdicts.read_text(encoding="utf-8").splitlines()]
+        for row in rows:
+            if row["place"] in (3, 7):
+                row.update(verdict="unscored", stage=0, reason="ProviderUnavailable")
+        verdicts.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        run.calls.clear()
+        run("--rejudge-unscored")
+        assert run.calls.count("triage-m") == 2
+        places = [json.loads(x)["place"] for x in verdicts.read_text(encoding="utf-8").splitlines()]
+        assert sorted(places) == list(range(10)) and run.summary()["unscored"] == 0
+
     def test_another_seed_on_a_started_pool_is_refused(self, run: Any) -> None:
         run()
         with pytest.raises(SystemExit, match="another list, seed, take or judge"):
