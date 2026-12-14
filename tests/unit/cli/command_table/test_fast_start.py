@@ -167,6 +167,20 @@ class TestTheTableIsTheParser:
         listed += [("help", "this screen, or the help for one command")]
         assert real == listed
 
+    def test_the_table_holds_every_command_module_the_source_defines(self) -> None:
+        """The parser is built from the table, so a command dropped from the table is dropped from both and the test above cannot see
+        it: this one reads the source for the modules that define a command's `add_parser`."""
+        root = Path(cordon_scanner.__file__).parent
+        defined = {
+            ".".join(("cordon_scanner", *path.relative_to(root).with_suffix("").parts))
+            for path in (root / "cli" / "commands").rglob("*.py")
+            if "def add_parser(" in path.read_text(encoding="utf-8")
+        }
+        defined.discard(
+            "cordon_scanner.cli.commands.scan.options"
+        )  # the options `scan` and others share, not a command
+        assert defined == {module for module, _, _ in CommandTable.GROUPS}
+
     def test_the_wrapped_package_managers_are_the_install_guards_tools(self) -> None:
         group = next(g for g in CommandTable.GROUPS if g[1] == CommandTable.WRAPPED)
         assert tuple(name for name, _ in group[2]) == InstallGuardCommand.TOOLS
