@@ -4,9 +4,12 @@ train split, is validated on folds grouped by family, has its line recalibrated 
 written (the model, `metrics.json` and the training list's sha256) only when the gate lets it through.
 
 Runs ONLY inside safe-run (--network none), never on the host, over masked feature rows (numbers and labels; no code,
-text or names), with the rows volume read-only at /rows and the models volume at /models:
+text or names), each ecosystem's rows volume read-only under /rows and the models volume at /models:
 
-    python -I /code/bench/model/retrain_job.py --rows /rows/rows.jsonl --models /models [--now 2026-12-14T03:00:00Z]
+    python -I /code/bench/model/retrain_job.py --rows npm=/rows/npm/rows.jsonl --models /models [--now ...]
+
+Each ecosystem's rows are named apart (`--rows ECOSYSTEM=PATH`, once per ecosystem): a scheduled ecosystem whose rows
+are not named is refused, and the run says so; a name the schedule does not hold is refused whole.
 
 A row is `{id, ecosystem, family, label (1 malicious, 0 legitimate), split, features: {name: number}}`. The split says
 what a row may be used for, and the job holds to it:
@@ -352,20 +355,50 @@ class RetrainJob:
 
     # -- the run ----------------------------------------------------------------------------------
 
-    def run(self, rows_path: Path) -> list[dict[str, Any]]:
-        rows, sha = self.load(rows_path)
+    def run(self, rows_by_ecosystem: Mapping[str, Path]) -> list[dict[str, Any]]:
+        unknown = set(rows_by_ecosystem) - set(self.SCHEDULE)
+        if unknown:
+            raise SystemExit(
+                f"refused: rows named for an ecosystem the schedule does not hold ({len(unknown)})"
+            )
         results = []
         for ecosystem in sorted(self.SCHEDULE):
+            path = rows_by_ecosystem.get(ecosystem)
+            if path is None:
+                results.append(
+                    {
+                        "ecosystem": ecosystem,
+                        "outcome": "refused",
+                        "reason": "no rows volume named for this ecosystem",
+                    }
+                )
+                continue
             if not self.due(ecosystem):
                 results.append({"ecosystem": ecosystem, "outcome": "not_due"})
                 continue
+            rows, sha = self.load(path)
             results.append(self.retrain(ecosystem, rows, sha))
         return results
+
+    @staticmethod
+    def named(pairs: Sequence[str]) -> dict[str, Path]:
+        """`ECOSYSTEM=PATH` pairs as a mapping; an ecosystem named twice or a pair without `=` is refused."""
+        out: dict[str, Path] = {}
+        for pair in pairs:
+            ecosystem, sep, path = pair.partition("=")
+            if not sep or not ecosystem or not path:
+                raise SystemExit("refused: --rows takes ECOSYSTEM=PATH")
+            if ecosystem in out:
+                raise SystemExit("refused: an ecosystem's rows are named twice")
+            out[ecosystem] = Path(path)
+        return out
 
     @classmethod
     def main(cls, argv: list[str] | None = None) -> int:
         a = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-        a.add_argument("--rows", required=True, type=Path)
+        a.add_argument(
+            "--rows", action="append", default=[], help="ECOSYSTEM=PATH, once per ecosystem"
+        )
         a.add_argument("--models", required=True, type=Path)
         a.add_argument("--now", default="", help="ISO time of this run (default: the clock)")
         args = a.parse_args(argv)
@@ -374,7 +407,7 @@ class RetrainJob:
             if args.now
             else datetime.now(UTC)
         )
-        for result in cls(LightGbmTrainer(), args.models, now).run(args.rows):
+        for result in cls(LightGbmTrainer(), args.models, now).run(cls.named(args.rows)):
             print(json.dumps(result, sort_keys=True), flush=True)
         return 0
 

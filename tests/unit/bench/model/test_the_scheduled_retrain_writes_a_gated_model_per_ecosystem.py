@@ -101,7 +101,8 @@ class Kit:
 class TestARunProducesTheModelTheMetricsAndTheListDigest:
     def test_each_due_ecosystem_gets_all_three_and_its_run_record(self, tmp_path: Path) -> None:
         rows = Kit.rows("npm") + Kit.rows("pypi")
-        results = {r["ecosystem"]: r for r in Kit.job(tmp_path).run(Kit.write(tmp_path, rows))}
+        path = Kit.write(tmp_path, rows)
+        results = {r["ecosystem"]: r for r in Kit.job(tmp_path).run({"npm": path, "pypi": path})}
         for ecosystem in ("npm", "pypi"):
             assert results[ecosystem]["outcome"] == "accepted"
             out = tmp_path / "models" / ecosystem
@@ -129,22 +130,25 @@ class TestARunProducesTheModelTheMetricsAndTheListDigest:
             for r in Kit.rows("npm")
             if not (r["split"] == "fresh" and int(r["id"].split("-f")[1]) >= 50)
         ]
-        results = {r["ecosystem"]: r for r in Kit.job(tmp_path).run(Kit.write(tmp_path, rows))}
-        assert (
-            results["npm"]["outcome"] == "not_retrained"
-            and results["mcp"]["outcome"] == "not_retrained"
-        )
+        results = {
+            r["ecosystem"]: r for r in Kit.job(tmp_path).run({"npm": Kit.write(tmp_path, rows)})
+        }
+        assert results["npm"]["outcome"] == "not_retrained"
         assert not (tmp_path / "models" / "npm").exists()
 
 
 class TestTheSchedule:
     def test_an_ecosystem_retrains_only_when_its_interval_has_passed(self, tmp_path: Path) -> None:
         path = Kit.write(tmp_path, Kit.rows("npm"))
-        Kit.job(tmp_path).run(path)
-        soon = {r["ecosystem"]: r for r in Kit.job(tmp_path, now=NOW + timedelta(days=3)).run(path)}
+        Kit.job(tmp_path).run({"npm": path})
+        soon = {
+            r["ecosystem"]: r
+            for r in Kit.job(tmp_path, now=NOW + timedelta(days=3)).run({"npm": path})
+        }
         assert soon["npm"]["outcome"] == "not_due"
         later = {
-            r["ecosystem"]: r for r in Kit.job(tmp_path, now=NOW + timedelta(days=7)).run(path)
+            r["ecosystem"]: r
+            for r in Kit.job(tmp_path, now=NOW + timedelta(days=7)).run({"npm": path})
         }
         assert later["npm"]["outcome"] == "accepted"
         ran = json.loads((tmp_path / "models" / "npm" / "run.json").read_text(encoding="utf-8"))[
@@ -152,10 +156,37 @@ class TestTheSchedule:
         ]
         assert ran == (NOW + timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    def test_an_ecosystem_not_on_the_schedule_is_never_retrained(self, tmp_path: Path) -> None:
-        results = Kit.job(tmp_path).run(Kit.write(tmp_path, Kit.rows("cargo")))
-        assert "cargo" not in {r["ecosystem"] for r in results}
-        assert not (tmp_path / "models" / "cargo").exists()
+    def test_rows_named_for_an_ecosystem_not_on_the_schedule_are_refused_whole(
+        self, tmp_path: Path
+    ) -> None:
+        path = Kit.write(tmp_path, Kit.rows("cargo"))
+        with pytest.raises(SystemExit, match="schedule"):
+            Kit.job(tmp_path).run({"npm": path, "cargo": path})
+        assert not (tmp_path / "models").exists()
+
+
+class TestEachEcosystemNeedsItsOwnRows:
+    def test_a_scheduled_ecosystem_with_no_rows_named_is_refused_and_says_so(
+        self, tmp_path: Path
+    ) -> None:
+        results = {
+            r["ecosystem"]: r
+            for r in Kit.job(tmp_path).run({"npm": Kit.write(tmp_path, Kit.rows("npm"))})
+        }
+        assert results["npm"]["outcome"] == "accepted"
+        for ecosystem in ("pypi", "mcp", "skills"):
+            assert results[ecosystem] == {
+                "ecosystem": ecosystem,
+                "outcome": "refused",
+                "reason": "no rows volume named for this ecosystem",
+            }
+            assert not (tmp_path / "models" / ecosystem).exists()
+
+    def test_an_ecosystem_named_twice_or_a_pair_without_a_path_is_refused(self) -> None:
+        for pairs in (["npm=a", "npm=b"], ["npm"], ["=a"], ["npm="]):
+            with pytest.raises(SystemExit, match="refused"):
+                RetrainJob.named(pairs)
+        assert RetrainJob.named(["npm=/r/n.jsonl"]) == {"npm": Path("/r/n.jsonl")}
 
 
 class TestValidationIsGroupedByFamily:
@@ -184,7 +215,7 @@ class TestTheLineIsRecalibratedOnFreshBenign:
         assert sum(1 for s in scores if s >= RetrainJob.line(scores, 0.0)) == 0
 
     def test_the_recorded_fresh_flag_rate_is_within_the_budget(self, tmp_path: Path) -> None:
-        Kit.job(tmp_path).run(Kit.write(tmp_path, Kit.rows("npm")))
+        Kit.job(tmp_path).run({"npm": Kit.write(tmp_path, Kit.rows("npm"))})
         flagged, n = json.loads(
             (tmp_path / "models" / "npm" / "metrics.json").read_text(encoding="utf-8")
         )["fresh_benign_flagged"][:2]
@@ -196,12 +227,12 @@ class TestTheGate:
         self, tmp_path: Path
     ) -> None:
         path = Kit.write(tmp_path, Kit.rows("npm"))
-        Kit.job(tmp_path).run(path)
+        Kit.job(tmp_path).run({"npm": path})
         kept = (tmp_path / "models" / "npm" / "model.json").read_bytes()
         loose = {
             r["ecosystem"]: r
             for r in Kit.job(tmp_path, StubTrainer(backwards=True), NOW + timedelta(days=7)).run(
-                path
+                {"npm": path}
             )
         }
         assert loose["npm"]["outcome"] == "refused" and "never-lose" in loose["npm"]["reason"]
@@ -222,7 +253,7 @@ class TestWhatIsNeverTrainedOn:
             }
             for i, s in enumerate(("heldout", "sealed"))
         ]
-        Kit.job(tmp_path).run(Kit.write(tmp_path, Kit.rows("npm", extra=held)))
+        Kit.job(tmp_path).run({"npm": Kit.write(tmp_path, Kit.rows("npm", extra=held))})
         metrics = json.loads(
             (tmp_path / "models" / "npm" / "metrics.json").read_text(encoding="utf-8")
         )
@@ -240,7 +271,7 @@ class TestWhatIsNeverTrainedOn:
             }
         ]
         with pytest.raises(SystemExit, match="split"):
-            Kit.job(tmp_path).run(Kit.write(tmp_path, Kit.rows("npm", extra=odd)))
+            Kit.job(tmp_path).run({"npm": Kit.write(tmp_path, Kit.rows("npm", extra=odd))})
 
 
 class TestNothingPrintedNamesARow:
@@ -253,7 +284,7 @@ class TestNothingPrintedNamesARow:
             RetrainJob.main(
                 [
                     "--rows",
-                    str(path),
+                    f"npm={path}",
                     "--models",
                     str(tmp_path / "models"),
                     "--now",
