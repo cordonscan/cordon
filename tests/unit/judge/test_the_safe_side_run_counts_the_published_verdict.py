@@ -1,0 +1,203 @@
+"""The safe-side run (bench/judge/safe_side_run.py) counts what the published package verdict blocks on a benign set,
+and only that: the verdict is `PackageJudge`'s (triage, then confirmation), an unanswered unit is unscored and never
+counted as passed, a run resumes where it stopped and refuses a changed list, seed or judge, the models must be on the
+loopback, and nothing it writes or prints names a unit."""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import json
+import tarfile
+from pathlib import Path
+from types import ModuleType
+from typing import Any, ClassVar
+
+import pytest
+
+from support import ROOT
+
+
+class Kit:
+    NAMES: ClassVar[list[str]] = [f"pkgunit{i:02d}-1.0.tar.gz" for i in range(10)]
+    EVIL: ClassVar[frozenset[str]] = frozenset({"pkgunit03-1.0.tar.gz", "pkgunit07-1.0.tar.gz"})
+    LOOP: ClassVar[str] = "http://127.0.0.1:8080/v1"
+
+    @staticmethod
+    def module() -> ModuleType:
+        spec = importlib.util.spec_from_file_location(
+            "safe_side_run", ROOT / "bench/judge/safe_side_run.py"
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    @classmethod
+    def corpus(cls, tmp_path: Path) -> tuple[Path, Path]:
+        root = tmp_path / "corpus"
+        root.mkdir()
+        for name in cls.NAMES:
+            marker = "SHIPS_A_DROPPER" if name in cls.EVIL else "quiet"
+            files = {
+                "PKG-INFO": "Metadata-Version: 2.1\nName: demo\nVersion: 1.0\n",
+                "setup.py": f"from setuptools import setup\n# {marker}\nsetup(name='demo')\n",
+            }
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+                for member, text in files.items():
+                    data = text.encode()
+                    info = tarfile.TarInfo(f"demo-1.0/{member}")
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+            (root / name).write_bytes(buf.getvalue())
+        listing = tmp_path / "list.txt"
+        listing.write_text("\n".join(cls.NAMES) + "\n")
+        return root, listing
+
+    @staticmethod
+    def args(root: Path, listing: Path, out: Path, **extra: str) -> list[str]:
+        given = {
+            "--pool": "benign-2000",
+            "--list": str(listing),
+            "--root": str(root),
+            "--seed": "s1",
+            "--take": "0",
+            "--out": str(out),
+            "--triage": Kit.LOOP,
+            "--triage-model": "triage-m",
+            "--confirm": "http://localhost:8081/v1",
+            "--confirm-model": "confirm-m",
+            **extra,
+        }
+        return [part for pair in given.items() for part in pair]
+
+
+@pytest.fixture
+def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    module = Kit.module()
+    root, listing = Kit.corpus(tmp_path)
+    calls: list[str] = []
+    answers: dict[str, str] = {}
+
+    def exchange(self: Any, system: str, user: str) -> str:
+        calls.append(self.model)
+        flagged = "SHIPS_A_DROPPER" in user
+        if self.model in answers:
+            return answers[self.model]
+        return json.dumps(
+            {"verdict": "malicious" if flagged else "benign", "confidence": 90, "evidence": "x"}
+        )
+
+    monkeypatch.setattr(module.LoopbackModel, "_exchange", exchange)
+
+    class Run:
+        out = tmp_path / "out"
+
+        def __call__(self, **extra: str) -> int:
+            return module.SafeSide.main(Kit.args(root, listing, self.out, **extra))
+
+        def summary(self) -> dict[str, Any]:
+            return json.loads((self.out / "benign-2000" / "summary.json").read_text())
+
+    r = Run()
+    r.module, r.calls, r.answers, r.listing = module, calls, answers, listing  # type: ignore[attr-defined]
+    return r
+
+
+class TestTheRunCountsThePublishedVerdict:
+    def test_what_triage_flags_and_confirmation_agrees_on_is_blocked_and_the_rest_passes(
+        self, run: Any
+    ) -> None:
+        assert run() == 0
+        s = run.summary()
+        assert (s["usable_both"], s["blocked_candidate"], s["unscored"], s["done"]) == (
+            10,
+            2,
+            0,
+            10,
+        )
+        assert s["kind"] == "benign" and s["pool_id"] == "benign-2000" and s["share_done"] == 1.0
+        assert run.calls.count("confirm-m") == 2, (
+            "only what triage flags goes to the confirming model"
+        )
+
+    def test_a_release_triage_flags_but_confirmation_clears_is_not_blocked(self, run: Any) -> None:
+        run.answers["confirm-m"] = json.dumps(
+            {"verdict": "benign", "confidence": 80, "evidence": "x"}
+        )
+        run()
+        assert run.summary()["blocked_candidate"] == 0
+
+    def test_an_unreadable_answer_is_unscored_never_passed(self, run: Any) -> None:
+        run.answers["triage-m"] = "no verdict here"
+        run()
+        s = run.summary()
+        assert (s["usable_both"], s["unscored"], s["within_ceiling"]) == (0, 10, False)
+
+    def test_the_summary_is_the_shape_the_measurement_service_reads(self, run: Any) -> None:
+        run()
+        s = run.summary()
+        for key in (
+            "pool_id",
+            "kind",
+            "usable_both",
+            "blocked_candidate",
+            "list_sha256",
+            "prompt_version",
+            "seed",
+        ):
+            assert key in s
+
+
+class TestARunResumesAndRefusesAChangedSet:
+    def test_a_stopped_run_picks_up_where_it_stopped_without_judging_a_unit_twice(
+        self, run: Any
+    ) -> None:
+        run()
+        verdicts = run.out / "benign-2000" / "verdicts.jsonl"
+        lines = verdicts.read_text().splitlines()
+        verdicts.write_text("\n".join(lines[:4]) + "\n")
+        run.calls.clear()
+        run()
+        assert run.summary()["done"] == 10
+        assert run.calls.count("triage-m") == 6
+        assert [json.loads(x)["place"] for x in verdicts.read_text().splitlines()] == list(
+            range(10)
+        )
+
+    def test_another_seed_on_a_started_pool_is_refused(self, run: Any) -> None:
+        run()
+        with pytest.raises(SystemExit, match="another list, seed, take or judge"):
+            run(**{"--seed": "s2"})
+
+    def test_the_sample_is_seeded_and_does_not_depend_on_the_list_order(self, run: Any) -> None:
+        draw = run.module.SafeSide.sample
+        names = list(Kit.NAMES)
+        assert draw(names, "s", 4) == draw(list(reversed(names)), "s", 4)
+        assert draw(names, "s", 4) != draw(names, "t", 4)
+        assert sorted(draw(names, "s", 0)) == sorted(names)
+
+
+class TestNothingLeavesAndNothingNamesAUnit:
+    def test_a_model_off_the_loopback_is_refused(self, run: Any) -> None:
+        with pytest.raises(SystemExit, match="not on the loopback"):
+            run(**{"--triage": "https://judge.cordon-fixture.test/v1"})
+
+    def test_nothing_written_or_printed_names_a_unit(
+        self, run: Any, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run()
+        written = "".join(p.read_text() for p in (run.out / "benign-2000").iterdir())
+        printed = capsys.readouterr().out
+        assert not any(name.split("-")[0] in written + printed for name in Kit.NAMES)
+
+
+class TestTheBound:
+    def test_the_wilson_upper_bound_of_none_in_two_thousand_is_within_the_ceiling(
+        self, run: Any
+    ) -> None:
+        upper = run.module.SafeSide.wilson_upper
+        assert upper(0, 2000) == pytest.approx(0.001917, abs=1e-5)
+        assert upper(0, 2000) <= 0.005 < upper(6, 2000)
+        assert upper(0, 0) == 1.0
