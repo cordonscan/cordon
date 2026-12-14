@@ -55,6 +55,9 @@ class LoopbackModel(ChatCompletionsProvider):
 class SafeSide:
     Z: ClassVar[float] = 1.959963984540054
     CEILING: ClassVar[float] = 0.005
+    #: Pools of malicious units: the blocked share is recall (its Wilson lower bound counts), and the benign ceiling
+    #: does not apply.
+    MALICIOUS: ClassVar[frozenset[str]] = frozenset({"malicious-dev"})
     LOOPBACK: ClassVar[frozenset[str]] = frozenset({"127.0.0.1", "localhost", "::1"})
 
     @classmethod
@@ -66,6 +69,16 @@ class SafeSide:
         centre = p + z2 / (2 * n)
         half = cls.Z * math.sqrt(p * (1 - p) / n + z2 / (4 * n * n))
         return min(1.0, (centre + half) / (1 + z2 / n))
+
+    @classmethod
+    def wilson_lower(cls, blocked: int, n: int) -> float:
+        if n <= 0:
+            return 0.0
+        z2 = cls.Z * cls.Z
+        p = blocked / n
+        centre = p + z2 / (2 * n)
+        half = cls.Z * math.sqrt(p * (1 - p) / n + z2 / (4 * n * n))
+        return max(0.0, (centre - half) / (1 + z2 / n))
 
     @classmethod
     def loopback(cls, url: str) -> str:
@@ -127,11 +140,12 @@ class SafeSide:
     def summary(pool: str, meta: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         judged = [r for r in rows if r["verdict"] in ("malicious", "benign")]
         blocked = sum(r["verdict"] == "malicious" for r in judged)
+        malicious = pool in SafeSide.MALICIOUS
         return {
             **meta,
             "pool_id": pool,
             "ecosystem": "pypi",
-            "kind": "benign",
+            "kind": "malicious" if malicious else "benign",
             "split": "work",
             "sealed": False,
             "usable_both": len(judged),
@@ -140,14 +154,18 @@ class SafeSide:
             "done": len(rows),
             "share_done": len(rows) / meta["take"] if meta["take"] else 0.0,
             "wilson_upper": SafeSide.wilson_upper(blocked, len(judged)),
-            "within_ceiling": bool(judged)
-            and SafeSide.wilson_upper(blocked, len(judged)) <= SafeSide.CEILING,
+            "wilson_lower": SafeSide.wilson_lower(blocked, len(judged)),
+            "within_ceiling": None
+            if malicious
+            else bool(judged) and SafeSide.wilson_upper(blocked, len(judged)) <= SafeSide.CEILING,
         }
 
     @classmethod
     def main(cls, argv: list[str] | None = None) -> int:
         a = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-        a.add_argument("--pool", required=True, choices=("benign-2000", "benign-work"))
+        a.add_argument(
+            "--pool", required=True, choices=("benign-2000", "benign-work", "malicious-dev")
+        )
         a.add_argument("--list", type=Path, help="the set's list of archives under --root")
         a.add_argument(
             "--root", type=Path, help="the set's folder; without --list, every archive under it"
@@ -259,8 +277,9 @@ class SafeSide:
         spent = [r["seconds"] for r in rows]
         print(
             f"{args.pool}: done {s['done']} of {s['take']} ({s['share_done']:.1%}), judged {s['usable_both']}, "
-            f"blocked {s['blocked_candidate']}, unscored {s['unscored']}, Wilson upper {s['wilson_upper']:.4%}, "
-            f"within 0.5% {s['within_ceiling']}, seconds per unit {sum(spent) / max(1, len(spent)):.1f}",
+            f"blocked {s['blocked_candidate']}, unscored {s['unscored']}, Wilson lower {s['wilson_lower']:.4%}, "
+            f"Wilson upper {s['wilson_upper']:.4%}, within 0.5% {s['within_ceiling']}, "
+            f"seconds per unit {sum(spent) / max(1, len(spent)):.1f}",
             flush=True,
         )
         return 0

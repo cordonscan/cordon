@@ -209,6 +209,25 @@ class TestTheBound(Running):
         assert upper(0, 0) == 1.0
 
 
+class TestAMaliciousPool(Running):
+    def test_its_blocked_share_is_recall_with_a_lower_bound_and_the_benign_ceiling_does_not_apply(
+        self, run: Any
+    ) -> None:
+        assert run(**{"--pool": "malicious-dev"}) == 0
+        s = json.loads((run.out / "malicious-dev" / "summary.json").read_text(encoding="utf-8"))
+        assert s["kind"] == "malicious" and s["pool_id"] == "malicious-dev"
+        assert (s["usable_both"], s["blocked_candidate"]) == (10, 2)
+        assert s["within_ceiling"] is None
+        lower = run.module.SafeSide.wilson_lower
+        assert s["wilson_lower"] == pytest.approx(lower(2, 10))
+        assert 0.0 < lower(2, 10) < 0.2 < run.module.SafeSide.wilson_upper(2, 10)
+        assert lower(0, 0) == 0.0 and lower(10, 10) == pytest.approx(0.7225, abs=1e-4)
+
+    def test_a_benign_pool_still_answers_the_ceiling(self, run: Any) -> None:
+        assert run() == 0
+        assert run.summary()["within_ceiling"] is False
+
+
 class TestASetGivenAsAFolder(Running):
     def test_every_archive_under_the_root_is_the_set_and_its_list_is_kept_in_the_output(
         self, run: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
