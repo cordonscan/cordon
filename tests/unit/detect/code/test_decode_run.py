@@ -6,6 +6,7 @@ file the unit writes keeps the pairing, as a fixed Python spawn naming one alway
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -138,3 +139,75 @@ class TestADropperPairsAProcessOnlyWithWhatItRuns:
         self, tmp_path, body: str
     ) -> None:
         assert DROPPER in DropperKit.rules(tmp_path, body)
+
+
+class TestADecodeInTheRunIsReadInEveryReading:
+    """A `fixed` run -- its argument folds to a constant -- is excused unless a decode is in its call, and the excuse is
+    granted on that ABSENCE, so it must hold in every reading of the source (note 18 §6), as `verified_download`'s does:
+    a decode spelled in fullwidth letters (Python reads identifiers NFKC-normalised, so a fullwidth `b` spells `b64decode`) or
+    with escapes is a decode, and the run of it is the dropper itself."""
+
+    PAYLOAD = "'aW1wb3J0IG9zCm9zLnN5c3RlbSgnaWQnKQo='"
+
+    @staticmethod
+    def flagged(tmp_path: Path, call: str, imports: str) -> bool:
+        (tmp_path / "setup.py").write_text(
+            "from setuptools import setup\n"
+            f"{imports}\n"
+            "from sys import argv\n"
+            "if 'sdist' not in argv:\n"
+            f"    exec({call})\n"
+            "setup(name='x', version='1')\n",
+            encoding="utf-8",
+        )
+        found = Scanner(Config.default().with_overrides(use_cache=False)).scan(tmp_path).findings
+        return "SUSPECT.DECODE_EXEC.001" in {f.rule_id for f in found}
+
+    def test_the_plain_spelling(self, tmp_path: Path) -> None:
+        assert self.flagged(tmp_path, f"b64decode({self.PAYLOAD})", "from base64 import b64decode")
+
+    def test_the_fullwidth_spelling(self, tmp_path: Path) -> None:
+        name = "".join(map(chr, (0xFF42, 0xFF16, 0xFF14))) + "decode"  # fullwidth b, 6 and 4
+        assert self.flagged(tmp_path, f"{name}({self.PAYLOAD})", f"from base64 import {name}")
+
+    def test_the_escaped_spelling(self, tmp_path: Path) -> None:
+        call = f"getattr(__import__('base64'), 'b\\x36\\x34decode')({self.PAYLOAD})"
+        assert self.flagged(tmp_path, call, "import base64")
+
+    @pytest.mark.parametrize(
+        ("call", "language"),
+        [
+            ("exec(b64decode(x))", "python"),
+            ("exec(\uff42\uff16\uff14decode(x))", "python"),
+            ("exec(getattr(base64, 'b\\x36\\x34decode')(x))", "python"),
+            ("spawn('node', ['-e', atob(x)])", "javascript"),
+            ("spawn('node', ['-e', \\u0061tob(x)])", "javascript"),
+            ("spawn('node', ['-e', \\u{61}tob(x)])", "javascript"),
+        ],
+        ids=[
+            "python-plain",
+            "python-fullwidth",
+            "python-escaped-string",
+            "js-plain",
+            "js-escaped",
+            "js-escaped-in-braces",
+        ],
+    )
+    def test_the_excuse_finds_the_decode_in_every_reading_of_the_call(
+        self, call: str, language: str
+    ) -> None:
+        from cordon_scanner.detect.code.decode_run import DecodeRun
+
+        assert DecodeRun._decodes(call, language)
+
+    @pytest.mark.parametrize("language", ["python", "javascript"])
+    def test_a_call_with_no_decode_in_any_reading_is_still_excused(self, language: str) -> None:
+        from cordon_scanner.detect.code.decode_run import DecodeRun
+
+        assert not DecodeRun._decodes("run('git', ['st\\x61tus'])", language)
+
+    def test_a_call_too_long_to_read_every_way_is_never_excused(self) -> None:
+        from cordon_scanner.analysis.shared.decoded_view import DecodedView
+        from cordon_scanner.detect.code.decode_run import DecodeRun
+
+        assert DecodeRun._decodes("x" * (DecodedView.MAX_CHARS + 1), "python")
