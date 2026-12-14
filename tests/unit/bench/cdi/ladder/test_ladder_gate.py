@@ -240,5 +240,8 @@ class TestTheGateConfig:
             "n": 16785,
             "sha256": "de88e96cdccd7515258d117cccc2eb8e83a0890ea05bdce1a4f8b26f43b3ddef",
         }
-        assert sets["benign"]["n"] == 2000
-        assert sets["benign"]["sha256"] == "" or len(sets["benign"]["sha256"]) == 64
+        # The file of 2,000 rows (sha256 55f68737...8ab7) holds two ids twice; the set is pinned as the file is.
+        assert sets["benign"] == {
+            "n": 2000,
+            "sha256": "629c14cb05f1c41e7af674c3890cd48afa439ae0e1ba643774f7c4b0544dfa75",
+        }
