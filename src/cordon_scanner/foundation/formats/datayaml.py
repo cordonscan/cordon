@@ -559,7 +559,14 @@ class _Reader:
                 if not pair.strip():
                     continue
                 key, value = _Reader._flow_pair(pair.strip())
-                key_text = _Reader._unquote(key, number, self.source) if key[:1] in "'\"" else key
+                if not key:
+                    # An empty key (`{ : }`): refused like every other flow form this reader does not take.
+                    raise DataYamlError(f"{self.source}:{number}: a flow mapping key is empty")
+                key_text = (
+                    _Reader._unquote(key, number, self.source)
+                    if key.startswith(("'", '"'))
+                    else key
+                )
                 mapping.setdefault(
                     key_text, self.scalar(value, number, depth + 1) if value else None
                 )

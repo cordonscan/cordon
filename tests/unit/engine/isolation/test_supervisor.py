@@ -20,6 +20,7 @@ from cordon_scanner.engine.isolation.supervisor import (
     Bounds,
     IsolationUnavailable,
     Reason,
+    StartStacks,
     Supervisor,
     Unit,
     Worker,
@@ -647,6 +648,13 @@ class TestStartStacks:
         assert 'File "cordon_scanner/engine/x.py"' in out
         assert 'File "foo/bar.py"' in out
         assert "someone" not in out and "/home/u" not in out and "notes.txt" in out
+
+
+class TestAnEmptyWordInARedactedText:
+    def test_an_empty_word_is_kept_empty_and_a_quoted_path_keeps_its_quote(self) -> None:
+        assert StartStacks.redacted("") == ""
+        assert StartStacks.redacted("a  b") == "a  b"
+        assert StartStacks.redacted("'/home/u/x/y.txt'") == "'y.txt'"
 
 
 class TestStartingUnderLoad:

@@ -180,3 +180,16 @@ class TestShapesAfterAValue:
 
     def test_an_empty_quoted_item_is_an_empty_string_and_a_bare_dash_is_none(self) -> None:
         assert Load.of("- ''\n- \n") == ["", None]
+
+
+class TestAnEmptyFlowKey:
+    """`{ : }` once read past the end of an empty key (`"" in "'\\""` is true) and raised IndexError: an unexpected
+    exception on untrusted YAML ends the scan. It is refused with the reader's own error, and nothing else."""
+
+    @pytest.mark.parametrize("text", ["{ : }", "{ :  }", "{ :}", "x: { : }", "- { : 1}"])
+    def test_it_is_refused_with_the_readers_error(self, text: str) -> None:
+        with pytest.raises(DataYamlError, match="a flow mapping key is empty"):
+            DataYaml.load(text, source="f.yaml")
+
+    def test_a_quoted_empty_key_and_a_quoted_key_still_read(self) -> None:
+        assert Load.of("{'': 1, \"a\": 2}") == {"": "1", "a": "2"}

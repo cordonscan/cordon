@@ -427,7 +427,7 @@ class StartStacks:
 
     @classmethod
     def _cut(cls, word: str) -> str:
-        quote = word[:1] if word[:1] in "\"'" else ""
+        quote = word[:1] if word.startswith(('"', "'")) else ""
         body = word[len(quote) :]
         if not body.startswith("/"):
             return word

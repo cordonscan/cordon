@@ -19,7 +19,7 @@ import os
 import time
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from cordon_scanner.analysis.javascript.js_flow import JsFlow
@@ -266,6 +266,10 @@ class TestJavaScriptReaders:
 class TestDataYaml:
     @SETTINGS
     @given(text=YAML)
+    @example(text="{ : }")
+    @example(text="{ :  }")
+    @example(text="{ :}")
+    @example(text="x: { : }")
     def test_it_terminates_and_raises_only_its_error(self, text: str) -> None:
         def run() -> None:
             with contextlib.suppress(DataYamlError, RecursionError):
