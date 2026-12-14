@@ -5,6 +5,7 @@ loopback, and nothing it writes or prints names a unit."""
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import io
 import json
@@ -201,3 +202,96 @@ class TestTheBound:
         assert upper(0, 2000) == pytest.approx(0.001917, abs=1e-5)
         assert upper(0, 2000) <= 0.005 < upper(6, 2000)
         assert upper(0, 0) == 1.0
+
+
+class TestASetGivenAsAFolder:
+    def test_every_archive_under_the_root_is_the_set_and_its_list_is_kept_in_the_output(
+        self, run: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        root = tmp_path / "corpus"
+        (root / "notes.txt").write_text("not an archive")
+        listed = run.module.SafeSide.listed(root, tmp_path / "kept.txt")
+        assert listed.decode().split() == sorted(Kit.NAMES)
+        assert (tmp_path / "kept.txt").read_bytes() == listed
+        assert capsys.readouterr().out == ""
+
+    def test_a_folder_that_changed_since_the_pool_started_is_refused(
+        self, run: Any, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "corpus"
+        run.module.SafeSide.listed(root, tmp_path / "kept.txt")
+        (root / Kit.NAMES[0]).unlink()
+        with pytest.raises(SystemExit, match="not the set this pool was started on"):
+            run.module.SafeSide.listed(root, tmp_path / "kept.txt")
+
+    def test_a_run_over_a_folder_judges_the_whole_set(self, run: Any) -> None:
+        args = Kit.args(run.listing.parent / "corpus", run.listing, run.out)
+        at = args.index("--list")
+        del args[at : at + 2]
+        assert run.module.SafeSide.main(args) == 0
+        assert run.summary()["usable_both"] == 10
+
+
+class TestASetGivenAsBuiltBundles:
+    @staticmethod
+    def files(tmp_path: Path) -> list[Path]:
+        made = []
+        for side, ids in (("dev", range(6)), ("held", range(6, 10))):
+            path = tmp_path / f"units-{side}.jsonl"
+            path.write_text(
+                "".join(
+                    json.dumps(
+                        {
+                            "id": f"{i:016x}",
+                            "label": 0,
+                            "text": "SHIPS_A_DROPPER" if i in (2, 8) else "quiet",
+                        }
+                    )
+                    + "\n"
+                    for i in ids
+                )
+            )
+            made.append(path)
+        return made
+
+    def test_every_row_of_every_file_is_the_set_and_the_bundle_text_is_what_is_judged(
+        self, run: Any, tmp_path: Path
+    ) -> None:
+        args = Kit.args(Path("/nowhere"), Path("/nowhere"), run.out)
+        for flag in ("--list", "--root"):
+            at = args.index(flag)
+            del args[at : at + 2]
+        for path in self.files(tmp_path):
+            args += ["--bundles", str(path)]
+        assert run.module.SafeSide.main(args) == 0
+        s = run.summary()
+        assert (s["usable_both"], s["blocked_candidate"]) == (10, 2)
+        kept = (run.out / "benign-2000" / "list.txt").read_text().split()
+        assert kept == sorted(f"{i:016x}" for i in range(10))
+
+    def test_a_unit_in_two_files_is_refused(self, run: Any, tmp_path: Path) -> None:
+        dev, _ = self.files(tmp_path)
+        with pytest.raises(SystemExit, match="in the set twice"):
+            run.module.SafeSide.bundles([dev, dev])
+
+    def test_no_set_given_is_refused(self, run: Any) -> None:
+        args = Kit.args(Path("/nowhere"), Path("/nowhere"), run.out)
+        for flag in ("--list", "--root"):
+            at = args.index(flag)
+            del args[at : at + 2]
+        with pytest.raises(SystemExit, match="give the set"):
+            run.module.SafeSide.main(args)
+
+
+class TestTheListIsPinnedBeforeAnyUnitIsJudged:
+    def test_list_only_prints_the_size_and_digest_and_judges_nothing(
+        self, run: Any, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        args = [*Kit.args(run.listing.parent / "corpus", run.listing, run.out), "--list-only"]
+        at = args.index("--list")
+        del args[at : at + 2]
+        assert run.module.SafeSide.main(args) == 0
+        printed = capsys.readouterr().out
+        kept = (run.out / "benign-2000" / "list.txt").read_bytes()
+        assert f"list units 10 sha256 {hashlib.sha256(kept).hexdigest()}" in printed
+        assert run.calls == [] and not (run.out / "benign-2000" / "verdicts.jsonl").exists()

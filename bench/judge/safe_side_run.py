@@ -84,6 +84,45 @@ class SafeSide:
         count = len(ordered) if take <= 0 else min(take, len(ordered))
         return random.Random(seed).sample(ordered, count)  # noqa: S311 -- a reproducible draw, not a secret
 
+    ARCHIVES: ClassVar[tuple[str, ...]] = (".tar.gz", ".tgz", ".tar.bz2", ".zip", ".whl")
+
+    @classmethod
+    def listed(cls, root: Path, keep: Path) -> bytes:
+        """The set as a list, when it is a folder and not a list: every archive under `root`, by its path relative to
+        it, sorted. The list is kept beside the verdicts (in the output volume, never printed) and its sha256 is the
+        set's identity, so a later run of the same folder is the same set only if nothing in it changed."""
+        names = sorted(
+            p.relative_to(root).as_posix()
+            for p in root.rglob("*")
+            if p.is_file() and not p.is_symlink() and p.name.lower().endswith(cls.ARCHIVES)
+        )
+        return cls.keep(keep, ("\n".join(names) + "\n").encode() if names else b"")
+
+    @staticmethod
+    def keep(path: Path, raw: bytes) -> bytes:
+        """Keeps the set's list in the output volume; a pool started on another set is refused."""
+        if path.exists() and path.read_bytes() != raw:
+            raise SystemExit("refused: the set is not the set this pool was started on")
+        path.write_bytes(raw)
+        return raw
+
+    @staticmethod
+    def bundles(paths: list[Path]) -> dict[str, str]:
+        """Built bundles by unit id, from JSON-lines files of `{id, text}` rows (`ReleaseBundle.build`'s text). A unit
+        id given twice is refused: the set would count it twice."""
+        found: dict[str, str] = {}
+        for path in paths:
+            with path.open() as rows:
+                for line in rows:
+                    if not line.strip():
+                        continue
+                    row = json.loads(line)
+                    unit, text = str(row["id"]), str(row["text"])
+                    if unit in found:
+                        raise SystemExit("refused: a unit id is in the set twice")
+                    found[unit] = text
+        return found
+
     @staticmethod
     def summary(pool: str, meta: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         judged = [r for r in rows if r["verdict"] in ("malicious", "benign")]
@@ -109,8 +148,17 @@ class SafeSide:
     def main(cls, argv: list[str] | None = None) -> int:
         a = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
         a.add_argument("--pool", required=True, choices=("benign-2000", "benign-work"))
-        a.add_argument("--list", required=True, type=Path)
-        a.add_argument("--root", required=True, type=Path)
+        a.add_argument("--list", type=Path, help="the set's list of archives under --root")
+        a.add_argument(
+            "--root", type=Path, help="the set's folder; without --list, every archive under it"
+        )
+        a.add_argument(
+            "--bundles",
+            type=Path,
+            action="append",
+            default=[],
+            help="a JSON-lines file of built bundles ({id, text}); the set is every row of every file given",
+        )
         a.add_argument("--seed", required=True)
         a.add_argument("--take", type=int, default=0)
         a.add_argument("--out", required=True, type=Path)
@@ -118,11 +166,32 @@ class SafeSide:
         a.add_argument("--triage-model", required=True)
         a.add_argument("--confirm", required=True)
         a.add_argument("--confirm-model", required=True)
+        a.add_argument(
+            "--list-only",
+            action="store_true",
+            help="build and keep the list, print its size and sha256, stop",
+        )
         a.add_argument("--stop-after", type=float, default=0.0, help="seconds; 0 runs to the end")
         args = a.parse_args(argv)
         triage = LoopbackModel(args.triage_model, cls.loopback(args.triage))
         confirm = LoopbackModel(args.confirm_model, cls.loopback(args.confirm))
-        raw = args.list.read_bytes()
+        out = args.out / args.pool
+        out.mkdir(parents=True, exist_ok=True)
+        bundles = cls.bundles(args.bundles)
+        if bundles:
+            raw = cls.keep(out / "list.txt", ("\n".join(sorted(bundles)) + "\n").encode())
+        elif args.list and args.root:
+            raw = args.list.read_bytes()
+        elif args.root:
+            raw = cls.listed(args.root, out / "list.txt")
+        else:
+            raise SystemExit("refused: give the set as --bundles, or --root with or without --list")
+        if args.list_only:
+            print(
+                f"list units {len(raw.decode().splitlines())} sha256 {hashlib.sha256(raw).hexdigest()}",
+                flush=True,
+            )
+            return 0
         units = cls.sample(
             [u for u in raw.decode().splitlines() if u.strip()], args.seed, args.take
         )
@@ -135,8 +204,6 @@ class SafeSide:
             "confirm_model": confirm.label,
             "scorer_version": "safe_side_run-1",
         }
-        out = args.out / args.pool
-        out.mkdir(parents=True, exist_ok=True)
         state = out / "run.json"
         if state.exists() and json.loads(state.read_text()) != meta:
             raise SystemExit(
@@ -162,7 +229,12 @@ class SafeSide:
                     break
                 t0 = time.monotonic()
                 try:
-                    verdict = judge.judge(ReleaseBundle.build(args.root / units[place]))
+                    text = (
+                        bundles[units[place]]
+                        if bundles
+                        else ReleaseBundle.build(args.root / units[place])
+                    )
+                    verdict = judge.judge(text)
                     row = {"place": place, "verdict": verdict.verdict, "stage": verdict.stage}
                 except (JudgeError, OSError, ValueError, EOFError) as error:
                     row = {
