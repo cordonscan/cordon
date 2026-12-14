@@ -229,15 +229,28 @@ class TestARestartIsAFreshStart:
 
 
 class TestAStaleCacheStillDecides:
+    @pytest.mark.parametrize("point", POINTS)
     def test_with_the_store_down_a_held_bundle_that_has_not_expired_decides_as_before(
-        self, tmp_path: Path
+        self, tmp_path: Path, point: str
     ) -> None:
         site = Point(tmp_path)
         site.puller.pull(site.runtime, T0)
         site.store.down = True
         assert site.puller.pull(site.runtime, T0 + timedelta(hours=3)) == "unreachable"
-        decision = site.ask("cli", 180)
+        decision = site.ask(point, 180)
         assert decision.state == "ALLOW" and "R202" not in decision.reason_codes
+        assert decision.policy.version == 1
+
+    @pytest.mark.parametrize("point", POINTS)
+    def test_with_the_store_down_a_held_bundle_past_its_expiry_says_so_at_every_point(
+        self, tmp_path: Path, point: str
+    ) -> None:
+        site = Point(tmp_path)
+        site.puller.pull(site.runtime, T0)
+        site.store.down = True
+        later = T0 + timedelta(days=3)
+        assert site.puller.pull(site.runtime, later) == "unreachable"
+        assert "R202" in site.ask(point, 3 * 24 * 60).reason_codes
 
     @pytest.mark.parametrize("status", [401, 403, 404, 500, 503])
     def test_any_answer_that_is_not_a_bundle_or_a_304_is_unreachable_and_changes_nothing(
