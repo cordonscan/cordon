@@ -199,7 +199,12 @@ jobs:
           python -m venv installed-venv
           installed-venv/bin/pip install --no-deps installed-wheel/*.whl
           site=$(installed-venv/bin/python -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
-          cordon-scanner scan "$site/cordon_scanner" --fail-on high --no-color --format text
+          # ClamAV, the first outside scanner, reads every installed file too. A daemon it cannot reach is only a note
+          # and the scan still passes, so the step fails unless ClamAV said it checked the files.
+          cordon-scanner scan "$site/cordon_scanner" --fail-on high --clamav tcp://127.0.0.1:3310 --no-color \
+            --format text --format json:installed-scan.json
+          grep -q OPERATIONAL.CLAMAV.STATUS installed-scan.json
+          ! grep -q OPERATIONAL.CLAMAV.UNAVAILABLE installed-scan.json
       # The second outside scanner over the same installed package: Trivy, from an image pinned by its index digest
       # (0.76.2, released 2026-11-05; a tag moves, a digest does not). Secrets and known vulnerabilities, HIGH and
       # CRITICAL fail the job, so a package that a common scanner flags cannot ship.
