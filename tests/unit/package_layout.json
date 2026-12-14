@@ -1952,6 +1952,7 @@
     "test_nix_reader_edges.py": "ecosystems/packages",
     "test_no_ecosystem_branch_chains.py": "ecosystems/coverage",
     "test_no_owner_references.py": "repository/documentation",
+    "test_no_bench_result_names_a_sample.py": "repository/documentation",
     "test_no_platform_skips.py": "repository/boundary",
     "test_no_single_trust_score.py": "decide/decision",
     "test_image_key_scan.py": "repository/signing_keys",
