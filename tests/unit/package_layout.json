@@ -2448,7 +2448,9 @@
     "test_age_strata.py": "bench/loop",
     "test_loop_run.py": "bench/loop",
     "test_sample_naming.py": "bench/loop",
-    "test_miss_batch.py": "bench/loop"
+    "test_miss_batch.py": "bench/loop",
+    "test_a_candidate_record_names_what_a_reviewer_needs.py": "bench/loop",
+    "test_stages.py": "bench/cdi"
   },
   "shims": {
     "intel/provenance/_der": {
