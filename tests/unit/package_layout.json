@@ -2444,7 +2444,8 @@
     "test_zip_views_agree.py": "sources",
     "test_zstd.py": "intel/store",
     "test_prepush_performance.py": "engine/performance",
-    "test_the_judge_is_the_users_opt_in_and_the_wheel_holds_no_large_model.py": "judge"
+    "test_the_judge_is_the_users_opt_in_and_the_wheel_holds_no_large_model.py": "judge",
+    "test_lexer_reads_no_string_with_a_regular_expression.py": "analysis/javascript/front"
   },
   "shims": {
     "intel/provenance/_der": {
