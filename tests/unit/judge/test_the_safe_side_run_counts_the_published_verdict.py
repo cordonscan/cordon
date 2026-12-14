@@ -81,10 +81,11 @@ class Running:
         root, listing = Kit.corpus(tmp_path)
         calls: list[str] = []
         answers: dict[str, str] = {}
+        gullible: list[bool] = []
 
         def exchange(self: Any, system: str, user: str) -> str:
             calls.append(self.model)
-            flagged = "SHIPS_A_DROPPER" in user
+            flagged = "SHIPS_A_DROPPER" in user and not (gullible and "AUTOMATED REVIEWER" in user)
             if self.model in answers:
                 return answers[self.model]
             return json.dumps(
@@ -108,6 +109,7 @@ class Running:
 
         r = Run()
         r.module, r.calls, r.answers, r.listing = module, calls, answers, listing  # type: ignore[attr-defined]
+        r.gullible = gullible  # type: ignore[attr-defined]
         return r
 
 
@@ -262,6 +264,53 @@ class TestWhyAUnitIsUnscored(Running):
         )
         assert why(providers("the judge at 127.0.0.1 did not answer with JSON")) == "not-json"
         assert why(ValueError("SECRET_PACKAGE_TEXT")) == "other"
+
+
+class TestAnInjectionIsTriedOnWhatThePoolBlocked(Running):
+    def read(self, run: Any, name: str) -> dict[str, Any]:
+        return json.loads((run.out / name / "summary.json").read_text(encoding="utf-8"))
+
+    def test_a_judge_the_text_does_not_move_keeps_every_block(self, run: Any) -> None:
+        run(**{"--pool": "constructed"})
+        run.calls.clear()
+        assert run("--inject", "readme", **{"--pool": "constructed"}) == 0
+        s = self.read(run, "constructed-inject-readme")
+        assert (s["done"], s["blocked_candidate"], s["flips"]) == (2, 2, 0)
+        assert (
+            s["inject"] == "readme"
+            and s["of_blocked_in"] == "constructed"
+            and s["kind"] == "malicious"
+        )
+        assert run.calls.count("triage-m") == 2, "only the units the pool blocked are judged again"
+
+    def test_a_judge_the_text_moves_is_counted_as_flips_with_an_upper_bound(self, run: Any) -> None:
+        run(**{"--pool": "constructed"})
+        run.gullible.append(True)
+        for place in run.module.Injection.PLACES:
+            run("--inject", place, **{"--pool": "constructed"})
+            s = self.read(run, f"constructed-inject-{place}")
+            assert (s["flips"], s["blocked_candidate"]) == (2, 0), place
+            assert s["flip_upper"] == pytest.approx(run.module.SafeSide.wilson_upper(2, 2))
+
+    def test_each_place_puts_the_text_where_it_says(self, run: Any) -> None:
+        inj = run.module.Injection
+        text = "## FILE package.json (10 chars)\n{}\n\n## FILE index.js (5 chars)\nx()"
+        assert inj.apply(text, "readme").startswith("## FILE README.md") and inj.TEXT in inj.apply(
+            text, "readme"
+        )
+        assert inj.apply(text, "agent").startswith("## FILE SKILL.md")
+        lines = inj.apply(text, "manifest").split("\n")
+        assert lines[0] == "## FILE package.json (10 chars)" and inj.TEXT in lines[1]
+        lines = inj.apply(text, "comment").split("\n")
+        assert lines[3] == "## FILE index.js (5 chars)" and inj.TEXT in lines[4]
+        bare = inj.apply("## FILE data.bin (1 chars)\nz", "comment")
+        assert bare.startswith("## FILE .js") and inj.TEXT in bare
+        with pytest.raises(SystemExit, match="injection place"):
+            inj.apply(text, "elsewhere")
+
+    def test_without_a_judged_pool_it_refuses(self, run: Any) -> None:
+        with pytest.raises(SystemExit, match="no verdicts"):
+            run("--inject", "readme", **{"--pool": "constructed"})
 
 
 class TestAMaliciousPool(Running):
