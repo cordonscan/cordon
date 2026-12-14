@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
+import pytest
 from bench.cdi.pipeline_replay import PipelineReplay
+
+from cordon_scanner.decide.verdict import Verdict
 
 SELF_PUBLISH = ["SUSPECT.REGISTRY.SELF_PUBLISH.001", "medium", "medium", "suspicious", "capability"]
 DECODE_EXEC = ["SUSPECT.DECODE_EXEC.001", "medium", "medium", "suspicious", "capability"]
@@ -91,3 +94,154 @@ class TestFlagsOverUnits:
         ]
         flagged = PipelineReplay.flags(units, lambda u: [REMOTE_CODE])
         assert flagged == {"a": True, "b": False, "c": False}
+
+
+NEW = "SUSPECT.TEST.NEW.001"
+NEW_ROW = [NEW, "high", "medium", "suspicious", "capability"]
+WEAK_ROW = [NEW, "medium", "medium", "suspicious", "capability"]
+"""WEAK_ROW does not block as a finding; NEW_ROW does."""
+
+
+class Kit:
+    @staticmethod
+    def model(*, evidence_areas: tuple[str, ...] = ()) -> dict[str, Any]:
+        """A one-tree model of the scanner's own shape: it scores a package high only when the feature of NEW is above zero."""
+        return {
+            "format": 2,
+            "features": [f"r:{NEW}"],
+            "baseline": -3.0,
+            "trees": [
+                [
+                    {
+                        "leaf": False,
+                        "feature": 0,
+                        "threshold": 0.0,
+                        "left": 1,
+                        "right": 2,
+                        "missing_left": True,
+                    },
+                    {"leaf": True, "value": 0.0},
+                    {"leaf": True, "value": 6.0},
+                ]
+            ],
+            "areas": {"package": 0.5},
+            "floor": [],
+            "evidence_areas": list(evidence_areas),
+        }
+
+    @staticmethod
+    def install(monkeypatch: pytest.MonkeyPatch, model: dict[str, Any] | None) -> None:
+        monkeypatch.setattr(Verdict, "model_for", staticmethod(lambda area: model))
+
+    UNIT: ClassVar[dict[str, Any]] = {"u": "a", "f": [], "feat": {"max": 1.0}, "area": "package"}
+
+
+class TestTheFeatureRecordWithTheCandidateAdded:
+    def test_a_new_rule_adds_its_keys_and_a_known_one_takes_the_stronger_grade_and_counts_twice(
+        self,
+    ) -> None:
+        feat = {f"r:{NEW}": 1.0, f"r:{NEW}#n": 1.0, "max": 1.0, "gate": 0.0}
+        merged = PipelineReplay.with_added(feat, [NEW_ROW])
+        assert merged[f"r:{NEW}"] == 3.0 and merged[f"r:{NEW}#n"] == 2.0
+        assert merged["max"] == 3.0 and merged["gate"] == 1.0
+
+    def test_the_record_given_is_not_changed(self) -> None:
+        feat = {"max": 1.0}
+        PipelineReplay.with_added(feat, [NEW_ROW])
+        assert feat == {"max": 1.0}
+
+    def test_the_place_of_the_added_finding_is_the_place_key_it_adds_to(self) -> None:
+        merged = PipelineReplay.with_added({}, [NEW_ROW], place="manifest")
+        assert "w:manifest" in merged and "w:code" not in merged
+
+
+class TestTheModelAddsABlockOnlyBecauseOfTheCandidate:
+    def test_a_unit_under_the_line_goes_over_it_with_the_candidates_finding(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        Kit.install(monkeypatch, Kit.model())
+        assert PipelineReplay.model_blocks({"max": 1.0}, "package", [], []) is False
+        assert PipelineReplay.model_blocks({"max": 1.0}, "package", [], [NEW_ROW]) is True
+
+    def test_an_evidence_area_blocks_only_beside_a_high_suspicious_finding(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        Kit.install(monkeypatch, Kit.model(evidence_areas=("package",)))
+        weak = [NEW, "medium", "medium", "suspicious", "capability"]
+        assert PipelineReplay.model_blocks({}, "package", [], [weak]) is False
+        assert PipelineReplay.model_blocks({}, "package", [], [NEW_ROW]) is True
+
+    def test_no_model_for_the_area_is_not_a_no_block_it_is_unreplayable(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        Kit.install(monkeypatch, None)
+        assert PipelineReplay.model_blocks({}, "package", [], [NEW_ROW]) == "UNREPLAYABLE"
+        scoped = {**Kit.model(), "scope": ["npm"]}
+        Kit.install(monkeypatch, scoped)
+        assert PipelineReplay.model_blocks({}, "package", [], [NEW_ROW]) == "UNREPLAYABLE"
+
+
+class TestBothBoundsOfTheCeilings:
+    def test_a_finding_where_the_scan_runs_on_its_own_blocks_under_both_bounds(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        Kit.install(monkeypatch, Kit.model())
+        out = PipelineReplay.bounds(Kit.UNIT, [[*WEAK_ROW, "install_hook"]])
+        assert out == {"state": "replayed", "upper": "model", "lower": "model"}
+
+    def test_a_finding_where_a_person_runs_it_blocks_only_under_the_upper_bound(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        Kit.install(monkeypatch, Kit.model())
+        out = PipelineReplay.bounds(Kit.UNIT, [[*WEAK_ROW, "any"]])
+        assert out["upper"] == "model" and out["lower"] is None
+
+    def test_a_unit_without_a_feature_record_is_unreplayable_and_still_gets_the_composites(
+        self,
+    ) -> None:
+        unit = {"u": "a", "f": [SELF_PUBLISH, DECODE_EXEC]}
+        out = PipelineReplay.bounds(unit, [[*REMOTE_CODE, "install_hook"]])
+        assert out == {"state": "UNREPLAYABLE", "upper": "composite", "lower": "composite"}
+
+    def test_a_unit_the_cache_already_blocks_is_blocked_by_content_under_both(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        Kit.install(monkeypatch, Kit.model())
+        blocking = ["MALWARE.EXFIL.001", "high", "high", "malicious", "capability"]
+        out = PipelineReplay.bounds({**Kit.UNIT, "f": [blocking]}, [])
+        assert out["upper"] == out["lower"] == "content"
+
+    def test_the_gap_for_the_ceilings_says_there_are_two_bounds_and_the_worse_counts(self) -> None:
+        assert (
+            "`upper`" in PipelineReplay.GAPS["ceilings"]
+            and "worse of the two" in PipelineReplay.GAPS["ceilings"]
+        )
+
+
+class TestTheTallyForThePreTest:
+    def test_hits_are_the_worse_bound_and_the_rest_is_counted_apart(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        Kit.install(monkeypatch, Kit.model())
+        blocking = ["MALWARE.EXFIL.001", "high", "high", "malicious", "capability"]
+        units = [
+            {**Kit.UNIT, "u": "a"},
+            {**Kit.UNIT, "u": "b", "f": [blocking]},
+            {"u": "c", "f": []},
+        ]
+        tally = PipelineReplay.tally(units, lambda u: [[*WEAK_ROW, "any"]])
+        assert tally == {"hits": 1, "lower": 0, "by": {"model": 1}, "unreplayable": 1, "units": 3}
+
+    def test_the_pre_test_records_the_unreplayable_units_and_drops_nothing_for_them(self) -> None:
+        from bench.cdi.pretest import PreTest
+
+        kwargs: dict[str, Any] = {
+            "families_caught": ["a", "b", "c", "d"],
+            "own_family": "x",
+            "legit_hits": 0,
+            "legit_units": 2000,
+            "milliseconds": 1,
+            "budget_ms": 10,
+        }
+        assert "unreplayable" not in PreTest.decide("c", "npm", **kwargs)["legit"]
+        assert PreTest.decide("c", "npm", **kwargs, unreplayable=7)["legit"]["unreplayable"] == 7
