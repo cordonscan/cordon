@@ -1,6 +1,6 @@
 """Where models run: a user's machine runs only the small offline models the scanner ships, and a language model is
-reached only when the user names one with `--judge` (the owner's ruling: --judge openai, anthropic or ollama is the
-user's own opt-in; "no third parties" is about what happens by default).
+reached only when the user names one with `--judge`: --judge openai, anthropic or ollama is the user's own opt-in, and
+"no third parties" is about what happens by default.
 
 - A default scan makes no model call of any kind: no provider is built and no connection is opened, with the network
   patched to fail loudly.
@@ -91,7 +91,7 @@ class TestTheWheelHoldsNoLargeModel:
         files = [p for p in root.rglob("*") if p.is_file()]
         assert len(files) > 100, root
         large = sorted(
-            (p.stat().st_size, str(p.relative_to(root)))
+            (p.stat().st_size, p.relative_to(root).as_posix())
             for p in files
             if p.stat().st_size > LARGEST_FILE
         )
@@ -101,7 +101,11 @@ class TestTheWheelHoldsNoLargeModel:
         root = Path(cordon_scanner.__file__).resolve().parent
         weights = {".gguf", ".safetensors", ".onnx", ".pt", ".pth", ".ckpt", ".h5", ".tflite"}
         assert (
-            sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.suffix.lower() in weights)
+            sorted(
+                p.relative_to(root).as_posix()
+                for p in root.rglob("*")
+                if p.suffix.lower() in weights
+            )
             == []
         )
 
