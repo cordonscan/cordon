@@ -2009,6 +2009,8 @@
     "test_pack_signatures.py": "rules",
     "test_pack_terms.py": "decide/package_rules",
     "test_pack_time.py": "rules",
+    "test_pack_work.py": "rules/work",
+    "test_the_work_a_scan_may_ask.py": "decide/package_rules",
     "test_package_commands.py": "sources",
     "test_package_features.py": "bench",
     "test_package_formats.py": "intel/advisories",

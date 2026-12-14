@@ -32,10 +32,12 @@ if TYPE_CHECKING:
 from cordon_scanner.rules.benign_fixtures import BenignFixtures
 from cordon_scanner.rules.canary import CanaryContext, CanaryMembership
 from cordon_scanner.rules.demotion import RuleDemotion
+from cordon_scanner.rules.fact_terms import Term
 from cordon_scanner.rules.feed_floor import FeedFloor
 from cordon_scanner.rules.pack import RulePack
 from cordon_scanner.rules.pack_signatures import PackSignatures
 from cordon_scanner.rules.pack_time import PackTime
+from cordon_scanner.rules.pack_work import PackWork
 from cordon_scanner.rules.warn_list import WarnList
 
 logger = logging.getLogger("cordon_scanner.intel.malware.feed_rules")
@@ -290,7 +292,7 @@ class FeedPacks:
                 # Its own samples fail: the rule would load and match nothing, or the wrong thing.
                 logger.warning("feed rule pack %s not loaded: it fails its own samples", name)
                 continue
-            over = PackTime.problem(pack)
+            over = PackTime.problem(pack) or PackWork.problem(pack)
             if over is not None:
                 logger.warning("feed rule pack %s not run: %s", name, over)
                 pack = cls._refused(pack, over)
@@ -370,11 +372,14 @@ class FeedPacks:
 
     @classmethod
     def _within_total_budget(cls, out: list[tuple[str, RulePack]]) -> list[tuple[str, RulePack]]:
-        """The packs in order, until the time they took together passes the per-scan budget: a pack after that is not run and says why."""
-        spent, kept = 0.0, []
+        """The packs in order, until the time they took together, or the facts their package rules visit together, pass the per-scan budget: a pack after that is not run and says why."""
+        spent, kept, asked = 0.0, [], set[Term]()
         for candidate, pack in out:
             spent += PackTime.measure(pack)
-            why = PackTime.total_problem(spent)
+            work = PackWork.measure(pack)
+            why = PackTime.total_problem(spent) or PackWork.total_problem(asked | work.file_terms)
+            if not why:
+                asked |= work.file_terms
             kept.append((candidate, cls._refused(pack, why) if why else pack))
         return kept
 

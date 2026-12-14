@@ -361,18 +361,18 @@ class ScanStages:
         acc.reach, read = FileReach.guarded(units, ctx)
         # the gap is kept in this list, as every finding of this stage is; `acc.gap` marks the scan incomplete
         gaps = () if read else (acc.gap(FileReach.gap()),)
-        findings = (
-            *findings,
-            *gaps,
-            *PackageRules.decide(
-                self.engine.rules,
-                findings,
-                ctx,
-                acc.facts,
-                acc.reach,
-                "sbom" if acc.sbom_ingested else "source",
-            ),
+        decided = PackageRules.decide(
+            self.engine.rules,
+            findings,
+            ctx,
+            acc.facts,
+            acc.reach,
+            "sbom" if acc.sbom_ingested else "source",
         )
+        for gap in PackageRules.work_gaps(decided):
+            # the work ceiling was reached: the scan is incomplete, named by the finding's rule
+            acc.gap(gap)
+        findings = (*findings, *gaps, *decided)
         dependencies = self.engine.detection.annotated(dependencies, findings, ctx, units)
         return findings, verdict, dependencies
 

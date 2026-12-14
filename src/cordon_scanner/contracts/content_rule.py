@@ -157,6 +157,7 @@ class Content:
 #: counted on the malware side: formats or readers we lack, memory limits, timeouts, crashes.
 CONTENT_GAPS = frozenset(
     {
+        "OPERATIONAL.RULES.WORK_BUDGET",
         "OPERATIONAL.SOURCE.UNPARSED",
         "OPERATIONAL.MANIFEST.UNPARSED",
         "OPERATIONAL.INSTALL.CODE_NOT_SHIPPED",

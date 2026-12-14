@@ -771,9 +771,13 @@ class ArchiveStages:
         acc.reach, read = FileReach.guarded(units, ctx)
         if not read:
             acc.incomplete(FileReach.gap())
-        acc.findings.extend(
-            PackageRules.decide(self.engine.rules, acc.findings, ctx, acc.facts, acc.reach, target)
+        decided = PackageRules.decide(
+            self.engine.rules, acc.findings, ctx, acc.facts, acc.reach, target
         )
+        for gap in PackageRules.work_gaps(decided):
+            # the work ceiling was reached: the scan is incomplete, named by the finding's rule
+            acc.gap(gap)
+        acc.findings.extend(decided)
         dependencies = self.engine.detection.annotated(dependencies, acc.findings, ctx, units)
         return dependencies, verdict
 
