@@ -483,6 +483,22 @@
       "sentence": null
     },
     {
+      "code": "R206",
+      "params": {},
+      "locations": [],
+      "sentence": "an earlier decision about this subject contradicted itself when it was written and is withdrawn"
+    },
+    {
+      "code": "R206",
+      "params": {
+        "note": "free text"
+      },
+      "locations": [
+        "R206.note"
+      ],
+      "sentence": null
+    },
+    {
       "code": "R300",
       "params": {
         "ecosystem": "npm"

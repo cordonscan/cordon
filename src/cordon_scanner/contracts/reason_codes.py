@@ -152,6 +152,16 @@ class ReasonCodes:
             True,
         ),
         ReasonCode(
+            "R206",
+            "decision_withdrawn",
+            "R2",
+            "Decision withdrawn",
+            "medium",
+            "an earlier decision about this subject contradicted itself when it was written "
+            "and is withdrawn",
+            False,
+        ),
+        ReasonCode(
             "R300",
             "unmeasured_content_rule",
             "R3",

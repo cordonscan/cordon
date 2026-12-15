@@ -222,6 +222,11 @@ class ReasonTemplates:
         ),
         CodeTemplate("R205", (), (Variant((), "provenance is present but cannot be verified"),)),
         CodeTemplate(
+            "R206",
+            (),
+            (Variant((), "an earlier decision about this subject contradicted itself when it was written and is withdrawn"),),
+        ),
+        CodeTemplate(
             "R300",
             (Param("ecosystem", "id", pattern=PURL_TYPE, max_length=32),),
             (

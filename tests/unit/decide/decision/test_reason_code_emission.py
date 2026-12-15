@@ -424,6 +424,7 @@ class Codes:
     RULE_ONLY: ClassVar[dict[str, str]] = {
         "R402": "BP-5-18: the scanner's secret findings arrive as category `policy` or `suspicious`; no category says `secret`, so a rule names R402.",
         "R403": "BP-5-18: intelligence carries `known_malware` and `advisory` only; `exploited` is not a kind yet, so a rule names R403.",
+        "R206": "BP-5-18: a withdrawal is written by the backend command that replaces a self-contradicting decision, not by a stage; a rule that names R206 makes the library emit it.",
         "R405": "BP-5-18: no licence fact is in the evidence; a rule on a licence finding names R405.",
         "R603": "BP-5-20: approving a model or a provider is a policy list over `subject.id`; the rule that applies the list names R603.",
     }  # fmt: skip

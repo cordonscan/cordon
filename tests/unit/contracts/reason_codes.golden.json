@@ -9,6 +9,7 @@
  "R203": "subject_unresolved",
  "R204": "scan_incomplete",
  "R205": "provenance_unverifiable",
+ "R206": "decision_withdrawn",
  "R300": "unmeasured_content_rule",
  "R400": "malicious_behaviour",
  "R401": "suspicious_behaviour",

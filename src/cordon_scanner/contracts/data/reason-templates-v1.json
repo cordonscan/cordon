@@ -188,6 +188,18 @@
       ]
     },
     {
+      "code": "R206",
+      "name": "decision_withdrawn",
+      "params": [],
+      "variants": [
+        {
+          "requires": [],
+          "optional": [],
+          "template": "an earlier decision about this subject contradicted itself when it was written and is withdrawn"
+        }
+      ]
+    },
+    {
       "code": "R300",
       "name": "unmeasured_content_rule",
       "params": [
