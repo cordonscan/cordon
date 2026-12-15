@@ -93,6 +93,8 @@ class Running:
             )
 
         monkeypatch.setattr(module.LoopbackModel, "_exchange", exchange)
+        # No server runs here: it is up unless a test says it is gone.
+        monkeypatch.setattr(module.ModelServer, "answers", classmethod(lambda cls, url: True))
 
         class Run:
             out = tmp_path / "out"
@@ -424,3 +426,55 @@ class TestTheListIsPinnedBeforeAnyUnitIsJudged(Running):
         kept = (run.out / "benign-2000" / "list.txt").read_bytes()
         assert f"list units 10 sha256 {hashlib.sha256(kept).hexdigest()}" in printed
         assert run.calls == [] and not (run.out / "benign-2000" / "verdicts.jsonl").exists()
+
+
+class TestAModelServerThatStopsAnsweringStopsTheRun(Running):
+    """A call failed because the server is gone is no verdict: the run stops, non-zero, with what it judged counted."""
+
+    @pytest.fixture
+    def falls_silent(self, run: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+        module = run.module
+        providers = module.sys.modules["cordon_scanner.judge.providers"]
+        monkeypatch.setattr(module.ModelServer, "WAIT", 0.0)
+        alive = {"calls": 0}
+
+        def exchange(self: Any, system: str, user: str) -> str:
+            alive["calls"] += 1
+            if alive["calls"] > 2:
+                raise providers.ProviderUnavailable(
+                    "the judge at 127.0.0.1 could not be reached (refused)"
+                )
+            return json.dumps({"verdict": "benign", "confidence": 90, "evidence": "x"})
+
+        monkeypatch.setattr(module.LoopbackModel, "_exchange", exchange)
+        monkeypatch.setattr(
+            module.ModelServer, "answers", classmethod(lambda cls, url: alive["calls"] <= 2)
+        )
+        return run
+
+    def test_the_run_stops_non_zero_and_counts_only_what_was_judged(
+        self, falls_silent: Any
+    ) -> None:
+        assert falls_silent() == 3
+        summary = falls_silent.summary()
+        assert summary["usable_both"] == 2 and summary["unscored"] == 0 and summary["done"] == 2
+        rows = (
+            (falls_silent.out / "benign-2000" / "verdicts.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        )
+        assert len(rows) == 2 and all(json.loads(r)["verdict"] != "unscored" for r in rows)
+
+    def test_a_failed_call_while_the_server_answers_is_that_units_own_and_unscored(
+        self, run: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(run.module.ModelServer, "answers", classmethod(lambda cls, url: True))
+        run.answers["triage-m"] = "not json"
+        assert run() == 0
+        assert run.summary()["unscored"] > 0
+
+    def test_the_health_check_is_the_servers_own_route_on_the_same_host(self, run: Any) -> None:
+        assert (
+            run.module.ModelServer.health("http://127.0.0.1:8080/v1")
+            == "http://127.0.0.1:8080/health"
+        )
