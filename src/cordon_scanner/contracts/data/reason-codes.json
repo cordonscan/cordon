@@ -112,6 +112,16 @@
       "state": "active"
     },
     {
+      "code": "R206",
+      "name": "decision_withdrawn",
+      "group": "R2",
+      "title": "Decision withdrawn",
+      "severity": "medium",
+      "explanation": "an earlier decision about this subject contradicted itself when it was written and is withdrawn",
+      "overridable": false,
+      "state": "active"
+    },
+    {
       "code": "R300",
       "name": "unmeasured_content_rule",
       "group": "R3",
