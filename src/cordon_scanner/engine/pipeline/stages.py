@@ -28,7 +28,7 @@ from cordon_scanner.detect.registry import ComposerPluginHooks
 from cordon_scanner.engine.cache import CacheSignature
 from cordon_scanner.engine.closure import ImportClosure, StartupClosure
 from cordon_scanner.engine.pipeline.accumulator import Accumulator
-from cordon_scanner.engine.pipeline.ceilings import Ceilings
+from cordon_scanner.engine.pipeline.ceilings import Ceilings, JudgeAlone
 from cordon_scanner.engine.pipeline.constants import REPOSITORY_SCOPE
 from cordon_scanner.engine.pipeline.facts import CrossFileFlows, ScanFactsGathering, TreeFacts
 from cordon_scanner.engine.pipeline.graph import Graph
@@ -294,6 +294,7 @@ class ScanStages:
 
         acc.findings[:] = Ceilings.person_run_ceiling(acc.findings, units, ctx)
         acc.findings[:] = Ceilings.graded_by_what_it_does(acc.findings, ctx)
+        acc.findings[:] = JudgeAlone.holds(acc.findings, ctx)
 
         # Repository-scoped detectors. `RepositoryUnit` existed and nothing
         # produced one, so a detector asking about the repository rather than

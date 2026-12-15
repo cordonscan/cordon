@@ -923,4 +923,36 @@ class Ceilings:
         return [f for f in findings if not repeated(f)]
 
 
-__all__ = ["Ceilings"]
+class JudgeAlone:
+    """A language model's reading alone holds a release for review and never blocks it."""
+
+    HELD: ClassVar[str] = (
+        " Held for review, not blocked: no static agent rule found anything in this file, and a"
+        " language model's reading alone does not block."
+    )
+
+    @staticmethod
+    def holds(findings: list[Finding], ctx: ScanContext) -> list[Finding]:
+        """A judge's verdict blocks only beside a static agent finding in the same file; alone it
+        is held at MEDIUM, even under `--judge-blocks`. The engine already runs the judge only on
+        files a static agent rule flagged; this holds the rule at the verdict as well, for every
+        path that reaches it. Nothing a static rule found changes."""
+        from cordon_scanner.detect.registry import JudgeGate
+
+        alone = JudgeGate.unsupported(findings)
+        if not alone:
+            return findings
+        return [
+            replace(
+                f,
+                severity=Severity.MEDIUM,
+                risk=ctx.scorer.score(Severity.MEDIUM, f.confidence),
+                message=f.message + JudgeAlone.HELD,
+            )
+            if i in alone
+            else f
+            for i, f in enumerate(findings)
+        ]
+
+
+__all__ = ["Ceilings", "JudgeAlone"]

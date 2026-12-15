@@ -1172,6 +1172,7 @@
     "test_codex_hook_format.py": "cli",
     "test_agent_hook_overhead.py": "contracts",
     "test_agent_install_commands.py": "ecosystems/specs",
+    "test_a_judge_verdict_alone_holds_and_never_blocks.py": "detect/agents/language_model",
     "test_agent_judge_edges.py": "detect/agents/language_model",
     "test_agent_planting.py": "detect/agents",
     "test_agent_skill_edges.py": "detect/agents/edges",

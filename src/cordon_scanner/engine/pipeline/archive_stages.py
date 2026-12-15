@@ -34,7 +34,7 @@ from cordon_scanner.engine.entries import PackageEntries
 from cordon_scanner.engine.package_format import PackageFormat
 from cordon_scanner.engine.pipeline.accumulator import Accumulator
 from cordon_scanner.engine.pipeline.archives import ArchiveMembers
-from cordon_scanner.engine.pipeline.ceilings import Ceilings
+from cordon_scanner.engine.pipeline.ceilings import Ceilings, JudgeAlone
 from cordon_scanner.engine.pipeline.constants import (
     ARCHIVE_SLICE,
     DEPENDENCY_BUILD_FILENAMES,
@@ -754,6 +754,7 @@ class ArchiveStages:
     ) -> tuple[tuple[Dependency, ...], dict[str, Any]]:
         """The ceilings that need every finding, the image's and the graph's, and the package verdict."""
         acc.findings[:] = Ceilings.graded_by_what_it_does(acc.findings, ctx)
+        acc.findings[:] = JudgeAlone.holds(acc.findings, ctx)
         if image is not None:
             acc.findings[:] = Ceilings.image_start_ceiling(acc.findings, units)
             ctx = replace(ctx, image=image)
