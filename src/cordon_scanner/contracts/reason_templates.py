@@ -224,7 +224,12 @@ class ReasonTemplates:
         CodeTemplate(
             "R206",
             (),
-            (Variant((), "an earlier decision about this subject contradicted itself when it was written and is withdrawn"),),
+            (
+                Variant(
+                    (),
+                    "an earlier decision about this subject contradicted itself when it was written and is withdrawn",
+                ),
+            ),
         ),
         CodeTemplate(
             "R300",

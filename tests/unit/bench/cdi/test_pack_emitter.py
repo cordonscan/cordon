@@ -26,16 +26,17 @@ class Emitted:
         found = Distiller().distill(Evasion.first_window()).candidate
         assert found is not None
         return found
+
     @classmethod
     def header(cls, signed_on: date, rule_id: str = "LEARNED.NPM.7") -> dict:
         text = PackRenderer.render(cls.candidate(), rule_id, signed_on=signed_on)
         return RestrictedYamlParser._load_yaml_subset(text, source="emitted pack")["pack"]
 
-
     @classmethod
     def rule(cls, batch: str | None = "batch-one", rule_id: str = "LEARNED.NPM.7") -> dict:
         return RestrictedYamlParser._load_yaml_subset(
-            PackRenderer.render(cls.candidate(), rule_id, batch=batch, signed_on=SIGNED), source="emitted pack"
+            PackRenderer.render(cls.candidate(), rule_id, batch=batch, signed_on=SIGNED),
+            source="emitted pack",
         )["rules"][0]
 
 

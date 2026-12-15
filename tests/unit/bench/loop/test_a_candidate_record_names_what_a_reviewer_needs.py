@@ -55,14 +55,20 @@ class TestTheSchemaRequiresEachOne:
 
 
 class TestWhatTheFactoryBuilds:
-    @pytest.mark.parametrize("key", ("mechanism_addressed", "evidence", "provenance", "expected_gain", "scope", "cost"))
+    @pytest.mark.parametrize(
+        "key", ("mechanism_addressed", "evidence", "provenance", "expected_gain", "scope", "cost")
+    )
     def test_each_statement_is_a_non_empty_sentence(self, key: str) -> None:
         value = Kit.record()[key]
         assert isinstance(value, str) and value.strip()
 
     def test_the_look_alikes_are_a_non_empty_list_of_statements(self) -> None:
         look_alikes = Kit.record()["benign_lookalikes"]
-        assert isinstance(look_alikes, list) and look_alikes and all(isinstance(x, str) and x for x in look_alikes)
+        assert (
+            isinstance(look_alikes, list)
+            and look_alikes
+            and all(isinstance(x, str) and x for x in look_alikes)
+        )
 
     def test_the_datasets_are_a_list(self) -> None:
         assert isinstance(Kit.record()["datasets"], list)
@@ -74,4 +80,7 @@ class TestWhatTheFactoryBuilds:
     def test_a_rejection_keeps_all_of_them(self) -> None:
         rejected = CandidateFactory.reject(Kit.record(), "no gain on the adversarial set")
         assert all(key in rejected for key in WHAT_A_REVIEWER_NEEDS)
-        assert (rejected["status"], rejected["rejection_reason"]) == ("rejected", "no gain on the adversarial set")
+        assert (rejected["status"], rejected["rejection_reason"]) == (
+            "rejected",
+            "no gain on the adversarial set",
+        )

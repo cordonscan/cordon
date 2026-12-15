@@ -122,7 +122,9 @@ class TestTheIntervalNeverClaimsMoreThanTheData:
     def test_an_empty_side_is_the_whole_range_not_a_certain_zero(self):
         assert CombinedRun.interval(0, 0) == (0.0, 1.0)
 
-    @pytest.mark.parametrize("k, n", [(0, 1000), (1, 1000), (5, 997), (3, 600), (499, 500), (17, 4321)])
+    @pytest.mark.parametrize(
+        "k, n", [(0, 1000), (1, 1000), (5, 997), (3, 600), (499, 500), (17, 4321)]
+    )
     def test_each_bound_is_rounded_outward(self, k, n):
         low, high = CombinedRun.interval(k, n)
         exact_low, exact_high = self.exact(k, n)

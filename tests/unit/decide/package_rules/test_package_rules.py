@@ -357,7 +357,9 @@ class TestARenderedPackCarriesN:
             "train": {"families": 4, "legit_upper": 0.004, "legit_units": 1500, "legit_hits": 3},
             "confirm": {"families": 3, "legit_upper": 0.005, "legit_n": 1500, "legit_fires": 3},
         }
-        text = PackRenderer.render(candidate, "LEARNED.TEST.001", batch="batch-one", signed_on=date.today())
+        text = PackRenderer.render(
+            candidate, "LEARNED.TEST.001", batch="batch-one", signed_on=date.today()
+        )
         assert "n: 1500}" in text and "legit_rate: 0.002" in text and "families: 4" in text
 
 
@@ -374,7 +376,9 @@ class TestADistilledPredicateRendersToAPackThatFiresOnItsFixtureOnly:
     def rendered(self) -> str:
         from bench.cdi.distill import PackRenderer
 
-        return PackRenderer.render(self.CANDIDATE, "LEARNED.TEST.001", batch="batch-one", signed_on=date.today())
+        return PackRenderer.render(
+            self.CANDIDATE, "LEARNED.TEST.001", batch="batch-one", signed_on=date.today()
+        )
 
     def test_it_fires_on_the_fixture(self, tmp_path) -> None:
         result = PackageKit.scan(
