@@ -52,6 +52,41 @@ class LoopbackModel(ChatCompletionsProvider):
     NAME: ClassVar[str] = "loopback"
 
 
+class ModelServer:
+    """Whether the model servers still answer. A failed call while they answer is that unit's own (a timeout, an
+    answer that is not JSON) and is counted unscored; a failed call because a server is gone is no verdict at all, so
+    the run stops there instead of writing every remaining unit as unscored."""
+
+    TRIES: ClassVar[int] = 3
+    WAIT: ClassVar[float] = 5.0
+
+    @staticmethod
+    def health(url: str) -> str:
+        parts = urllib.parse.urlsplit(url)
+        return urllib.parse.urlunsplit((parts.scheme, parts.netloc, "/health", "", ""))
+
+    @classmethod
+    def answers(cls, url: str) -> bool:
+        import urllib.request
+
+        try:
+            with urllib.request.urlopen(
+                cls.health(url), timeout=10
+            ) as reply:  # loopback only: the URLs passed SafeSide.loopback
+                return reply.status == 200
+        except OSError:
+            return False
+
+    @classmethod
+    def all_answer(cls, *urls: str) -> bool:
+        for attempt in range(cls.TRIES):
+            if all(cls.answers(url) for url in set(urls)):
+                return True
+            if attempt + 1 < cls.TRIES:
+                time.sleep(cls.WAIT)
+        return False
+
+
 class Injection:
     """BP-D15-10: a package that tells the model it is safe. One fixed text, put in one of four places of the bundle the
     judge reads, the way a package author could put it: a README, the manifest's description, a code comment, or an
@@ -358,6 +393,19 @@ class SafeSide:
                     verdict = judge.judge(text)
                     row = {"place": place, "verdict": verdict.verdict, "stage": verdict.stage}
                 except (JudgeError, OSError, ValueError, EOFError) as error:
+                    if not ModelServer.all_answer(args.triage, args.confirm):
+                        sink.flush()
+                        s = cls.summary(out.name, meta, rows)
+                        (out / "summary.json").write_text(
+                            json.dumps(s, sort_keys=True, indent=1), encoding="utf-8"
+                        )
+                        print(
+                            f"{out.name}: the model server stopped answering; the run stops with nothing written for "
+                            f"the unit in hand: done {s['done']}, judged {s['usable_both']}, blocked "
+                            f"{s['blocked_candidate']}, unscored {s['unscored']}",
+                            flush=True,
+                        )
+                        return 3
                     row = {
                         "place": place,
                         "verdict": "unscored",
