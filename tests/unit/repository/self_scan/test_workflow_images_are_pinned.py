@@ -68,3 +68,16 @@ class TestEveryWorkflowImageIsPinnedByDigest:
         assert "--clamav tcp://127.0.0.1:3310" in step and "--fail-on high" in step
         assert "grep -q OPERATIONAL.CLAMAV.STATUS installed-scan.json" in step
         assert "! grep -q OPERATIONAL.CLAMAV.UNAVAILABLE installed-scan.json" in step
+
+    def test_every_scan_that_asks_for_clamav_fails_when_clamav_did_not_check_the_files(
+        self,
+    ) -> None:
+        text = (WORKFLOWS / "checks.yml").read_text(encoding="utf-8")
+        code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+        steps = [step for step in code.split("      - ") if "--clamav" in step]
+        assert len(steps) == 3
+        for step in steps:
+            report = re.search(r"--format json:(\S+)", step)
+            assert report, step[:80]
+            assert f"grep -q OPERATIONAL.CLAMAV.STATUS {report.group(1)}" in step
+            assert f"! grep -q OPERATIONAL.CLAMAV.UNAVAILABLE {report.group(1)}" in step
