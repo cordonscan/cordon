@@ -8,6 +8,8 @@ plugin shares with the extension and the matrix:
   the question goes to its standard input and a non-zero exit is an error, never a decision;
 * every key the plugin's parser reads (`state`, `reason_codes`, `explanation.summary`) is in the real command's answer on cases of the
   1,000-case matrix, with the values the decision function decided, so the plugin gets the same decision as M3 gave for those inputs.
+  All 1,000 cases go through the command's own entry point in this process; every 23rd (44 of them) also goes through a real
+  `python -m cordon_scanner decide --point ide` process, the boundary the plugin crosses.
 """
 
 from __future__ import annotations
@@ -48,6 +50,21 @@ class Plugin:
     def keys_read(cls) -> set[str]:
         return set(re.findall(r'get\("(\w+)"\)', cls.decision()))
 
+    @staticmethod
+    def read(answer: dict) -> tuple:
+        """What the plugin's parser takes out of an answer: the state, the reason codes and the explanation's summary."""
+        return (
+            answer.get("state"),
+            answer.get("reason_codes"),
+            (answer.get("explanation") or {}).get("summary"),
+        )
+
+    @staticmethod
+    def decided(index: int) -> tuple:
+        """The same three fields of the decision the decision function itself gave for case `index` at the ide point."""
+        expected = Matrix.ask(index, "ide").to_json()
+        return (expected["state"], expected["reason_codes"], expected["explanation"]["summary"])
+
 
 class TestTheCommandThePluginRuns:
     def test_it_is_the_command_the_extension_runs(self) -> None:
@@ -72,6 +89,17 @@ class TestTheCommandThePluginRuns:
 
 
 class TestTheAnswerThePluginGets:
+    def test_all_one_thousand_matrix_cases_give_the_plugin_the_decided_state_reasons_and_summary(
+        self,
+    ) -> None:
+        indexes = Matrix.indexes()
+        wrong = []
+        for index in indexes:
+            code, answer = Ask.run(Ask.question(index), "ide")
+            if code != 0 or Plugin.read(answer) != Plugin.decided(index):
+                wrong.append(index)
+        assert len(indexes) == 1000 and wrong == []
+
     def test_every_key_it_reads_is_in_the_real_answer_with_the_decided_value(self) -> None:
         indexes = Matrix.indexes()[::EVERY]
         wrong = []
@@ -85,18 +113,8 @@ class TestTheAnswerThePluginGets:
                 timeout=120,
                 check=False,
             )
-            expected = Matrix.ask(index, "ide").to_json()
             answer = json.loads(done.stdout) if done.returncode == 0 else {}
-            read = (
-                answer.get("state"),
-                answer.get("reason_codes"),
-                (answer.get("explanation") or {}).get("summary"),
-            )
-            if read != (
-                expected["state"],
-                expected["reason_codes"],
-                expected["explanation"]["summary"],
-            ):
+            if Plugin.read(answer) != Plugin.decided(index):
                 wrong.append(index)
         assert len(indexes) == 44 and wrong == []
 
