@@ -1549,6 +1549,8 @@ Record what a pipeline run built and used, by hash.
 │ --revision REVISION       the commit it ran on                             │
 │ --built NAME=PATH                                                          │
 │ --used NAME=PATH                                                           │
+│ --step STEP               the CI step that used the --used files, by its   │
+│                           own name (never guessed); one call for each step │
 │ --cloud-url CLOUD_URL                                                      │
 └────────────────────────────────────────────────────────────────────────────┘
 ```

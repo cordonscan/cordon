@@ -16,6 +16,11 @@ class CiRunCommand:
         run.add_argument("--revision", default="", help="the commit it ran on")
         run.add_argument("--built", action="append", default=[], metavar="NAME=PATH")
         run.add_argument("--used", action="append", default=[], metavar="NAME=PATH")
+        run.add_argument(
+            "--step",
+            default=None,
+            help="the CI step that used the --used files, by its own name (never guessed); one call for each step",
+        )
         run.add_argument("--cloud-url", default=None)
 
     @staticmethod
@@ -24,7 +29,9 @@ class CiRunCommand:
         from cordon_scanner.cloud.ci.ci_run import CiRunReport
 
         try:
-            body = CiRunReport.body(args.pipeline, args.run, args.built, args.used, args.revision)
+            body = CiRunReport.body(
+                args.pipeline, args.run, args.built, args.used, args.revision, args.step
+            )
             credentials = auth.CloudAuth.current(args.cloud_url)
             answer = CiRunReport.send(credentials, body)
         except CloudError as exc:

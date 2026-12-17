@@ -101,3 +101,102 @@ class TestWhatIsSent(Fixtures):
     def test_the_answer_is_the_data_the_cloud_returned(self, credentials):
         wire = Wire(200, {"data": {"recorded": False}})
         assert CiRunReport.send(credentials, {}, transport=wire) == {"recorded": False}
+
+
+class TestTheStepThatUsedTheFiles(Fixtures):
+    def test_a_step_is_sent_on_every_used_file_and_never_on_a_built_one(self, files):
+        body = CiRunReport.body(
+            "p",
+            "r",
+            [f"w={files['wheel']}"],
+            [f"l={files['lock']}", f"x={files['wheel']}"],
+            "",
+            "Install",
+        )
+        assert [a.get("step") for a in body["used"]] == ["Install", "Install"]
+        assert "step" not in body["built"][0]
+
+    def test_a_run_that_names_no_step_sends_none(self, files):
+        body = CiRunReport.body("p", "r", [], [f"l={files['lock']}"])
+        assert "step" not in body["used"][0]
+
+    def test_the_longest_step_is_taken(self, files):
+        body = CiRunReport.body("p", "r", [], [f"l={files['lock']}"], "", "s" * 120)
+        assert body["used"][0]["step"] == "s" * 120
+
+    @pytest.mark.parametrize(
+        "step", ["", "s" * 121, "a\nb", "a\tb", "bell\x07", "nul\x00", " padded", "padded "]
+    )
+    def test_a_step_the_cloud_would_refuse_is_refused_here_before_any_file_is_read(self, step):
+        with pytest.raises(CloudError, match="a step is 1 to 120 characters"):
+            CiRunReport.body("p", "r", [], ["/no/such/file"], "", step)
+
+    def test_a_step_with_no_used_files_is_refused(self, files):
+        with pytest.raises(CloudError, match="give the files with --used"):
+            CiRunReport.body("p", "r", [f"w={files['wheel']}"], [], "", "Install")
+
+    def test_the_step_travels_in_the_upload_and_the_content_does_not(self, files, credentials):
+        wire = Wire()
+        body = CiRunReport.body("p", "r", [], [f"l={files['lock']}"], "", "Install")
+        CiRunReport.send(credentials, body, transport=wire)
+        raw = wire.sent[0][3] or b""
+        assert json.loads(raw)["used"][0]["step"] == "Install" and MARKER not in raw
+
+
+class TestTheCommandTakesTheStep(Fixtures):
+    def test_the_step_flag_reaches_the_upload(self, files, credentials, monkeypatch, capsys):
+        import argparse
+
+        from cordon_scanner.cli.commands.account.ci_run import CiRunCommand
+        from cordon_scanner.cloud import auth
+
+        sent: list[dict[str, Any]] = []
+        monkeypatch.setattr(auth.CloudAuth, "current", staticmethod(lambda url: credentials))
+        monkeypatch.setattr(
+            CiRunReport,
+            "send",
+            staticmethod(lambda creds, body, **kw: sent.append(body) or {"recorded": True}),
+        )
+        parser = argparse.ArgumentParser()
+        CiRunCommand.add_parser(parser.add_subparsers())
+        args = parser.parse_args(
+            [
+                "ci-run",
+                "--pipeline",
+                "p",
+                "--run",
+                "r",
+                "--used",
+                f"l={files['lock']}",
+                "--step",
+                "Install",
+            ]
+        )
+        assert CiRunCommand.run(args) == 0
+        assert sent[0]["used"][0]["step"] == "Install"
+        capsys.readouterr()
+
+    def test_a_bad_step_exits_with_the_config_error_and_sends_nothing(
+        self, files, credentials, monkeypatch, capsys
+    ):
+        import argparse
+
+        from cordon_scanner.cli.commands.account.ci_run import CiRunCommand
+
+        parser = argparse.ArgumentParser()
+        CiRunCommand.add_parser(parser.add_subparsers())
+        args = parser.parse_args(
+            [
+                "ci-run",
+                "--pipeline",
+                "p",
+                "--run",
+                "r",
+                "--used",
+                f"l={files['lock']}",
+                "--step",
+                "a\nb",
+            ]
+        )
+        assert CiRunCommand.run(args) != 0
+        assert "a step is 1 to 120 characters" in capsys.readouterr().out

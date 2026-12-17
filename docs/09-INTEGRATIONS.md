@@ -111,6 +111,33 @@ the same ceiling.
 
 ---
 
+### Telling Cordon which step used a file
+
+`cordon-scanner ci-run` records what a pipeline run built and used, by hash. Add `--step` to say which
+CI step used the `--used` files. Cordon shows it as "was installed in the Install step" on the pipeline's
+run panel, and never guesses one: a run that sends no step is shown as "used by this run" and nothing more.
+A step is 1 to 120 characters with no control characters. One call names one step, so a run with several
+steps makes one call for each.
+
+GitHub Actions has no variable that holds a step's name, so write it where the step is:
+
+```yaml
+- name: Install
+  run: |
+    npm ci
+    cordon-scanner ci-run --pipeline release --run "$GITHUB_RUN_ID" \
+      --used package-lock.json --step "Install"
+```
+
+GitLab CI, where a job's name is `$CI_JOB_NAME`, and any other CI where the step has no variable, the same:
+
+```yaml
+install:
+  script:
+    - npm ci
+    - cordon-scanner ci-run --pipeline release --run "$CI_PIPELINE_ID" --used package-lock.json --step "$CI_JOB_NAME"
+```
+
 ### CI templates
 
 | Platform | Template | Upload identity | Closes findings when |

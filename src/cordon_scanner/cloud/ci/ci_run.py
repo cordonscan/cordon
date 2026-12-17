@@ -11,10 +11,24 @@ from cordon_scanner.cloud.auth import Credentials
 from cordon_scanner.cloud.transport import CloudTransport, Transport
 
 MAX_ARTIFACTS = 1000
+MAX_STEP = 120
 CHUNK = 1 << 20
 
 
 class CiRunReport:
+    @staticmethod
+    def step(name: str) -> str:
+        """The CI step that used the files, as the cloud takes it: 1 to 120 characters, no control characters, not
+        padded with spaces."""
+        if (
+            not name
+            or len(name) > MAX_STEP
+            or name != name.strip()
+            or any(ord(c) < 32 or ord(c) == 127 for c in name)
+        ):
+            raise CloudError(f"a step is 1 to {MAX_STEP} characters with no control characters")
+        return name
+
     @staticmethod
     def artifact(spec: str) -> dict[str, str]:
         """`NAME=PATH` becomes `{name, sha256}` of the file's bytes; a bare path is named by its file name."""
@@ -32,17 +46,26 @@ class CiRunReport:
 
     @staticmethod
     def body(
-        pipeline: str, run: str, built: list[str], used: list[str], revision: str = ""
+        pipeline: str,
+        run: str,
+        built: list[str],
+        used: list[str],
+        revision: str = "",
+        step: str | None = None,
     ) -> dict[str, Any]:
         if len(built) > MAX_ARTIFACTS or len(used) > MAX_ARTIFACTS:
             raise CloudError(
                 f"a run lists at most {MAX_ARTIFACTS} built and {MAX_ARTIFACTS} used files"
             )
+        named = CiRunReport.step(step) if step is not None else None
+        if named and not used:
+            raise CloudError("a step names what used the files; give the files with --used")
+        extra = {"step": named} if named else {}
         body: dict[str, Any] = {
             "pipeline": pipeline,
             "run": run,
             "built": [CiRunReport.artifact(spec) for spec in built],
-            "used": [CiRunReport.artifact(spec) for spec in used],
+            "used": [{**CiRunReport.artifact(spec), **extra} for spec in used],
         }
         if revision:
             body["revision"] = revision
