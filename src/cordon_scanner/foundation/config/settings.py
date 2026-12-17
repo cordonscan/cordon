@@ -425,7 +425,7 @@ class Config:
         # conditioned on the gate being non-empty, and the same untrusted file
         # controlled both -- so five lines re-opened the bug the fix was written
         # against, in the file the fix lives in.
-        policy = PolicyComparisons._stricter_policy(self.policy, Policy.default())
+        policy = PolicyComparisons.clamped_to_default(self.policy)
         if policy != self.policy:
             clamped.append("policy.fail_on")
         # And no gap accepted: the merge above keeps a side's acceptances where the other is
@@ -638,7 +638,13 @@ class Config:
             else None,
         )
 
-    def clamped_by(self, org: Config, constraints: OrgConstraints) -> Config:
+    def policy_loosened(self) -> tuple[tuple[str, str], ...]:
+        """`(field, value)` for each gate field a signed organisation policy set looser than the default."""
+        return PolicyComparisons.loosened_in(self.provenance)
+
+    def clamped_by(
+        self, org: Config, constraints: OrgConstraints, *, signed: bool = False
+    ) -> Config:
         """Apply the organisation ceiling to this repository configuration.
 
         Returns the clamped configuration, or raises
@@ -649,7 +655,12 @@ class Config:
         not, and there is then no signal anywhere that the two layers disagree.
         """
         self._check_against(constraints, org=org)
-        return self._merged_under(org, constraints)
+        merged = self._merged_under(org, constraints)
+        if not signed:
+            return merged
+        # Only a SIGNED organisation policy may set the gate looser than Cordon's default (PP-4).
+        policy, named = PolicyComparisons.signed_gate(self.policy, org.policy)
+        return replace(merged, policy=policy, provenance=(*merged.provenance, *named))
 
     def _check_against(self, constraints: OrgConstraints, *, org: Config | None = None) -> None:
         """Collect every conflict with a ceiling and raise once, naming all of them.

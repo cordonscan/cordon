@@ -17,6 +17,7 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from cordon_scanner.foundation.config.policy import EXPLOITED_RULES, UNREACHED, VulnerableGate
 from cordon_scanner.foundation.errors import ConfigError, ExitCode
 from cordon_scanner.foundation.formats.scanned_json import ScannedJson
 from cordon_scanner.foundation.models import (
@@ -184,7 +185,24 @@ class PolicyGate:
             return False
         if finding.confidence < policy.min_confidence_to_fail:
             return False
+        if finding.category is Category.VULNERABLE and not PolicyGate._vulnerable_counts(
+            finding, policy
+        ):
+            return False
         return policy.fail_on_severity is not None and finding.severity >= policy.fail_on_severity
+
+    @staticmethod
+    def _vulnerable_counts(finding: Finding, policy: Policy) -> bool:
+        """Whether a `vulnerable` finding may fail under `policy.fail_vulnerable_when`.
+
+        Checked after the category test: a policy that fails on the whole `vulnerable` category keeps doing so."""
+        gate = policy.fail_vulnerable_when
+        if gate is VulnerableGate.EXPLOITED:
+            return finding.rule_id in EXPLOITED_RULES
+        if gate is VulnerableGate.REACHABLE:
+            verdict = dict(finding.evidence.metadata).get("reachability")
+            return verdict not in UNREACHED
+        return True
 
     @classmethod
     def filter_for_reporting(cls, result: ScanResult, config: Config) -> ScanResult:

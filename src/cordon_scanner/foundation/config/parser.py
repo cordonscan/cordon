@@ -32,6 +32,7 @@ from cordon_scanner.foundation.config.policy import (
     LICENSE_UNKNOWN_ORDER,
     MIN_JUSTIFICATION_CHARS,
     Policy,
+    VulnerableGate,
 )
 from cordon_scanner.foundation.config.provenance import Provenance
 
@@ -74,6 +75,7 @@ _POLICY_KEYS = frozenset(
         "fail_on",
         "fail_on_incomplete",
         "min_confidence_to_fail",
+        "fail_vulnerable_when",
         "advisory_domains",
         "hardening",
         "max_major_drift",
@@ -340,6 +342,27 @@ class ConfigParser:
         return raw
 
     @staticmethod
+    def _vulnerable_gate(raw: dict[str, Any], source: str) -> VulnerableGate:
+        """`policy.fail_vulnerable_when`: which vulnerabilities may fail the gate (`any` when unsaid)."""
+        if "fail_vulnerable_when" not in raw:
+            return VulnerableGate.ANY
+        try:
+            return VulnerableGate(str(raw["fail_vulnerable_when"]))
+        except ValueError:
+            valid = ", ".join(str(v) for v in VulnerableGate)
+            raise ConfigError(
+                f"{source}: policy.fail_vulnerable_when must be one of: {valid}",
+                hint=f"got {raw['fail_vulnerable_when']!r}",
+            ) from None
+
+    @staticmethod
+    def _written_gate_fields(raw: dict[str, Any]) -> frozenset[str]:
+        """Which of the gate's fields the document wrote (`Policy.written`)."""
+        keys = {"fail_on_severity": "fail_on", "min_confidence_to_fail": "min_confidence_to_fail"}
+        keys["fail_vulnerable_when"] = "fail_vulnerable_when"
+        return frozenset(name for name, key in keys.items() if key in raw)
+
+    @staticmethod
     def _parse_policy(raw: Any, *, source: str) -> Policy:
         if not isinstance(raw, dict):
             raise ConfigError(f"{source}: `policy` must be a mapping")
@@ -358,6 +381,7 @@ class ConfigParser:
             except ValueError as exc:
                 raise ConfigError(f"{source}: policy: {exc}") from exc
 
+        vulnerable_gate = ConfigParser._vulnerable_gate(raw, source)
         advisory = DEFAULT_ADVISORY_DOMAINS
         if "advisory_domains" in raw:
             entries = raw["advisory_domains"]
@@ -408,6 +432,8 @@ class ConfigParser:
             fail_on_categories=frozenset(categories),
             fail_on_incomplete=bool(raw.get("fail_on_incomplete", False)),
             min_confidence_to_fail=min_conf,
+            fail_vulnerable_when=vulnerable_gate,
+            written=ConfigParser._written_gate_fields(raw),
             advisory_domains=advisory,
             hardening=bool(raw.get("hardening", False)),
             max_major_drift=drift,

@@ -5,6 +5,7 @@ what is added to it, then the baseline and VEX, and last the verdict, the report
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
 import sys
 import urllib.parse
@@ -20,6 +21,7 @@ from cordon_scanner.cli.commands.scan.suppression import ScanSuppression
 from cordon_scanner.cli.dependency_payload import DependencyPayload
 from cordon_scanner.cli.progress import TerminalProgress, TerminalText
 from cordon_scanner.engine.audit import AuditLog
+from cordon_scanner.foundation.config.policy import PolicyComparisons
 from cordon_scanner.foundation.errors import ConfigError, CordonError, ExitCode
 from cordon_scanner.foundation.models import Confidence, Severity
 from cordon_scanner.foundation.renames import Renamed
@@ -132,8 +134,16 @@ class ScanCommand:
         result = cls._scan(args, target, config, selected, source, progress)
         result = ScanSuppression.apply_baseline(args, result)
         result = ScanSuppression.apply_vex(args, result)
+        result = cls._mark_loosened(config, result)
         cls._queue_facts(config, result, cloud_bundle)
         return cls._finish(args, target, result, config, audit, notify, cloud_bundle)
+
+    @staticmethod
+    def _mark_loosened(config: Any, result: Any) -> Any:
+        """A gate weaker than Cordon's default says so in its own report (PP-4): each field the signed organisation
+        policy set looser, by name. A scan at the default gate reports as before."""
+        loosened = config.policy_loosened()
+        return dataclasses.replace(result, policy_loosened=loosened) if loosened else result
 
     @staticmethod
     def _queue_facts(config: Any, result: Any, bundle: Any = None) -> None:
@@ -265,6 +275,7 @@ class ScanCommand:
         from cordon_scanner.foundation.config.resolver import ConfigResolver
 
         cloud_bundle = None
+        signed_policy = None
         policy_path = args.policy
         if getattr(args, "cloud_policy", False):
             if args.policy:
@@ -272,15 +283,20 @@ class ScanCommand:
                     "--cloud-policy and --policy both name the organisation policy",
                     hint="Use one: the cloud bundle is the organisation policy when --cloud-policy is set.",
                 )
-            cloud_bundle, policy_path = OrganisationPolicy.fetch(args)
+            cloud_bundle, signed_policy = OrganisationPolicy.fetch(args)
 
         config = ConfigResolver.resolve(
             root=target if target.is_dir() else target.parent,
             config_path=args.config,
             policy_path=policy_path,
             allow_network=args.allow_network,
+            signed_policy=signed_policy,
             **overrides,
         )
+        looser = [p for p in config.provenance if p.source == PolicyComparisons.LOOSER_WORDS]
+        if looser and not getattr(args, "quiet", False):
+            for p in looser:
+                print(f"{PROGRAM}: {p.key} = {p.value}: {p.source}", file=sys.stderr)
         if cloud_bundle is not None and cloud_bundle.suppressions:
             config = OrganisationPolicy.add_suppressions(config, cloud_bundle.suppressions)
 
@@ -311,9 +327,15 @@ class ScanCommand:
                 policy = _replace(policy, hardening=True)
             if args.fail_on:
                 try:
-                    policy = _replace(policy, fail_on_severity=Severity.parse(args.fail_on))
+                    asked = Severity.parse(args.fail_on)
                 except ValueError as exc:
                     raise ConfigError(f"--fail-on: {exc}") from exc
+                policy = _replace(
+                    policy,
+                    fail_on_severity=PolicyComparisons.fail_on_flag(
+                        asked, policy.fail_on_severity, signed=signed_policy is not None
+                    ),
+                )
             if args.fail_on_incomplete:
                 policy = _replace(policy, fail_on_incomplete=True)
             config = config.with_overrides(policy=policy)

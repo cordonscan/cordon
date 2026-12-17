@@ -6,10 +6,13 @@ repository's own configuration may loosen.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import enum
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
+from cordon_scanner.foundation.config.provenance import Layer, Provenance
+from cordon_scanner.foundation.errors import ConfigError
 from cordon_scanner.foundation.models import (
     Category,
     Confidence,
@@ -94,6 +97,43 @@ DEFAULT_ADVISORY_DOMAINS = frozenset(
 no readable class attribute for the parser to fall back to."""
 
 
+class VulnerableGate(enum.StrEnum):
+    """Which `vulnerable` findings may fail the gate: every one, only those the code reaches, or only exploited ones.
+
+    Ordered from strictest to loosest, so merging two policies keeps the lower one. Only `vulnerable` findings are
+    narrowed: malware and every other category fail exactly as before.
+    """
+
+    ANY = "any"
+    REACHABLE = "reachable"
+    """A vulnerability fails unless `scan.reachability` found the code does not reach it. A finding with no
+    reachability verdict (the scan did not look, or could not tell) counts as reached: the gate fails closed."""
+    EXPLOITED = "exploited"
+    """Only a vulnerability whose CVE is on CISA's KEV catalogue or ENISA EUVD's exploited list fails."""
+
+    @property
+    def rank(self) -> int:
+        return list(VulnerableGate).index(self)
+
+    @staticmethod
+    def stricter(a: VulnerableGate, b: VulnerableGate) -> VulnerableGate:
+        return a if a.rank <= b.rank else b
+
+
+EXPLOITED_RULES: frozenset[str] = frozenset(
+    {"VULNERABLE.DEPENDENCY.EXPLOITED.001", "VULNERABLE.IMAGE.EXPLOITED.001"}
+)
+"""The rules a vulnerability is raised under when its CVE is known exploited (`detect/supply/advisories/findings.py`,
+`detect/supply/ospackages.py`). Named here because the decide layer does not import detectors; a test holds the two
+lists equal."""
+
+UNREACHED: frozenset[str] = frozenset(
+    {"not_imported", "type_only", "vulnerable_not_called", "called_unreached"}
+)
+"""The `reachability` verdicts (`detect/supply/reachability.py`) that say first-party code does not reach the
+vulnerable code. Every other verdict, and none at all, counts as reached."""
+
+
 @dataclass(frozen=True, slots=True)
 class Policy:
     """Failure policy: what turns findings into a non-zero exit.
@@ -110,6 +150,14 @@ class Policy:
     min_confidence_to_fail: Confidence = Confidence.MEDIUM
     """A low-confidence heuristic should surface for review, not stop a release.
     Without this floor, the noisiest rule in the pack sets the gate."""
+
+    fail_vulnerable_when: VulnerableGate = VulnerableGate.ANY
+    """Which `vulnerable` findings may fail: see `VulnerableGate`. The console's "Only when the finding is"."""
+
+    written: frozenset[str] = field(default=frozenset(), compare=False)
+    """Which of `GATE_FIELDS` the document this policy was read from actually wrote. Not part of equality: it says
+    where a value came from, not what the policy is. A signed organisation policy replaces Cordon's default for the
+    fields a repository did not write (`PolicyComparisons._under_signed`)."""
 
     advisory_domains: frozenset[ThreatDomain] = DEFAULT_ADVISORY_DOMAINS
     """Domains that are REPORTED in full and do not fail the build by default.
@@ -231,6 +279,7 @@ class Policy:
             "fail_on_categories": sorted(str(c) for c in self.fail_on_categories),
             "fail_on_incomplete": self.fail_on_incomplete,
             "min_confidence_to_fail": str(self.min_confidence_to_fail),
+            "fail_vulnerable_when": str(self.fail_vulnerable_when),
             "advisory_domains": sorted(str(d) for d in self.advisory_domains),
             "hardening": self.hardening,
             "max_major_drift": self.max_major_drift,
@@ -308,6 +357,118 @@ class PolicyComparisons:
             )
         return None
 
+    #: The failure gate's fields a SIGNED organisation policy may set looser than Cordon's default (lead ruling,
+    #: 2026-12-17). Nothing else can be lowered by anyone: the failing categories (malicious, suspicious), the
+    #: content-block rules and every other field keep the default as their floor.
+    GATE_FIELDS: tuple[str, ...] = (
+        "fail_on_severity",
+        "min_confidence_to_fail",
+        "fail_vulnerable_when",
+    )
+
+    #: What a scan says of a field a signed organisation policy set looser than the default.
+    LOOSER_WORDS = "set by the organisation policy, looser than Cordon's default"
+
+    @staticmethod
+    def _stricter_severity(a: Severity | None, b: Severity | None) -> Severity | None:
+        """The stricter of two severity gates: a lower severity, and any severity over none (no severity gate)."""
+        if a is None:
+            return b
+        if b is None:
+            return a
+        return min(a, b)
+
+    @classmethod
+    def _under_signed(cls, repo: Policy, org: Policy) -> Policy:
+        """The policy under a SIGNED organisation policy (the verified `--cloud-policy` bundle, never a file).
+
+        For the gate fields the organisation's value replaces Cordon's default as the floor, and a repository that
+        wrote one of them can only tighten it further. Every other field merges exactly as `_stricter_policy` does,
+        and the failing categories never drop below the default's: no organisation, repository or flag lowers
+        malicious or suspicious.
+        """
+        merged = cls._stricter_policy(repo, org)
+        severity = org.fail_on_severity
+        confidence = org.min_confidence_to_fail
+        vulnerable = org.fail_vulnerable_when
+        if "fail_on_severity" in repo.written:
+            severity = cls._stricter_severity(repo.fail_on_severity, severity)
+        if "min_confidence_to_fail" in repo.written:
+            confidence = min(repo.min_confidence_to_fail, confidence)
+        if "fail_vulnerable_when" in repo.written:
+            vulnerable = VulnerableGate.stricter(repo.fail_vulnerable_when, vulnerable)
+        return replace(
+            merged,
+            fail_on_severity=severity,
+            min_confidence_to_fail=confidence,
+            fail_vulnerable_when=vulnerable,
+            fail_on_categories=merged.fail_on_categories | Policy.default().fail_on_categories,
+        )
+
+    @classmethod
+    def fail_on_flag(cls, asked: Severity, current: Severity | None, *, signed: bool) -> Severity:
+        """The severity `scan --fail-on` sets. Under a signed organisation policy it may only tighten the gate in
+        force: a looser level is refused with the reason, never applied (lead ruling, 2026-12-17). Without one it
+        sets the level as it always has."""
+        if signed and cls._stricter_severity(asked, current) != asked:
+            raise ConfigError(
+                f"--fail-on {asked}: looser than the organisation policy's gate ({current}); "
+                "under a signed organisation policy the flag may only tighten it",
+            )
+        return asked
+
+    @classmethod
+    def clamped_to_default(cls, policy: Policy) -> Policy:
+        """A discovered repository file's policy, never weaker than Cordon's default. A gate field the clamp had to
+        change no longer counts as written: the file asked to loosen it, so under a signed organisation policy the
+        organisation's value stands for it rather than the default the clamp put there."""
+        clamped = cls._stricter_policy(policy, Policy.default())
+        kept = frozenset(
+            name for name in policy.written if getattr(clamped, name) == getattr(policy, name)
+        )
+        return replace(clamped, written=kept)
+
+    @classmethod
+    def signed_gate(cls, repo: Policy, org: Policy) -> tuple[Policy, tuple[Provenance, ...]]:
+        """The policy under a signed organisation policy, and a provenance record naming each gate field it leaves
+        looser than Cordon's default, with `LOOSER_WORDS`."""
+        policy = cls._under_signed(repo, org)
+        named = tuple(
+            Provenance(
+                key=f"policy.{name}",
+                value=str(getattr(policy, name)),
+                layer=Layer.ORG,
+                source=cls.LOOSER_WORDS,
+            )
+            for name in cls.looser_than_default(policy)
+        )
+        return policy, named
+
+    @classmethod
+    def loosened_in(cls, provenance: tuple[Provenance, ...]) -> tuple[tuple[str, str], ...]:
+        """`(field, value)` for each record `signed_gate` made: what a scan's report names."""
+        return tuple(
+            (p.key.removeprefix("policy."), str(p.value))
+            for p in provenance
+            if p.source == cls.LOOSER_WORDS
+        )
+
+    @classmethod
+    def looser_than_default(cls, policy: Policy) -> tuple[str, ...]:
+        """The gate fields `policy` sets looser than Cordon's default, in `GATE_FIELDS` order."""
+        default = Policy.default()
+        looser = []
+        if (
+            cls._stricter_severity(policy.fail_on_severity, default.fail_on_severity)
+            != policy.fail_on_severity
+        ):
+            looser.append("fail_on_severity")
+        if policy.min_confidence_to_fail > default.min_confidence_to_fail:
+            looser.append("min_confidence_to_fail")
+        if policy.fail_vulnerable_when.rank > default.fail_vulnerable_when.rank:
+            looser.append("fail_vulnerable_when")
+        return tuple(looser)
+
     @staticmethod
     def _stricter_policy(a: Policy, b: Policy) -> Policy:
         """Merge two failure policies, keeping the stricter of each field."""
@@ -322,6 +483,12 @@ class PolicyComparisons:
             fail_on_categories=a.fail_on_categories | b.fail_on_categories,
             fail_on_incomplete=a.fail_on_incomplete or b.fail_on_incomplete,
             min_confidence_to_fail=min(a.min_confidence_to_fail, b.min_confidence_to_fail),
+            fail_vulnerable_when=VulnerableGate.stricter(
+                a.fail_vulnerable_when, b.fail_vulnerable_when
+            ),
+            # Either side's written gate fields stay written, so a repository's tightening survives the merge with
+            # the default (`_withhold_untrusted_powers`) and still counts under a signed organisation policy.
+            written=a.written | b.written,
             # Intersection, because merging two policies must never end weaker
             # than either. A domain is advisory only if BOTH sides say so; an
             # organisation policy that blocks on infrastructure is not undone by

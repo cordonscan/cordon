@@ -519,6 +519,10 @@ class ScanResult:
     rulepack_version: str = "0.0.0"
     rulepack_hash: str = ""
     config_hash: str = ""
+    policy_loosened: tuple[tuple[str, str], ...] = ()
+    """`(field, value)` for each failure-gate field the SIGNED organisation policy set looser than Cordon's
+    default (`PolicyComparisons.looser_than_default`): a gate weaker than the default says so in its own report.
+    Written only when there is one, so every other report reads exactly as before."""
     intel: dict[str, Any] | None = None
     """How current the threat intel behind this scan was: its source, age and feed serial.
     See `intel/feed.IntelStatus`. None for a result built outside a scan."""
@@ -654,6 +658,20 @@ class ScanResult:
                 "sources": [{"path": p, "ecosystem": e, "source": s} for p, e, s in self.sources],
                 "findings": [f.to_dict() for f in self.findings],
             }
+            | (
+                {
+                    "policy_loosened": [
+                        {
+                            "field": f,
+                            "value": v,
+                            "why": "set by the organisation policy, looser than Cordon's default",
+                        }
+                        for f, v in self.policy_loosened
+                    ]
+                }
+                if self.policy_loosened
+                else {}
+            )
             | ({"image": self.image} if self.image is not None else {})
             | ({"verdict": self.verdict} if self.verdict is not None else {})
             | ({"target": self.target} if self.target is not None else {})

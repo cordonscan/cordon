@@ -37,8 +37,9 @@ class OrganisationPolicy:
         return int(ExitCode.CLEAN)
 
     @staticmethod
-    def fetch(args: argparse.Namespace) -> tuple[Any, str | None]:
-        """Fetch and verify the organisation's bundle; no bundle, no scan."""
+    def fetch(args: argparse.Namespace) -> tuple[Any, tuple[str, str] | None]:
+        """Fetch and verify the organisation's bundle; no bundle, no scan. Returns the bundle and its policy as
+        (YAML text, where it came from), or None when the bundle carries no policy."""
         from cordon_scanner.cloud import CloudError, auth, policy
         from cordon_scanner.intel.malware.feed import FeedClient
 
@@ -58,8 +59,14 @@ class OrganisationPolicy:
                 f"key {bundle.key_id}, {len(bundle.suppressions)} approved suppression(s))",
                 file=sys.stderr,
             )
-        path = policy.CloudPolicy.materialise(bundle)
-        return bundle, str(path) if path is not None else None
+        # Handed to the resolver in memory, never through a file: a file can be swapped between the check above
+        # and the read, and this text is the one source allowed to set the gate looser than Cordon's default.
+        if not bundle.policy_yaml.strip():
+            return bundle, None
+        return bundle, (
+            bundle.policy_yaml,
+            f"organisation policy v{bundle.version} (signed, key {bundle.key_id})",
+        )
 
     @staticmethod
     def add_suppressions(config: Any, suppressions: tuple[Any, ...]) -> Any:

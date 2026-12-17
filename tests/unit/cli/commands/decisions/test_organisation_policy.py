@@ -13,7 +13,9 @@ class TestTheBundle:
     def test_verbose_names_the_bundle_it_applies(self, monkeypatch, capsys) -> None:
         from cordon_scanner.cloud import auth, policy
 
-        bundle = SimpleNamespace(version=4, source="cache", key_id="k1", suppressions=("a", "b"))
+        bundle = SimpleNamespace(
+            version=4, source="cache", key_id="k1", suppressions=("a", "b"), policy_yaml=""
+        )
         monkeypatch.setattr(auth.CloudAuth, "current", staticmethod(lambda url: object()))
         monkeypatch.setattr(
             policy.CloudPolicy, "fetch", staticmethod(lambda creds, offline: bundle)
