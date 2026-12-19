@@ -422,8 +422,9 @@ class ScanOptions:
             help=(
                 "send the results to Cordon Cloud after the scan (K2: an in-toto statement "
                 "over the JSON results, signed keylessly with the CI identity when sigstore is "
-                f"installed). Needs `{PROGRAM} login` or a CI OIDC token. A failed upload is "
-                "reported and never changes the exit code"
+                f"installed). Needs a CI OIDC token or `{PROGRAM} login`; where the CI system has "
+                "no identity of its own, CORDON_UPLOAD_TOKEN (an upload token from Tokens and "
+                "keys). A failed upload is reported and never changes the exit code"
             ),
         )
         execution.add_argument(

@@ -206,9 +206,12 @@ Scan a directory, file or archive.
 │ --upload                  send the results to Cordon Cloud after the scan  │
 │                           (K2: an in-toto statement over the JSON results, │
 │                           signed keylessly with the CI identity when       │
-│                           sigstore is installed). Needs `cordon-scanner    │
-│                           login` or a CI OIDC token. A failed upload is    │
-│                           reported and never changes the exit code         │
+│                           sigstore is installed). Needs a CI OIDC token or │
+│                           `cordon-scanner login`; where the CI system has  │
+│                           no identity of its own, CORDON_UPLOAD_TOKEN (an  │
+│                           upload token from Tokens and keys). A failed     │
+│                           upload is reported and never changes the exit    │
+│                           code                                             │
 │ --cloud-policy            apply the organisation policy and approved       │
 │                           suppressions from Cordon Cloud, verified against │
 │                           the policy key pinned at sign-in. Replaces       │
@@ -1433,6 +1436,8 @@ Ask the decision function: JSON in, a decision out.
 │ --lock                    decide every artifact of a lock at the build     │
 │                           gate                                             │
 │ --release                 decide a release on its provenance               │
+│ --serve                   stay running: one question per line on standard  │
+│                           input, one answer per line on standard output    │
 │ --admission               answer a Kubernetes AdmissionReview: every image │
 │                           of the workload is decided                       │
 └────────────────────────────────────────────────────────────────────────────┘
