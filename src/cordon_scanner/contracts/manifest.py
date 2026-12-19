@@ -33,7 +33,7 @@ from cordon_scanner.contracts.reason_vectors import ReasonVectors
 from cordon_scanner.contracts.schemas import ContractSchemas
 
 #: Bump on any change to any contract file: a new schema, a new reason code, a changed part list.
-CONTRACTS_VERSION: Final = "1.9.0"
+CONTRACTS_VERSION: Final = "1.10.0"
 
 
 class ContractData:

@@ -1,5 +1,5 @@
 {
-  "contracts_version": "1.9.0",
+  "contracts_version": "1.10.0",
   "templates_version": 1,
   "limits": {
     "max_reasons": 101,
