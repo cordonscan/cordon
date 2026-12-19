@@ -1,9 +1,23 @@
 import { execFile } from "node:child_process";
 import * as os from "node:os";
 import * as vscode from "vscode";
-import { askDecision } from "./decide";
-import { actionFor, checkExtension, type Installed, messageFor, type Mode, newlyInstalled, outcomeOf } from "./installCheck";
-import { containedPath, parseReport, Severity, toDiagnostics } from "./findings";
+import { askDecision, DecideWorker } from "./decide";
+import {
+  actionFor,
+  checkExtension,
+  effectiveFailMode,
+  type Installed,
+  messageFor,
+  type Mode,
+  newlyInstalled,
+  outcomeOf,
+} from "./installCheck";
+import {
+  containedPath,
+  parseReport,
+  Severity,
+  toDiagnostics,
+} from "./findings";
 import { registerMcpServer } from "./mcp";
 
 const SEVERITY: Record<string, vscode.DiagnosticSeverity> = {
@@ -21,13 +35,19 @@ const GUIDE = "https://github.com/cordonscan/cordon#install";
 
 /** The scanner to run: read from the machine scope only, whatever a workspace's settings say. */
 function executable(): string {
-  return vscode.workspace.getConfiguration("cordon").inspect<string>("path")?.globalValue ?? "cordon-scanner";
+  return (
+    vscode.workspace.getConfiguration("cordon").inspect<string>("path")
+      ?.globalValue ?? "cordon-scanner"
+  );
 }
 
 export function activate(context: vscode.ExtensionContext): void {
   const diagnostics = vscode.languages.createDiagnosticCollection("cordon");
   const output = vscode.window.createOutputChannel("Cordon");
-  const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
+  const status = vscode.window.createStatusBarItem(
+    vscode.StatusBarAlignment.Left,
+    50,
+  );
   status.command = "cordon.scanWorkspace";
   context.subscriptions.push(diagnostics, output, status);
   watchInstalls(context, output);
@@ -54,18 +74,37 @@ export function activate(context: vscode.ExtensionContext): void {
     try {
       for (const folder of folders) {
         const root = folder.uri.fsPath;
-        const stdout = await run(executable(), ["scan", root, "--format", "json", "--quiet", "--no-color", "--offline"]);
+        const stdout = await run(executable(), [
+          "scan",
+          root,
+          "--format",
+          "json",
+          "--quiet",
+          "--no-color",
+          "--offline",
+        ]);
         const report = parseReport(stdout);
         const { located, general } = toDiagnostics(report, minimum);
         const byFile = new Map<string, vscode.Diagnostic[]>();
         for (const item of located) {
-          const range = new vscode.Range(item.line, item.column, item.line, Number.MAX_SAFE_INTEGER);
-          const diagnostic = new vscode.Diagnostic(range, item.message, SEVERITY[item.severity]);
+          const range = new vscode.Range(
+            item.line,
+            item.column,
+            item.line,
+            Number.MAX_SAFE_INTEGER,
+          );
+          const diagnostic = new vscode.Diagnostic(
+            range,
+            item.message,
+            SEVERITY[item.severity],
+          );
           diagnostic.source = "Cordon";
           diagnostic.code = item.code;
           const file = containedPath(root, item.path);
           if (file === null) {
-            output.appendLine(`[${item.severity}] ${item.code} ${item.path}: outside the workspace folder; not marked`);
+            output.appendLine(
+              `[${item.severity}] ${item.code} ${item.path}: outside the workspace folder; not marked`,
+            );
             continue;
           }
           byFile.set(file, [...(byFile.get(file) ?? []), diagnostic]);
@@ -74,10 +113,14 @@ export function activate(context: vscode.ExtensionContext): void {
           diagnostics.set(vscode.Uri.file(file), list);
         }
         for (const finding of general) {
-          output.appendLine(`[${finding.severity}] ${finding.rule_id} ${finding.location?.path ?? ""}: ${finding.message}`);
+          output.appendLine(
+            `[${finding.severity}] ${finding.rule_id} ${finding.location?.path ?? ""}: ${finding.message}`,
+          );
         }
         if (report.complete === false) {
-          output.appendLine(`${folder.name}: the scan was incomplete; see the operational findings above.`);
+          output.appendLine(
+            `${folder.name}: the scan was incomplete; see the operational findings above.`,
+          );
         }
         total += located.length + general.length;
       }
@@ -96,7 +139,11 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("cordon.scanWorkspace", scan),
     vscode.commands.registerCommand("cordon.clear", () => diagnostics.clear()),
     vscode.workspace.onDidSaveTextDocument(() => {
-      if (!vscode.workspace.getConfiguration("cordon").get<boolean>("scanOnSave", true)) {
+      if (
+        !vscode.workspace
+          .getConfiguration("cordon")
+          .get<boolean>("scanOnSave", true)
+      ) {
         return;
       }
       if (pending) {
@@ -105,8 +152,12 @@ export function activate(context: vscode.ExtensionContext): void {
       pending = setTimeout(() => void scan(), SAVE_DELAY_MS);
     }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => void scan()),
-    vscode.commands.registerCommand("cordon.showMcpConfig", () => showMcpConfig(output)),
-    vscode.commands.registerCommand("cordon.decide", () => decideFromFile(output)),
+    vscode.commands.registerCommand("cordon.showMcpConfig", () =>
+      showMcpConfig(output),
+    ),
+    vscode.commands.registerCommand("cordon.decide", () =>
+      decideFromFile(output),
+    ),
   );
 
   void installed().then((version) => {
@@ -121,7 +172,8 @@ export function activate(context: vscode.ExtensionContext): void {
         executable: executable(),
         enabled: settings.get<boolean>("mcp.enabled", true),
         // Machine scope only, as the executable is: a repository cannot turn the network on.
-        allowOnline: settings.inspect<boolean>("mcp.allowOnline")?.globalValue ?? false,
+        allowOnline:
+          settings.inspect<boolean>("mcp.allowOnline")?.globalValue ?? false,
         version: version.split(" ").pop() ?? "",
       };
     });
@@ -137,9 +189,14 @@ export function activate(context: vscode.ExtensionContext): void {
 /** `cordon-scanner --version`, or null when the scanner cannot be run. */
 function installed(): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile(executable(), ["--version"], { cwd: os.tmpdir(), timeout: 30_000 }, (error, stdout) => {
-      resolve(error ? null : stdout.trim() || null);
-    });
+    execFile(
+      executable(),
+      ["--version"],
+      { cwd: os.tmpdir(), timeout: 30_000 },
+      (error, stdout) => {
+        resolve(error ? null : stdout.trim() || null);
+      },
+    );
   });
 }
 
@@ -148,39 +205,93 @@ function installedNow(): Installed[] {
   return vscode.extensions.all.map((extension) => ({
     id: extension.id,
     path: extension.extensionPath,
-    version: String((extension.packageJSON as { version?: unknown } | undefined)?.version ?? ""),
+    version: String(
+      (extension.packageJSON as { version?: unknown } | undefined)?.version ??
+        "",
+    ),
   }));
 }
 
+const POLICY_FAIL_MODE = "cordon.policyIdeFailMode";
+
 /**
- * Checks each extension the moment it is installed: the scanner scans its unpacked folder offline, and one that does not
- * pass the gate, or cannot be checked, is uninstalled (`cordon.extensionInstalls`: block) or warned about (warn).
+ * Checks each extension the moment it is installed: the scanner's decision function is asked at the IDE point about its
+ * unpacked folder (read offline) under the policy this machine holds, and one the policy does not let in, or that cannot be
+ * checked and the policy's IDE fail mode is closed, is uninstalled (`cordon.extensionInstalls`: block) or warned about (warn).
  */
-function watchInstalls(context: vscode.ExtensionContext, output: vscode.OutputChannel): void {
+function watchInstalls(
+  context: vscode.ExtensionContext,
+  output: vscode.OutputChannel,
+): void {
   let known = new Set(installedNow().map((extension) => extension.id));
+  // One scanner worker for the editor's life, started on the first install and started again if it dies.
+  let held: { executable: string; worker: DecideWorker } | null = null;
+  const worker = (): DecideWorker => {
+    const path = executable();
+    if (held === null || held.executable !== path) {
+      held?.worker.dispose();
+      held = { executable: path, worker: new DecideWorker(path) };
+    }
+    return held.worker;
+  };
+  context.subscriptions.push({ dispose: () => held?.worker.dispose() });
+  if (
+    vscode.workspace.isTrusted &&
+    vscode.workspace
+      .getConfiguration("cordon")
+      .inspect<Mode>("extensionInstalls")?.globalValue !== "off"
+  ) {
+    void worker().warm();
+  }
   context.subscriptions.push(
     vscode.extensions.onDidChange(async () => {
       const now = installedNow();
       const added = newlyInstalled(known, now);
       known = new Set(now.map((extension) => extension.id));
-      const mode = vscode.workspace.getConfiguration("cordon").inspect<Mode>("extensionInstalls")?.globalValue ?? "block";
+      const mode =
+        vscode.workspace
+          .getConfiguration("cordon")
+          .inspect<Mode>("extensionInstalls")?.globalValue ?? "block";
       if (mode === "off") {
         return;
       }
+      const setting = vscode.workspace
+        .getConfiguration("cordon")
+        .inspect<string>("installFailMode")?.globalValue;
       for (const extension of added) {
-        const outcome = outcomeOf(await checkExtension(executable(), extension.path, INSTALL_CHECK_TIMEOUT_MS));
-        const action = actionFor(outcome, mode);
+        const decision = await checkExtension(
+          executable(),
+          extension,
+          INSTALL_CHECK_TIMEOUT_MS,
+          {},
+          worker().ask,
+        );
+        // The policy's own fail mode is kept from the last answer that said it, for the day no answer comes.
+        if (decision?.ideFailMode) {
+          void context.globalState.update(POLICY_FAIL_MODE, decision.ideFailMode);
+        }
+        const failMode = effectiveFailMode(
+          context.globalState.get<string>(POLICY_FAIL_MODE),
+          setting,
+        );
+        const outcome = outcomeOf(decision);
+        const action = actionFor(outcome, mode, failMode);
         if (action === "none") {
           continue;
         }
         if (action === "uninstall") {
           try {
-            await vscode.commands.executeCommand("workbench.extensions.uninstallExtension", extension.id);
+            await vscode.commands.executeCommand(
+              "workbench.extensions.uninstallExtension",
+              extension.id,
+            );
           } catch (error) {
-            output.appendLine(`could not uninstall ${extension.id}: ${String(error)}`);
+            output.appendLine(
+              `could not uninstall ${extension.id}: ${String(error)}`,
+            );
           }
         }
-        const text = messageFor(extension, outcome, action);
+        const text = messageFor(extension, decision, outcome, action);
         output.appendLine(text);
         void vscode.window.showErrorMessage(`Cordon: ${text}`);
       }
@@ -206,7 +317,10 @@ async function decideFromFile(output: vscode.OutputChannel): Promise<void> {
   if (!vscode.workspace.isTrusted) {
     return;
   }
-  const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { JSON: ["json"] } });
+  const picked = await vscode.window.showOpenDialog({
+    canSelectMany: false,
+    filters: { JSON: ["json"] },
+  });
   if (!picked || picked.length === 0) {
     return;
   }
@@ -214,8 +328,12 @@ async function decideFromFile(output: vscode.OutputChannel): Promise<void> {
     const bytes = await vscode.workspace.fs.readFile(picked[0]);
     const question: object = JSON.parse(Buffer.from(bytes).toString("utf8"));
     const decision = await askDecision(executable(), question);
-    output.appendLine(`decision ${decision.state} ${decision.reasonCodes.join(" ")} ${decision.summary}`);
-    void vscode.window.showInformationMessage(`Cordon: ${decision.state} (${decision.reasonCodes.join(", ")})`);
+    output.appendLine(
+      `decision ${decision.state} ${decision.reasonCodes.join(" ")} ${decision.summary}`,
+    );
+    void vscode.window.showInformationMessage(
+      `Cordon: ${decision.state} (${decision.reasonCodes.join(", ")})`,
+    );
   } catch (error) {
     output.appendLine(`could not ask for a decision: ${String(error)}`);
   }
@@ -223,11 +341,21 @@ async function decideFromFile(output: vscode.OutputChannel): Promise<void> {
 
 async function showMcpConfig(output: vscode.OutputChannel): Promise<void> {
   try {
-    const text = await run(executable(), ["mcp", "config", "--client", "vscode"]);
-    const document = await vscode.workspace.openTextDocument({ content: text, language: "jsonc" });
+    const text = await run(executable(), [
+      "mcp",
+      "config",
+      "--client",
+      "vscode",
+    ]);
+    const document = await vscode.workspace.openTextDocument({
+      content: text,
+      language: "jsonc",
+    });
     await vscode.window.showTextDocument(document);
   } catch (error) {
-    output.appendLine(`could not print the MCP configuration: ${String(error)}`);
+    output.appendLine(
+      `could not print the MCP configuration: ${String(error)}`,
+    );
   }
 }
 
@@ -236,15 +364,26 @@ function run(executable: string, args: string[]): Promise<string> {
     // `execFile`, never a shell: the folder path is an argument, not part of a command line.
     // Run from the system temp directory, never the workspace: on Windows a bare command name is
     // looked up in the working directory first, so a workspace could plant `cordon-scanner.exe`.
-    execFile(executable, args, { cwd: os.tmpdir(), timeout: SCAN_TIMEOUT_MS, maxBuffer: 256 * 1024 * 1024 }, (error, stdout, stderr) => {
-      // Exit 1 is "findings at or above the gate", which is a successful scan.
-      const code: unknown = error ? (error as { code?: unknown }).code : undefined;
-      if (error && code !== 1) {
-        reject(new Error(stderr.trim() || error.message));
-        return;
-      }
-      resolve(stdout);
-    });
+    execFile(
+      executable,
+      args,
+      {
+        cwd: os.tmpdir(),
+        timeout: SCAN_TIMEOUT_MS,
+        maxBuffer: 256 * 1024 * 1024,
+      },
+      (error, stdout, stderr) => {
+        // Exit 1 is "findings at or above the gate", which is a successful scan.
+        const code: unknown = error
+          ? (error as { code?: unknown }).code
+          : undefined;
+        if (error && code !== 1) {
+          reject(new Error(stderr.trim() || error.message));
+          return;
+        }
+        resolve(stdout);
+      },
+    );
   });
 }
 

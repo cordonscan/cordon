@@ -46,7 +46,14 @@
           "enum": ["block", "warn", "off"],
           "default": "block",
           "scope": "machine",
-          "description": "Check each extension as it is installed: block uninstalls one that does not pass Cordon's gate or cannot be checked, warn only says so, off does not check. Machine-scoped: a workspace cannot turn it off."
+          "description": "Check each extension as it is installed: block uninstalls one that Cordon's policy does not let in (or that cannot be checked while the policy's IDE fail mode is closed), warn only says so, off does not check. Machine-scoped: a workspace cannot turn it off."
+        },
+        "cordon.installFailMode": {
+          "type": "string",
+          "enum": ["policy", "closed"],
+          "default": "policy",
+          "scope": "machine",
+          "description": "When the decision for an installed extension cannot be had (the scanner is missing, timed out or failed): policy follows the organisation policy's IDE fail mode (closed when none was ever reported), closed always treats the extension as not passing. It can only make the policy stricter, never open it."
         },
         "cordon.scanOnSave": {
           "type": "boolean",
