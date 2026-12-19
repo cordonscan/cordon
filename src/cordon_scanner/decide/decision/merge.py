@@ -112,6 +112,9 @@ class DefaultsMerge:
                 strict,
                 who,
             ),
+            ide_fail=cls._ide_fail(
+                base.ide_fail, child.degrade.ide_fail if child.degrade else None, strict, who
+            ),
         )
 
     @staticmethod
@@ -146,6 +149,7 @@ class DefaultsMerge:
                 serve_last_allow_s=DefaultsMerge._shorter_window(
                     merged.serve_last_allow_s, other.serve_last_allow_s
                 ),
+                ide_fail=DefaultsMerge._closer(merged.ide_fail, other.ide_fail),
             )
         return merged
 
@@ -170,6 +174,27 @@ class DefaultsMerge:
                 f"which mandatory {who} allows"
             )
         return seconds
+
+    @staticmethod
+    def _ide_fail(base: str | None, stated: str | None, strict: bool, who: str) -> str | None:
+        """A child's IDE fail mode over its parents': under a mandatory parent it may close what is open, never open what is closed."""
+        if stated is None:
+            return base
+        inherited = "closed" if base is None else base
+        if strict and stated == "open" and inherited == "closed":
+            raise PolicyError(
+                f"defaults.degrade.ide_fail: open is looser than the closed which mandatory {who} sets"
+            )
+        return stated
+
+    @staticmethod
+    def _closer(left: str | None, right: str | None) -> str | None:
+        """The stricter of two parents' IDE fail modes: open only when both are open (not stated is closed)."""
+        return (
+            "open"
+            if left == "open" and right == "open"
+            else (None if left is None and right is None else "closed")
+        )
 
     @staticmethod
     def _smaller(left: int | None, right: int | None) -> int | None:

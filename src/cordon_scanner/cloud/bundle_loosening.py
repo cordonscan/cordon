@@ -163,6 +163,8 @@ class Loosening:
             out.add("default:warn_until_measured")
         if new.serve_last_allow_seconds() > old.serve_last_allow_seconds():
             out.add("default:serve_last_allow")
+        if new.ide_fail_mode() == "open" and old.ide_fail_mode() == "closed":
+            out.add("default:ide_fail")
         return out
 
     @staticmethod

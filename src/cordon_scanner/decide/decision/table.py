@@ -39,7 +39,17 @@ class Defaults(JsonRecord):
     serve_last_allow_s: int | None = None
     """How long an earlier ALLOW may stand in for a decision held back by facts that cannot be had; None is the library's 24 hours."""
 
+    ide_fail: str | None = None
+    """What the IDE point does when the decision cannot be had: `closed` or `open`; None is closed."""
+
+    IDE_FAIL: ClassVar[tuple[str, ...]] = ("closed", "open")
+
+    def ide_fail_mode(self) -> str:
+        return "closed" if self.ide_fail is None else self.ide_fail
+
     def __post_init__(self) -> None:
+        if self.ide_fail is not None:
+            Checks.one_of("Defaults", "ide_fail", self.ide_fail, self.IDE_FAIL)
         if "*" not in self.on_incomplete:
             raise PolicyError("defaults.on_incomplete: needs a `*` entry")
         for environment, level in self.on_incomplete.items():
