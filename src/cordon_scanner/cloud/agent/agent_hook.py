@@ -226,6 +226,15 @@ class AgentHook:
     DENIED: ClassVar[tuple[str, ...]] = ("BLOCK", "REVIEW")
 
     @staticmethod
+    def _platform_holds_the_facts(runtime: CordonRuntime, outcome: Outcome) -> bool:
+        """Whether the policy reads a fact only the platform holds (when the publisher was first seen, from its registry
+        facts: R502) and this decision was made on the device without it. The device has no registry facts, so it asks
+        the platform; offline the fact stays missing evidence, never an established publisher."""
+        from cordon_scanner.decide.decision.pipeline import Completeness
+
+        return "cloud" not in outcome.ran and Completeness.reads_provenance(runtime.policy)
+
+    @staticmethod
     def answer(permission: str, reason: str = "") -> dict[str, Any]:
         """Claude Code's `PreToolUse` output: `allow`, or `deny` with the reason the agent shows."""
         body: dict[str, Any] = {"hookEventName": "PreToolUse", "permissionDecision": permission}
@@ -256,7 +265,9 @@ class AgentHook:
         if call is None:
             return cls.answer("allow")
         outcome = cls._ask(runtime, call, clock, environment, scope_path, online=False)
-        if outcome.decision.state in cls.DENIED and retry_online:
+        if retry_online and (
+            outcome.decision.state in cls.DENIED or cls._platform_holds_the_facts(runtime, outcome)
+        ):
             outcome = cls._ask(runtime, call, clock, environment, scope_path, online=True)
         decision = outcome.decision
         HookObservations.record(store, hook_input, outcome, clock)
