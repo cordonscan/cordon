@@ -32,6 +32,12 @@ class CordonConfigurable : BoundConfigurable("Cordon") {
                     { values.extensionInstalls = it ?: "block" },
                 ).comment("block raises an error with one click to disable it, warn a warning, off does not check. Kept with the IDE.")
             }
+            row("When the decision cannot be had:") {
+                comboBox(listOf("policy", "closed")).bindItem(
+                    { values.installFailMode },
+                    { values.installFailMode = it ?: "policy" },
+                ).comment("policy follows the organisation policy's IDE fail mode (closed when none was reported); closed always treats the plugin as not passing. It can only make the policy stricter. Kept with the IDE.")
+            }
         }
     }
 }

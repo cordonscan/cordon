@@ -10,8 +10,9 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.options.ShowSettingsUtil
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Checks each plugin as it is installed: the scanner scans its folder offline, and one that does not pass the gate,
- * or cannot be checked, is reported. The platform gives a plugin no public way to disable another (every route is
+/** Checks each plugin as it is installed: the scanner's decision function is asked at the IDE point about its folder (read
+ * offline) under the policy this machine holds, and one the policy does not let in, or that cannot be checked while the fail
+ * mode is closed, is reported. The platform gives a plugin no public way to disable another (every route is
  * internal API, refused by the Plugin Verifier), so block mode raises an error with one click to the Plugins page to
  * disable it; warn mode raises a warning. */
 object PluginInstallWatch : PluginStateListener {
@@ -19,7 +20,23 @@ object PluginInstallWatch : PluginStateListener {
 
     /** Registers the watch once per IDE, however many projects open. */
     fun register() {
-        if (registered.compareAndSet(false, true)) PluginInstaller.addStateListener(this)
+        if (registered.compareAndSet(false, true)) {
+            PluginInstaller.addStateListener(this)
+            if (InstallCheck.modeOf(CordonSettings.get().extensionInstalls) != InstallCheck.Mode.OFF) {
+                ApplicationManager.getApplication().executeOnPooledThread { warm() }
+            }
+        }
+    }
+
+    /** The scanner worker started and warmed before the first install, with one question about a small folder. */
+    private fun warm() {
+        val folder = java.nio.file.Files.createTempDirectory("cordon-warm-").toFile()
+        try {
+            java.io.File(folder, "index.js").writeText("// warm-up\n")
+            Scanner.worker(CordonSettings.get().executable).warm(folder)
+        } finally {
+            folder.deleteRecursively()
+        }
     }
 
     override fun install(descriptor: IdeaPluginDescriptor) {
@@ -32,10 +49,15 @@ object PluginInstallWatch : PluginStateListener {
 
     private fun check(descriptor: IdeaPluginDescriptor, mode: InstallCheck.Mode) {
         val folder = descriptor.pluginPath?.toString() ?: return
-        val outcome = InstallCheck.outcomeOf(Scanner.check(CordonSettings.get().executable, folder))
-        val action = InstallCheck.actionFor(outcome, mode)
+        val id = descriptor.pluginId.idString
+        val decision = Scanner.checkInstall(CordonSettings.get().executable, id, folder)
+        val outcome = InstallCheck.outcomeOf(decision)
+        val settings = CordonSettings.get()
+        // The policy's own fail mode is kept from the last answer that said it, for the day no answer comes.
+        if (decision != null && decision.ideFailMode.isNotEmpty()) settings.policyIdeFailMode = decision.ideFailMode
+        val action = InstallCheck.actionFor(outcome, mode, InstallCheck.failModeOf(settings.policyIdeFailMode, settings.installFailMode))
         if (action == InstallCheck.Action.NONE) return
-        val text = InstallCheck.message(descriptor.pluginId.idString, descriptor.version ?: "", outcome, action)
+        val text = InstallCheck.message(id, descriptor.version ?: "", decision, outcome, action)
         val type = if (action == InstallCheck.Action.DISABLE) NotificationType.ERROR else NotificationType.WARNING
         NotificationGroupManager.getInstance().getNotificationGroup("Cordon")
             .createNotification("Cordon: $text", type)

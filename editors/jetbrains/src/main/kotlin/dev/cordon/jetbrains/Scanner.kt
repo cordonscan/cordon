@@ -47,12 +47,27 @@ object Scanner {
         return ReportParser.parse(out.stdout)
     }
 
-    /** The install check's scan of one plugin folder: the scanner's exit code, or null when it could not run or ran
-     * out of time (`InstallCheck.outcomeOf` reads it). */
-    fun check(executable: String, folder: String): Int? = try {
-        val out = CapturingProcessHandler(command(executable, *InstallCheck.args(folder).toTypedArray()))
-            .runProcess(INSTALL_CHECK_TIMEOUT_MS)
-        if (out.isTimeout || out.isCancelled) null else out.exitCode
+    private var held: Pair<String, DecideWorker>? = null
+
+    /** The one scanner worker of this IDE, for the executable now set: started on the first question and again if it dies. */
+    @Synchronized
+    fun worker(executable: String): DecideWorker {
+        val current = held
+        if (current != null && current.first == executable) return current.second
+        current?.second?.stop()
+        val fresh = DecideWorker { command(executable, *DecisionParser.args("ide").toTypedArray(), "--serve").createProcess() }
+        held = executable to fresh
+        return fresh
+    }
+
+    /** The install check of one plugin: the decision function asked at the IDE point about its folder, through the long-lived
+     * worker, or null when no answer came (the scanner could not run, ran out of time or said something that is not a decision).
+     * `extra` is anything else the caller already has for the question. */
+    fun checkInstall(executable: String, id: String, folder: String, extra: com.google.gson.JsonObject = com.google.gson.JsonObject()): Decision? =
+        checkInstall(worker(executable), id, folder, extra)
+
+    fun checkInstall(worker: DecideWorker, id: String, folder: String, extra: com.google.gson.JsonObject = com.google.gson.JsonObject()): Decision? = try {
+        worker.ask(InstallCheck.question(id, folder, extra), INSTALL_CHECK_TIMEOUT_MS.toLong())
     } catch (_: Exception) {
         null
     }
@@ -67,7 +82,7 @@ object Scanner {
 
     /** Ask the scanner's decision function from the IDE point: the question (policy, artifact, evidence,
      * clock, context) goes to its standard input as JSON, the decision comes back on standard output. */
-    fun decide(executable: String, question: String, point: String = "ide"): Decision {
+    fun decide(executable: String, question: String, point: String = "ide", timeoutMs: Int = SHORT_TIMEOUT_MS): Decision {
         val line = command(executable, *DecisionParser.args(point).toTypedArray())
         val process = line.createProcess()
         // A scanner that exits without reading the question closes the pipe: its exit code says why.
@@ -75,7 +90,7 @@ object Scanner {
             process.outputStream.use { it.write(question.toByteArray(StandardCharsets.UTF_8)) }
         } catch (_: java.io.IOException) {
         }
-        val out = CapturingProcessHandler(process, StandardCharsets.UTF_8, line.commandLineString).runProcess(SHORT_TIMEOUT_MS)
+        val out = CapturingProcessHandler(process, StandardCharsets.UTF_8, line.commandLineString).runProcess(timeoutMs)
         if (out.isTimeout) throw ScannerException("the decision passed its deadline")
         if (out.exitCode != 0) throw ScannerException(out.stderr.trim().ifEmpty { "cordon-scanner exited with ${out.exitCode}" })
         return DecisionParser.parse(out.stdout)
