@@ -2370,6 +2370,7 @@
     "test_untrusted_parse.py": "analysis/python",
     "test_upload_lockfile_integrity.py": "cloud/agent",
     "test_upload_parents.py": "cloud/agent",
+    "test_upload_token.py": "cloud/auth",
     "test_upstream_advisories.py": "intel/advisories",
     "test_upstream_port.py": "intel/ports",
     "test_upstream_records.py": "ecosystems",

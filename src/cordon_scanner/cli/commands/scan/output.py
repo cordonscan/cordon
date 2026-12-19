@@ -31,7 +31,7 @@ class ScanOutput:
         from cordon_scanner.cloud import CloudError, auth, results
 
         try:
-            credentials = auth.CloudAuth.current(args.cloud_url)
+            credentials = auth.CloudAuth.for_upload(args.cloud_url)
             ambient = auth.CloudAuth.ambient_identity_token()
             # A token for Sigstore's own audience, when the pipeline minted one (GitLab, CircleCI,
             # Buildkite); otherwise sigstore asks the CI for one itself (GitHub Actions).

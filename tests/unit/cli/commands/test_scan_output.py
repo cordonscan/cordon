@@ -30,7 +30,7 @@ class TestUpload:
         def broken(url: object) -> None:
             raise RuntimeError("no key")
 
-        monkeypatch.setattr(auth.CloudAuth, "current", staticmethod(broken))
+        monkeypatch.setattr(auth.CloudAuth, "for_upload", staticmethod(broken))
         args = argparse.Namespace(cloud_url=None, quiet=False)
         assert ScanOutput.upload(args, Output.result(tmp_path), object(), tmp_path) is None
         assert "upload failed while signing: RuntimeError" in capsys.readouterr().err

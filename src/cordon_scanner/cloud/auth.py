@@ -42,15 +42,21 @@ SCOPES: Final = "scans:write policy:read"
 CREDENTIALS_NAME: Final = "credentials.json"
 KEYCHAIN_SERVICE: Final = "cordon-scanner"
 REFRESH_MARGIN_SECONDS: Final = 60
+UPLOAD_TOKEN_VARIABLE: Final = "CORDON_UPLOAD_TOKEN"  # noqa: S105 - the variable's name, never a value
+"""A pipeline that cannot present its own identity uploads with this (AUTH-6), read from the environment only."""
+ORGANISATION_VARIABLE: Final = "CORDON_ORGANIZATION"
+UPLOAD_TOKEN_REFUSED: Final = (
+    "the upload token was refused or has ended; make a new one in Tokens and keys"  # noqa: S105 - a sentence
+)
 
 
 @dataclass
 class Credentials:
     url: str
     org: str
-    access_token: str
+    access_token: str = field(repr=False)
     expires_at: float
-    refresh_token: str = ""
+    refresh_token: str = field(default="", repr=False)
     subject: str = ""
     """Who signed in, as the cloud named them: an email for a person, a repository for CI."""
     policy_keys: dict[str, str] = field(default_factory=dict)
@@ -59,6 +65,9 @@ class Credentials:
     """Whether the keys came from somewhere the cloud cannot change: pinned at a first sign-in on this
     machine, or set by the customer in `CORDON_POLICY_KEYS`. False only for a CI exchange with no
     such variable, where the keys arrived with the very token they would be checking."""
+    upload_only: bool = False
+    """An upload token (`CORDON_UPLOAD_TOKEN`, AUTH-6): it uploads scans and is never refreshed, saved or used for
+    anything else."""
 
     def expired(self, now: float) -> bool:
         return now >= self.expires_at - REFRESH_MARGIN_SECONDS
@@ -413,6 +422,40 @@ class CloudAuth:
             )
         return CloudAuth._credentials_from(
             credentials.url, response.body, clock(), previous=credentials
+        )
+
+    @staticmethod
+    def for_upload(
+        url: str | None = None,
+        *,
+        environ: dict[str, str] | None = None,
+        transport: Transport | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> Credentials:
+        """The credential an upload uses: `current`'s (CI's own identity, then the stored sign-in), and only when there is
+        neither, the pipeline's upload token (`CORDON_UPLOAD_TOKEN`) for the organisation `CORDON_ORGANIZATION` names.
+        The token is read from the environment, here and nowhere else, and goes only to the configured API."""
+        env = dict(os.environ) if environ is None else environ
+        token = (env.get(UPLOAD_TOKEN_VARIABLE) or "").strip()
+        if (
+            not token
+            or CloudAuth.ambient_identity_token(environ, transport=transport) is not None
+            or CloudAuth.load() is not None
+        ):
+            return CloudAuth.current(url, environ=environ, transport=transport, clock=clock)
+        org = (env.get(ORGANISATION_VARIABLE) or "").strip()
+        if not ORG_NAME.fullmatch(org):
+            raise CloudError(
+                f"{UPLOAD_TOKEN_VARIABLE} uploads for the organisation {ORGANISATION_VARIABLE} names: "
+                "set it to your organisation's name in Cordon"
+            )
+        return Credentials(
+            url=CloudEndpoint.base_url(url),
+            org=org,
+            access_token=token,
+            expires_at=float("inf"),
+            subject="upload token",
+            upload_only=True,
         )
 
     @staticmethod

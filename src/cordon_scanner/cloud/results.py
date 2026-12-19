@@ -282,6 +282,10 @@ class SignedResults:
             token=credentials.access_token,
             transport=transport,
         )
+        if getattr(credentials, "upload_only", False) and response.status in (401, 403):
+            from cordon_scanner.cloud.auth import UPLOAD_TOKEN_REFUSED
+
+            raise CloudError(UPLOAD_TOKEN_REFUSED)
         if response.status not in (200, 201, 202):
             raise CloudError(f"the upload was refused: {CloudTransport.error_text(response)}")
         return Receipt(
