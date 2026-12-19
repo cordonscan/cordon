@@ -10,7 +10,7 @@ import java.io.File
 class DecideWorkerTest {
     /** A fake `decide --serve` (a shell script): one answer per line, naming the question's extension and its own pid; the words
      * die.now, hang.now, bad.line and err.line make it exit, say nothing, say what is not JSON, and say an error. */
-    private fun fake(): DecideWorker {
+    private fun fake(started: MutableList<Process> = mutableListOf()): DecideWorker {
         val script = File.createTempFile("cordon-fake-worker", ".sh")
         script.deleteOnExit()
         script.writeText(
@@ -31,7 +31,7 @@ class DecideWorkerTest {
         )
         script.setExecutable(true)
         assumeTrue(File("/bin/sh").exists())
-        return DecideWorker { ProcessBuilder(script.path).redirectErrorStream(false).start() }
+        return DecideWorker { ProcessBuilder(script.path).redirectErrorStream(false).start().also { started.add(it) } }
     }
 
     private fun q(id: String) = InstallCheck.question(id, "/x")
@@ -83,6 +83,26 @@ class DecideWorkerTest {
             assertEquals(2, worker.started)
         } finally {
             worker.stop()
+        }
+    }
+
+    @Test
+    fun aHungWorkerIsKilledNotLeftRunningAndAStoppedWorkerIsKilledToo() {
+        val processes = mutableListOf<Process>()
+        val worker = fake(processes)
+        try {
+            try {
+                worker.ask(q("hang.now"), 300)
+                fail("expected a refusal")
+            } catch (_: Scanner.ScannerException) {
+            }
+            assertTrue("the hung worker is still running", processes[0].waitFor(5, java.util.concurrent.TimeUnit.SECONDS))
+            worker.ask(q("a.one"), 10_000)
+            worker.stop()
+            assertTrue("the stopped worker is still running", processes[1].waitFor(5, java.util.concurrent.TimeUnit.SECONDS))
+        } finally {
+            worker.stop()
+            processes.forEach { it.destroyForcibly() }
         }
     }
 
