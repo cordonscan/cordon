@@ -499,6 +499,22 @@
       "sentence": null
     },
     {
+      "code": "R207",
+      "params": {},
+      "locations": [],
+      "sentence": "no advisory data was available"
+    },
+    {
+      "code": "R207",
+      "params": {
+        "note": "free text"
+      },
+      "locations": [
+        "R207.note"
+      ],
+      "sentence": null
+    },
+    {
       "code": "R300",
       "params": {
         "ecosystem": "npm"

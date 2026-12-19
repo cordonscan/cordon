@@ -162,10 +162,13 @@ class LegacyBridge:
             for rule, path in result.content_gaps
             if not any(SuppressionMatcher.covers(rule, path, gap) for gap in accepted)
         )
+        # `complete` is about the content: advisory data that was not there (an offline check) is said in its own
+        # reason (R207), not as a scan that did not complete, so `on_incomplete` does not apply to it.
         return EvidenceSet(
             findings=tuple(cls.fact(item) for item in result.active),
             gaps=gaps,
-            complete=result.complete,
+            complete=result.complete or (result.content_complete and not result.advisory_complete),
+            advisory_gap=True if not result.advisory_complete else None,
         )
 
     @classmethod

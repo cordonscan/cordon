@@ -141,6 +141,7 @@ class TestEvidence:
         key = base.analysis_sha256()
         assert EvidenceSet(findings=(finding("A.1", line=2),)).analysis_sha256() != key
         assert EvidenceSet(findings=base.findings, complete=False).analysis_sha256() != key
+        assert EvidenceSet(findings=base.findings, advisory_gap=True).analysis_sha256() != key
         assert (
             EvidenceSet(
                 findings=base.findings, gaps=(GapFact("SUSPECT.SOURCE.UNPARSED_RUNNING.001"),)

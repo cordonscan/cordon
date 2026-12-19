@@ -10,6 +10,7 @@
  "R204": "scan_incomplete",
  "R205": "provenance_unverifiable",
  "R206": "decision_withdrawn",
+ "R207": "advisory_data_absent",
  "R300": "unmeasured_content_rule",
  "R400": "malicious_behaviour",
  "R401": "suspicious_behaviour",

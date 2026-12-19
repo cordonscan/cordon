@@ -122,6 +122,16 @@
       "state": "active"
     },
     {
+      "code": "R207",
+      "name": "advisory_data_absent",
+      "group": "R2",
+      "title": "No advisory data",
+      "severity": "low",
+      "explanation": "no advisory data was available",
+      "overridable": false,
+      "state": "active"
+    },
+    {
       "code": "R300",
       "name": "unmeasured_content_rule",
       "group": "R3",

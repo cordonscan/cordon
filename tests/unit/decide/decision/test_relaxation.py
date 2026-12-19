@@ -97,6 +97,13 @@ class TestTheRecordNamesTheRelaxation:
 
 
 class TestNothingIsRecordedWhereNothingWasRelaxed:
+    def test_no_advisory_data_is_said_but_relaxes_nothing(self) -> None:
+        """R207 is a fixed warning, not a fail-closed default a policy relaxed: no `on_incomplete` decided it."""
+        decision = Kit.decide({"on_incomplete": {"*": "block"}}, EvidenceSet(advisory_gap=True))
+        assert decision.state == "ALLOW"
+        assert "R207" in decision.reason_codes
+        assert decision.relaxations is None
+
     def test_the_default_block_records_no_relaxation_and_blocks(self) -> None:
         decision = Kit.decide({}, EvidenceSet(complete=False))
         assert decision.state == "BLOCK"

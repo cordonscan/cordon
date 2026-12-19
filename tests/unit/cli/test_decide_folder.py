@@ -291,6 +291,87 @@ class TestTheFolderIsReadOffline:
         assert [(c.offline, c.intel_feed, c.use_cache) for c in configs] == [(True, False, False)]
 
 
+class TestNoAdvisoryDataIsNotAnIncompleteScan:
+    """Row IDE-OFFLINE-INTEL-1: an offline check has no advisory feed, and that is not an unread package. Only content left
+    unread makes a scan incomplete for the decision; the absence of advisory data is said in its own reason (R207)."""
+
+    @staticmethod
+    def blocks_when_incomplete() -> dict[str, Any]:
+        """An organisation that allows by default and blocks whatever is incomplete."""
+        return PolicyCompiler.compile(
+            PolicySource.from_json(
+                _source("acme/strict-on-incomplete", "allow", on_incomplete="block")
+            )
+        ).to_json()
+
+    @staticmethod
+    def scanning(monkeypatch: pytest.MonkeyPatch, **flags: Any) -> None:
+        """The scan result an offline check gets, with the flags the engine sets: `complete` is content AND advisory."""
+        from cordon_scanner.foundation.results import ScanResult
+
+        result = ScanResult(**flags)
+        monkeypatch.setattr(
+            FolderQuestion,
+            "_scanner",
+            type("Fake", (), {"scan": staticmethod(lambda folder: result)})(),
+        )
+
+    def test_complete_content_without_advisory_data_is_allowed_with_its_own_reason(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.scanning(monkeypatch, complete=False, content_complete=True, advisory_complete=False)
+        answer = Ask.run(tmp_path, policy=self.blocks_when_incomplete())
+        assert answer["state"] == "ALLOW"
+        assert "R207" in answer["reason_codes"] and "R204" not in answer["reason_codes"]
+
+    def test_content_left_unread_still_blocks_on_incomplete(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.scanning(monkeypatch, complete=False, content_complete=False, advisory_complete=True)
+        answer = Ask.run(tmp_path, policy=self.blocks_when_incomplete())
+        assert answer["state"] == "BLOCK" and "R204" in answer["reason_codes"]
+
+    def test_content_left_unread_and_no_advisory_data_blocks_with_both_reasons(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.scanning(monkeypatch, complete=False, content_complete=False, advisory_complete=False)
+        answer = Ask.run(tmp_path, policy=self.blocks_when_incomplete())
+        assert answer["state"] == "BLOCK"
+        assert {"R204", "R207"} <= set(answer["reason_codes"])
+
+    def test_a_scan_with_advisory_data_says_nothing_about_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.scanning(monkeypatch)
+        answer = Ask.run(tmp_path, policy=self.blocks_when_incomplete())
+        assert answer["state"] == "ALLOW" and "R207" not in answer["reason_codes"]
+
+    def test_the_command_line_decides_the_same_evidence_the_same_way(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The CLI's `decide` and the IDE check both build evidence with `LegacyBridge.evidence`: the same scan, the same decision."""
+        from cordon_scanner.foundation.results import ScanResult
+
+        result = ScanResult(complete=False, content_complete=True, advisory_complete=False)
+        evidence = LegacyBridge.evidence(result, Config.default().policy, datetime.now(UTC).date())
+        assert evidence.complete is True and evidence.advisory_gap is True
+        via_cli = _ask(
+            {
+                "artifact": FolderQuestion.artifact("acme.tool", "vscode").to_json(),
+                "evidence": evidence.to_json(),
+                "policy": self.blocks_when_incomplete(),
+                "clock": "2026-12-19T10:00:00Z",
+                "context": {"environment": "developer"},
+            }
+        )
+        self.scanning(monkeypatch, complete=False, content_complete=True, advisory_complete=False)
+        via_ide = Ask.run(
+            tmp_path, policy=self.blocks_when_incomplete(), clock="2026-12-19T10:00:00Z"
+        )
+        for key in ("state", "reason_codes"):
+            assert via_cli[key] == via_ide[key]
+
+
 def _source(
     identifier: str, default: str, ide_fail: str | None = None, on_incomplete: str | None = None
 ) -> dict[str, Any]:

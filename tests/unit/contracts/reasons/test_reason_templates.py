@@ -127,6 +127,7 @@ class TestTheSentences:
             == "part of the content was not examined (A.B.001)"
         )
         assert render("R205", {}) == "provenance is present but cannot be verified"
+        assert render("R207", {}) == "no advisory data was available"
         assert render("R206", {}) == (
             "an earlier decision about this subject contradicted itself when it was written and is withdrawn"
         )

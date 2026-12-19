@@ -200,6 +200,18 @@
       ]
     },
     {
+      "code": "R207",
+      "name": "advisory_data_absent",
+      "params": [],
+      "variants": [
+        {
+          "requires": [],
+          "optional": [],
+          "template": "no advisory data was available"
+        }
+      ]
+    },
+    {
       "code": "R300",
       "name": "unmeasured_content_rule",
       "params": [

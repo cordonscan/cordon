@@ -94,7 +94,7 @@ class Decider:
             draft.reasons.append(reason)
             draft.raise_to(Completeness.LEVEL_STATE[level])
             other_block = other_block or level == "block"
-            if level != "block":
+            if level != "block" and reason.code != "R207":
                 draft.relaxations.add(
                     Relaxation(
                         reason.code,

@@ -128,6 +128,9 @@ class Completeness:
             )
         if not evidence.complete:
             found.append((incomplete, Reason("R204", "the scan did not complete", params=())))
+        if evidence.advisory_gap:
+            # Said, never blocked on: no advisory data is not content left unread, so no `on_incomplete` applies.
+            found.append(("warn", Reason("R207", "no advisory data was available", params=())))
         for gap in sorted(evidence.gaps, key=lambda item: (item.rule_id, item.path)):
             where = f" at {Bounds.path(gap.path)}" if gap.path else ""
             found.append(

@@ -162,6 +162,15 @@ class ReasonCodes:
             False,
         ),
         ReasonCode(
+            "R207",
+            "advisory_data_absent",
+            "R2",
+            "No advisory data",
+            "low",
+            "no advisory data was available",
+            False,
+        ),
+        ReasonCode(
             "R300",
             "unmeasured_content_rule",
             "R3",

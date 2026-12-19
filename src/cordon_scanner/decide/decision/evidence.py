@@ -287,6 +287,10 @@ class EvidenceSet(JsonRecord):
     required_missing: tuple[str, ...] = ()
     lookalike_of: str | None = None
     """The popular name this subject's name resembles, from the name analysis: what `name.lookalike` reads (R504)."""
+    advisory_gap: bool | None = None
+    """True when the scan had no advisory data (an offline check with no synced intel copy). It is not an unread package:
+    `complete` stays about the content, and the gap is said in its own reason (R207) outside `on_incomplete`. Left out when not
+    true, so the evidence of every scan that had advisory data keeps its digest."""
 
     def __post_init__(self) -> None:
         Checks.strings("EvidenceSet", "required_missing", self.required_missing)
@@ -320,6 +324,7 @@ class EvidenceSet(JsonRecord):
         "findings",
         "gaps",
         "complete",
+        "advisory_gap",
         "intel",
         "provenance",
     )
