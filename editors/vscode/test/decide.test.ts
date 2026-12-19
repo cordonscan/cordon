@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import {
   askDecision,
   DecideWorker,
@@ -76,6 +76,26 @@ test("the policy's fail mode is read from the answer that carries it", () => {
   assert.equal(got.policySource, "bundle");
 });
 
+/** Every fake worker records its pid here, so that whatever the code under test failed to stop is stopped when this file ends
+ * (a worker left running would keep the test process, and so its report, from ever finishing). */
+const ALL_PIDS = path.join(mkdtempSync(path.join(os.tmpdir(), "cordon-allpids-")), "pids");
+process.env.FAKE_ALL_PIDS = ALL_PIDS;
+after(() => {
+  let pids: string[] = [];
+  try {
+    pids = readFileSync(ALL_PIDS, "utf8").split("\n").filter((line) => line !== "");
+  } catch {
+    return;
+  }
+  for (const pid of pids) {
+    try {
+      process.kill(Number(pid), "SIGKILL");
+    } catch {
+      // already gone, as it should be
+    }
+  }
+});
+
 /** A fake `decide --serve`: answers each line with a state named by the line, counts the questions it has had, and obeys a few words. */
 function fakeWorker(): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), "cordon-worker-"));
@@ -86,6 +106,8 @@ function fakeWorker(): string {
 const readline = require("node:readline");
 const fs = require("node:fs");
 if (!process.argv.includes("--serve")) process.exit(4);
+if (process.env.FAKE_PID) fs.appendFileSync(process.env.FAKE_PID, process.pid + "\\n");
+if (process.env.FAKE_ALL_PIDS) fs.appendFileSync(process.env.FAKE_ALL_PIDS, process.pid + "\\n");
 let count = 0;
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   count += 1;
@@ -134,18 +156,41 @@ test("the worker is started again after it dies, and the question it died on is 
   }
 });
 
-test("a question that is not answered in time is refused and the hung worker is replaced", async () => {
+/** Settles with the question's outcome, or with "never settled" so a worker that ignores its timeout fails the test instead of hanging it. */
+async function outcomeWithin(pending: Promise<unknown>, ms: number): Promise<string> {
+  return Promise.race([
+    pending.then(
+      () => "answered",
+      (problem: Error) => problem.message,
+    ),
+    new Promise<string>((resolve) => setTimeout(() => resolve("never settled"), ms)),
+  ]);
+}
+
+test("a question that is not answered in time is refused and the hung worker is killed and replaced", async () => {
+  const pidFile = path.join(mkdtempSync(path.join(os.tmpdir(), "cordon-pid-")), "pids");
+  process.env.FAKE_PID = pidFile;
   const worker = new DecideWorker(fakeWorker());
+  let hung = 0;
   try {
-    await assert.rejects(
-      worker.ask({ extension: "hang.now" }, 300),
-      /in time/,
-    );
+    const result = await outcomeWithin(worker.ask({ extension: "hang.now" }, 200), 3_000);
+    assert.match(result, /in time/);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    hung = Number(readFileSync(pidFile, "utf8").trim().split("\n")[0]);
+    assert.throws(() => process.kill(hung, 0), /ESRCH/);
     const again = await worker.ask({ extension: "a.one" }, 5_000);
     assert.match(again.summary, /^a\.one #1 /);
     assert.equal(worker.started, 2);
   } finally {
+    delete process.env.FAKE_PID;
     worker.dispose();
+    if (hung !== 0) {
+      try {
+        process.kill(hung, "SIGKILL"); // a worker the code under test failed to kill must not keep this process alive
+      } catch {
+        // already gone, as it should be
+      }
+    }
   }
 });
 
