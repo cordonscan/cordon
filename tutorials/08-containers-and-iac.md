@@ -1,6 +1,15 @@
 # 08 · Containers, Kubernetes and infrastructure as code
 
-> **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/Threx-code/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
+> **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
+
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+needs: Dockerfiles, compose, Kubernetes or Terraform files
+learned: Scan containers and infrastructure files by content, not location
+learned: Read posture findings and why they do not block by default
+learned: Work through a full example end to end
+-->
 
 34 container rules and a policy table of 1,102 controls, over the files that
 describe *where your code runs*. Cordon reads the definitions -- it never
@@ -24,74 +33,95 @@ contacts a cluster, a cloud account or a registry to do it.
 ## How a file is identified -- content, not location
 
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│   A path glob is a guess about somebody's naming convention.             │
-│                                                                          │
-│      **/k8s/**/*.yaml    finds  k8s/prod/pod.yaml                        │
-│                          misses deploy/pod.yaml                          │
-│                          misses manifests/pod.yaml                       │
-│                          misses deployment.yaml at the root              │
-│                                                                          │
-│   So the globs are a FAST PATH and the marker is the answer:             │
-│                                                                          │
-│      any .yaml/.yml  ──▶  does the first 4 KB contain                    │
-│                           `apiVersion`     ──▶ Kubernetes                │
-│                           `AWSTemplateFormatVersion` ──▶ CloudFormation  │
-│                           `hosts:` + a task key       ──▶ Ansible        │
-│                                                                          │
-│   A byte-identical privileged pod manifest is therefore found            │
-│   wherever it sits, which is the thing most tools get wrong.             │
-└──────────────────────────────────────────────────────────────────────────┘
+  ┌─ HOW A YAML FILE IS RECOGNISED ───────────────────────────────────────────────────────────┐
+  │ ┌─ A PATH GLOB IS ONLY A GUESS ABOUT NAMING ────────────────────────────────────────────┐ │
+  │ │ **/k8s/**/*.yaml   finds   k8s/prod/pod.yaml                                          │ │
+  │ │                    misses  deploy/pod.yaml                                            │ │
+  │ │                    misses  manifests/pod.yaml                                         │ │
+  │ │                    misses  deployment.yaml at the root                                │ │
+  │ └───────────────────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ SO THE GLOB IS A FAST PATH, AND THE MARKER IS THE ANSWER ────────────────────────────┐ │
+  │ │ ┌─ ANY .yaml OR .yml: WHAT ITS FIRST 4 KB CONTAINS ─────────────────────────────────┐ │ │
+  │ │ │ ┌─ apiVersion ───┐  ┌─ AWSTemplateFormatVersion ───┐  ┌─ hosts: + a task key ───┐ │ │ │
+  │ │ │ │ Kubernetes     │  │ CloudFormation               │  │ Ansible                 │ │ │ │
+  │ │ │ └────────────────┘  └──────────────────────────────┘  └─────────────────────────┘ │ │ │
+  │ │ └───────────────────────────────────────────────────────────────────────────────────┘ │ │
+  │ └───────────────────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ THE RESULT ──────────────────────────────────────────────────────────────────────────┐ │
+  │ │ A byte-identical privileged pod manifest is found wherever it sits,                   │ │
+  │ │ which is the thing most tools get wrong.                                              │ │
+  │ └───────────────────────────────────────────────────────────────────────────────────────┘ │
+  └───────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 
 ## The policy table, and why it is separate
 
-The 34 container rules above match a pattern against a file: they answer "does
-this contain something alarming". Most infrastructure policy is the other
-question -- *this* resource is missing *that* setting -- and a regex cannot
-express absence over a region it has no notion of.
-
 ```
-   A FILE IS READ INTO BLOCKS FIRST
-
-     resource "aws_db_instance" "prod" { ... }      one block
-     kind: Deployment                               one block
-     Resources: { Bucket: { Type: AWS::S3::Bucket   one block
-     services: { web: ...                           one block
-
-   AND EACH POLICY ASKS ONE OF TWO THINGS INSIDE IT
-
-     forbid    the block says something insecure     acl = "public-read"
-     require   the block does not say something it   storage_encrypted
-               must -- which is the provider's       absent means false
-               default, and is written nowhere
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ The 34 container rules above match a pattern against a file: they answer "does this     │
+  │ contain something alarming". Most infrastructure policy is the other question -- this   │
+  │ resource is missing that setting -- and a regex cannot express absence over a region it │
+  │ has no notion of.                                                                       │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-`storage_encrypted` absent from an `aws_db_instance` is an unencrypted
-database, and the file does not mention it. That is the half the pattern rules
-could not reach, and it is where most of the 1,102 controls live: encryption at
-rest and in transit, public exposure, logging, backups, deletion protection,
-obsolete TLS, and the Kubernetes and Compose settings that hand a container
-the node.
-
-221 of them are written by hand, and 881 are generated. The rest are generated from the
-providers' own schemas, because which resources have `storage_encrypted` is a
-fact rather than a memory, and a policy naming an attribute a provider does not
-have can never fire -- it looks exactly like a clean scan.
-
 ```
-   terraform providers schema -json     ->  3,845 resources, with every
-                                            attribute and its type
-   a control table                      ->  what deletion_protection means,
-                                            and why its absence matters
-   scripts/build/build_iac_policies.py        ->  one policy per resource that
-                                            actually has the attribute
+  ┌─ THE POLICY TABLE, AND WHY IT IS SEPARATE ────────────────────────────┐
+  │ A FILE IS READ INTO BLOCKS FIRST                                      │
+  │                                                                       │
+  │   resource "aws_db_instance" "prod" { ... }      one block            │
+  │   kind: Deployment                               one block            │
+  │   Resources: { Bucket: { Type: AWS::S3::Bucket   one block            │
+  │   services: { web: ...                           one block            │
+  │                                                                       │
+  │ AND EACH POLICY ASKS ONE OF TWO THINGS INSIDE IT                      │
+  │                                                                       │
+  │   forbid    the block says something insecure     acl = "public-read" │
+  │   require   the block does not say something it   storage_encrypted   │
+  │             must -- which is the provider's       absent means false  │
+  │             default, and is written nowhere                           │
+  └───────────────────────────────────────────────────────────────────────┘
 ```
 
-Every policy, written or generated, ships with the block it must report and the
-block it must not, and the suite runs both on every push -- a control that stops
-matching fails the build rather than quietly reporting nothing.
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ storage_encrypted absent from an aws_db_instance is an unencrypted database, and the    │
+  │ file does not mention it. That is the half the pattern rules could not reach, and it is │
+  │ where most of the 1,102 controls live: encryption at rest and in transit, public        │
+  │ exposure, logging, backups, deletion protection, obsolete TLS, and the Kubernetes and   │
+  │ Compose settings that hand a container the node.                                        │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+```
+  ┌─ NOTE ──────────────────────────────────────────────────────────────────────────────────┐
+  │ 221 of them are written by hand, and 881 are generated. The rest are generated from the │
+  │ providers' own schemas, because which resources have storage_encrypted is a fact rather │
+  │ than a memory, and a policy naming an attribute a provider does not have can never fire │
+  │ -- it looks exactly like a clean scan.                                                  │
+  └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+```
+  ┌─ WHERE THE TERRAFORM POLICIES COME FROM ──────────────────────────────────────┐
+  │ ┌─ terraform providers schema -json ───┐  ┌─ A CONTROL TABLE ───────────────┐ │
+  │ │ every resource, with every           │  │ what deletion_protection means, │ │
+  │ │ attribute and its type               │  │ and why its absence matters     │ │
+  │ └──────────────────────────────────────┘  └─────────────────────────────────┘ │
+  │ ┌─ scripts/build/build_iac_policies.py ─────────────────────────────────────┐ │
+  │ │ one policy per resource that actually has the attribute                   │ │
+  │ └───────────────────────────────────────────────────────────────────────────┘ │
+  └───────────────────────────────────────────────────────────────────────────────┘
+```
+
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ Every policy, written or generated, ships with the block it must report and the block it │
+  │ must not, and the suite runs both on every push -- a control that stops matching fails   │
+  │ the build rather than quietly reporting nothing.                                         │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```bash
 cordon-scanner rules list | grep IAC     # the pattern rules and the policies
@@ -125,9 +155,13 @@ cordon-scanner rules list | grep IAC     # the pattern rules and the policies
 
 ### The images a workload runs
 
-A Deployment, StatefulSet, DaemonSet, Job, CronJob or Pod names images, and so does a
-Kustomization's `images:` override. Each one is a dependency like a package, read from
-the manifest Kubernetes would apply:
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ A Deployment, StatefulSet, DaemonSet, Job, CronJob or Pod names images, and so does a    │
+  │ Kustomization's images: override. Each one is a dependency like a package, read from the │
+  │ manifest Kubernetes would apply:                                                         │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
@@ -166,15 +200,21 @@ the manifest Kubernetes would apply:
 ## These are POSTURE, and that changes the default
 
 ```
-  Cordon's default gate fails a build on compromise, and reports
-  posture without failing it.
+  ┌─ THESE ARE POSTURE, AND THAT CHANGES THE DEFAULT ──────────────┐
+  │ Cordon's default gate fails a build on compromise, and reports │
+  │ posture without failing it.                                    │
+  └────────────────────────────────────────────────────────────────┘
 ```
 
-Every rule in this tutorial sits in the `container` or `infrastructure` threat
-domain, and both are in `policy.advisory_domains` by default. You will see them
-in the report; they will not turn the build red. That is deliberate -- these
-findings are frequently correct *and* intentional, and a gate that fails on them
-gets a blanket exception added, at which point it protects nothing.
+```
+  ┌─ NOTE ───────────────────────────────────────────────────────────────────────────────────┐
+  │ Every rule in this tutorial sits in the container or infrastructure threat domain, and   │
+  │ both are in policy.advisory_domains by default. You will see them in the report; they    │
+  │ will not turn the build red. That is deliberate -- these findings are frequently correct │
+  │ and intentional, and a gate that fails on them gets a blanket exception added, at which  │
+  │ point it protects nothing.                                                               │
+  └──────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 Two lines make them blocking:
 
@@ -204,25 +244,19 @@ cordon-scanner scan . --config strict.yaml --fail-on medium
 ## A worked example
 
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│   deploy/api.yaml            (not in a k8s/ directory)                   │
-├──────────────────────────────────────────────────────────────────────────┤
-│   apiVersion: apps/v1        ◀── the marker. This is a manifest.         │
-│   kind: Deployment                                                       │
-│   spec:                                                                  │
-│     template:                                                            │
-│       spec:                                                              │
-│         hostNetwork: true                ──▶ POLICY.K8S.NET_ADMIN.001    │
-│         containers:                                                      │
-│           - image: internal/api:latest   ──▶ POLICY.CONTAINER.           │
-│                                              UNPINNED_BASE.001           │
-│             securityContext:                                             │
-│               privileged: true           ──▶ SUSPECT.IAC.PRIVILEGED.001  │
-│               capabilities:                                              │
-│                 add: ["SYS_ADMIN"]       ──▶ SUSPECT.K8S.CAPABILITIES.001│
-│             volumeMounts:                                                │
-│               - mountPath: /host         ──▶ SUSPECT.IAC.HOST_MOUNT.001  │
-└──────────────────────────────────────────────────────────────────────────┘
+  ┌─ deploy/api.yaml  (not in a k8s/ directory) ─────────────────────────────────┐
+  │ ┌─ THE MARKER: THIS IS A MANIFEST ─────────────────────────────────────────┐ │
+  │ │ apiVersion: apps/v1                                                      │ │
+  │ │ kind: Deployment                                                         │ │
+  │ └──────────────────────────────────────────────────────────────────────────┘ │
+  │ ┌─ WHAT EACH LINE RAISES ──────────────────────────────────────────────────┐ │
+  │ │ hostNetwork: true                     POLICY.K8S.NET_ADMIN.001           │ │
+  │ │ image: internal/api:latest            POLICY.CONTAINER.UNPINNED_BASE.001 │ │
+  │ │ securityContext: privileged: true     SUSPECT.IAC.PRIVILEGED.001         │ │
+  │ │ capabilities: add: ["SYS_ADMIN"]      SUSPECT.K8S.CAPABILITIES.001       │ │
+  │ │ volumeMounts: mountPath: /host        SUSPECT.IAC.HOST_MOUNT.001         │ │
+  │ └──────────────────────────────────────────────────────────────────────────┘ │
+  └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---

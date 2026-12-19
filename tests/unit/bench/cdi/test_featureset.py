@@ -18,7 +18,15 @@ from support import ROOT
 sys.path.insert(0, str(ROOT))
 
 from bench.cdi import featureset
-from bench.cdi.featureset import EXTRACTOR, EXTRACTOR_VERSION, PLACE_SLOT, SLOTS, FeatureSetBuilder
+from bench.cdi.featureset import (
+    EXTRACTOR,
+    EXTRACTOR_VERSION,
+    PLACE_SLOT,
+    SLOTS,
+    AiFeatures,
+    FeatureFamilies,
+    FeatureSetBuilder,
+)
 
 ROW: dict[str, Any] = {
     "sha256": "ab" * 32,
@@ -40,9 +48,15 @@ ROW: dict[str, Any] = {
 
 class Fx:
     @staticmethod
-    def build(row: dict[str, Any] = ROW, **versions: str) -> dict[str, Any]:
+    def build(
+        row: dict[str, Any] = ROW, ai_features: list[dict[str, Any]] | None = None, **versions: str
+    ) -> dict[str, Any]:
         return FeatureSetBuilder.build_featureset(
-            row, artifact_id="art:fx@1.0", ecosystem="npm", versions=versions or None
+            row,
+            artifact_id="art:fx@1.0",
+            ecosystem="npm",
+            versions=versions or None,
+            ai_features=ai_features or (),
         )
 
 
@@ -318,3 +332,181 @@ class TestTheSlotIsTheRowsVocabulary:
 
     def test_the_function_is_a_new_version_because_the_slots_changed(self) -> None:
         assert EXTRACTOR_VERSION == "1.1.0"
+
+
+class TestEveryListedFeatureFamilyIsPresentOrARecordedGap:
+    """SI-B1: every family the representation lists carries features: shipped rules or facts behind it, or the slot. None is a gap."""
+
+    LISTED: ClassVar[tuple[str, ...]] = (
+        "metadata", "hooks", "entry_points", "call_graphs", "sources_sinks", "dynamic_loading", "obfuscation",
+        "download_execute", "persistence", "crypto_serialisation", "similarity", "provenance_inconsistencies",
+        "agent_mcp_permissions", "language_binary",
+    )  # fmt: skip
+
+    def test_the_listed_families_are_exactly_the_registry(self) -> None:
+        assert set(FeatureFamilies.FAMILIES) == set(self.LISTED)
+
+    def test_each_family_has_rules_or_is_carried_by_the_slot(self) -> None:
+        for family, (prefixes, why) in FeatureFamilies.FAMILIES.items():
+            assert (
+                prefixes or family in FeatureFamilies.FACT_FAMILIES or why.startswith("carried by")
+            ), family
+
+    def test_no_family_is_a_gap(self) -> None:
+        assert FeatureFamilies.gaps() == {}
+        assert all("GAP" not in why for _, why in FeatureFamilies.FAMILIES.values())
+
+    def test_the_call_graph_and_crypto_serialisation_families_have_features(self) -> None:
+        assert (
+            FeatureFamilies.FAMILIES["call_graphs"][0]
+            and FeatureFamilies.FACT_FAMILIES["call_graphs"]
+        )
+        assert FeatureFamilies.FAMILIES["crypto_serialisation"][0]
+
+    def test_a_reached_flow_fact_is_a_call_graph_feature_and_other_package_facts_are_not(
+        self,
+    ) -> None:
+        for place in ("install", "import", "closure"):
+            name = f"pkg:{place}_flow_environment_request_unknown"
+            assert FeatureFamilies.of({"name": name, "slot": "none"}) == {"call_graphs"}
+        assert FeatureFamilies.of({"name": "pkg:import_files", "slot": "none"}) == {"metadata"}
+
+    def test_a_model_file_finding_is_a_serialisation_feature(self) -> None:
+        for rule in (
+            "SUSPECT.MODEL.PICKLE_IMPORT.001",
+            "MALWARE.MODEL.PICKLE_EXEC.001",
+            "SUSPECT.CRYPTOMINER.001",
+        ):
+            assert "crypto_serialisation" in FeatureFamilies.of(
+                {"name": f"finding:{rule}", "slot": "none"}
+            ), rule
+
+    def test_a_scan_row_with_each_kind_of_evidence_gives_features_in_every_family(self) -> None:
+        findings = [
+            [f"{prefix}.001", "high", "high", "malware", "a/b.py", 1, "d"]
+            for _, (prefixes, _) in FeatureFamilies.FAMILIES.items()
+            for prefix in prefixes
+        ]
+        facts = {"import_flow_environment_request_unknown": 1.0, "n_deps": 3, "hook": 1}
+        built = FeatureSetBuilder.build_featureset(
+            {
+                "sha256": "a" * 64,
+                "findings": findings,
+                "places": {next(k for k, v in PLACE_SLOT.items() if v == "install"): ["a/b.py"]},
+            },
+            artifact_id="x",
+            ecosystem="npm",
+            package_features=facts,
+        )
+        seen: set[str] = set()
+        for feature in built["features"]:
+            seen |= FeatureFamilies.of(feature)
+        assert seen == set(FeatureFamilies.FAMILIES)
+
+    def test_every_prefix_names_a_rule_the_scanner_ships(self) -> None:
+        """Declared by a detector, or emitted by one (a rule written in its source as `"<prefix>.`)."""
+        from cordon_scanner.detect.catalogue import RuleCatalogue
+        from cordon_scanner.engine.registry import Registry
+
+        shipped = {
+            d.id
+            for d in RuleCatalogue.from_detectors(Registry(allow_third_party=False).detectors())
+        }
+        source = "\n".join(
+            p.read_text(encoding="utf-8") for p in (ROOT / "src" / "cordon_scanner").rglob("*.py")
+        )
+        for family, (prefixes, _) in FeatureFamilies.FAMILIES.items():
+            for prefix in prefixes:
+                declared = any(rule.startswith(prefix + ".") for rule in shipped)
+                assert declared or f'"{prefix}.' in source, (family, prefix)
+
+    def test_a_finding_of_each_ruled_family_lands_in_that_family(self) -> None:
+        for family, (prefixes, _) in FeatureFamilies.FAMILIES.items():
+            for prefix in prefixes:
+                feature = {"name": f"finding:{prefix}.001", "slot": "none"}
+                assert family in FeatureFamilies.of(feature), (family, prefix)
+
+    def test_a_prefix_matches_whole_segments_only(self) -> None:
+        assert (
+            FeatureFamilies.of({"name": "finding:SUSPECT.INSTALLER.001", "slot": "none"}) == set()
+        )
+
+    def test_the_slot_a_package_runs_from_is_the_entry_point_family(self) -> None:
+        assert "entry_points" in FeatureFamilies.of({"name": "finding:X.Y.001", "slot": "install"})
+        assert "entry_points" not in FeatureFamilies.of(
+            {"name": "finding:X.Y.001", "slot": "opaque"}
+        )
+
+    def test_package_facts_are_metadata_and_the_hook_fact_is_a_hook(self) -> None:
+        assert FeatureFamilies.of({"name": "pkg:n_deps", "slot": "packaging"}) == {"metadata"}
+        assert FeatureFamilies.of({"name": "pkg:hook", "slot": "packaging"}) == {"hooks"}
+
+
+class TestAnAiFeatureCarriesItsModel:
+    """SI-B2: two runs over the same bytes give the same FeatureSet hash, and an AI feature records the model version, template, inputs,
+    schema and confidence."""
+
+    INPUTS: ClassVar[tuple[str, ...]] = ("sha256:" + "a" * 64, "sha256:" + "b" * 64)
+
+    @classmethod
+    def ai(cls, **changes: Any) -> dict[str, Any]:
+        given: dict[str, Any] = {
+            "model_version": "judge-1",
+            "template": "t-3",
+            "inputs": cls.INPUTS,
+            "schema": "verdict/1",
+            "confidence": 0.8,
+        }
+        return AiFeatures.record("intent", "exfil", **{**given, **changes})
+
+    def test_the_record_carries_the_five_fields_and_the_common_ones(self) -> None:
+        feature = self.ai()
+        assert AiFeatures.complete(feature)
+        assert (
+            feature["ai"]
+            == {
+                "model_version": "judge-1",
+                "template": "t-3",
+                "inputs": list(self.INPUTS),
+                "schema": "verdict/1",
+            }
+            and feature["confidence"] == 0.8
+        )
+        assert feature["source"] == "ai" and feature["location"] == {"path": None, "line": None}
+        assert feature["extractor_version"] == EXTRACTOR_VERSION and feature["evidence"]
+
+    @pytest.mark.parametrize("field", ["model_version", "template", "schema"])
+    def test_a_missing_text_field_is_refused(self, field: str) -> None:
+        with pytest.raises(ValueError, match=field):
+            self.ai(**{field: ""})
+
+    @pytest.mark.parametrize(
+        "inputs", [(), ("not-a-digest",), ("sha256:" + "a" * 64, "text of a file")]
+    )
+    def test_inputs_are_digests_and_never_empty(self, inputs: tuple[str, ...]) -> None:
+        with pytest.raises(ValueError, match="inputs"):
+            self.ai(inputs=inputs)
+
+    @pytest.mark.parametrize("confidence", [-0.1, 1.1, True, "high", None])
+    def test_a_confidence_outside_zero_to_one_is_refused(self, confidence: Any) -> None:
+        with pytest.raises(ValueError, match="confidence"):
+            self.ai(confidence=confidence)
+
+    def test_a_feature_missing_a_field_is_refused_by_the_builder(self) -> None:
+        broken = self.ai()
+        del broken["ai"]["template"]
+        with pytest.raises(ValueError, match="template"):
+            Fx.build(ai_features=[broken])
+
+    def test_two_runs_over_the_same_bytes_give_the_same_featureset_hash_and_bytes(self) -> None:
+        first = Fx.build(ai_features=[self.ai()])
+        again = Fx.build(ai_features=[self.ai()])
+        assert first["featureset_digest"] == again["featureset_digest"]
+        assert json.dumps(first, sort_keys=True) == json.dumps(again, sort_keys=True)
+        assert any(f["source"] == "ai" for f in first["features"])
+
+    def test_a_new_model_version_does_not_move_the_content_hash_but_is_in_the_record(self) -> None:
+        old = Fx.build(ai_features=[self.ai()])
+        new = Fx.build(ai_features=[self.ai(model_version="judge-2")])
+        assert old["featureset_digest"] == new["featureset_digest"]
+        assert old["features"] != new["features"]

@@ -82,7 +82,11 @@ class SignedResults:
     """Scan results as a signed statement, and their upload."""
 
     @staticmethod
-    def results_bytes(result: ScanResult, vendored: list[dict[str, str]] | None = None) -> bytes:
+    def results_bytes(
+        result: ScanResult,
+        vendored: list[dict[str, str]] | None = None,
+        gate: dict[str, Any] | None = None,
+    ) -> bytes:
         """The results as `--format json` writes them, suppressed findings included -- with every
         code excerpt removed, and the vendored copies of packages found in the tree when there are any.
 
@@ -94,6 +98,8 @@ class SignedResults:
         document = result.to_dict()
         if vendored:
             document["vendored"] = vendored
+        if gate is not None:
+            document["gate"] = gate
         for finding in document.get("findings", []):
             evidence = finding.get("evidence") if isinstance(finding, dict) else None
             if isinstance(evidence, dict) and evidence.get("snippet") is not None:
@@ -131,7 +137,13 @@ class SignedResults:
 
         if not root.is_dir():
             return []
-        return [copy.to_dict() for copy in VendoredCopies.of_directory(root, known)]
+        # Windows keeps no execute bit, so there the modes are git's record of the checkout.
+        recorded = None
+        if VendoredCopies.NO_EXEC_BIT:
+            from cordon_scanner.sources.git import GitRepository
+
+            recorded = GitRepository.recorded_modes(root)
+        return [copy.to_dict() for copy in VendoredCopies.of_directory(root, known, recorded)]
 
     @staticmethod
     def ai_inventory_bytes(document: dict[str, Any]) -> bytes:
@@ -240,8 +252,9 @@ class SignedResults:
         transport: Transport | None = None,
         ai_document: dict[str, Any] | None = None,
         vendored: list[dict[str, str]] | None = None,
+        gate: dict[str, Any] | None = None,
     ) -> Receipt:
-        results = SignedResults.results_bytes(result, vendored)
+        results = SignedResults.results_bytes(result, vendored, gate)
         inventory = (
             SignedResults.ai_inventory_bytes(ai_document) if ai_document is not None else None
         )

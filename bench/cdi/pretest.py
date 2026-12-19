@@ -44,6 +44,7 @@ class PreTest:
         store: FactStore | None = None,
         reads: Collection[str] = (),
         term_version: str = "",
+        unreplayable: int = 0,
     ) -> dict[str, Any]:
         """`{"decision": "proceed" | "drop" | "refused", "reasons": [...], numbers...}` for one candidate in one ecosystem.
 
@@ -76,7 +77,13 @@ class PreTest:
             "decision": "drop" if reasons else "proceed",
             "reasons": reasons,
             "families_out_of_family": out_of_family,
-            "legit": {"k": legit_hits, "n": legit_units, "upper": round(upper, 6)},
+            "legit": {
+                "k": legit_hits,
+                "n": legit_units,
+                "upper": round(upper, 6),
+                # units with no feature record: counted apart, never read as clean (LL-147)
+                **({"unreplayable": unreplayable} if unreplayable else {}),
+            },
             "milliseconds": milliseconds,
             "budget_ms": budget_ms,
         }

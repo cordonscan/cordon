@@ -15,6 +15,9 @@ class CordonSettings : PersistentStateComponent<CordonSettings.Values> {
         var executable: String = "cordon-scanner"
         var minimumSeverity: String = "low"
         var scanOnSave: Boolean = true
+
+        /** block, warn or off: what happens to a plugin that does not pass the install check (`InstallCheck`). */
+        var extensionInstalls: String = "block"
     }
 
     private var values = Values()

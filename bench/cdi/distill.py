@@ -31,9 +31,11 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
 from statistics import NormalDist
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, ClassVar, Final
 
+from bench.cdi.families import RULE_VERSION
 from bench.cdi.leakage import Leakage
 
 from cordon_scanner.rules.fact_terms import FactTerms
@@ -63,6 +65,17 @@ class Unit:
     """The label's tier (`Schemas`: confirmed, corroborated, silver ...); only a malicious unit is gated on it (`bench/cdi/leakage.py`)."""
     scored: bool = True
     """False for a unit the reader or the scan could not score: it stays in the legit denominator, with facts that hold nothing it could fire on, and is counted as unscored."""
+    name: str = ""
+    """The package's name, read only to find it on a list the scanner ships (`bench.model.established.Established`); never a term."""
+    first_published: str | None = None
+    """When the package was first published on its registry (ISO 8601), for a legit unit; None when it is not recorded, which is
+    never read as age: such a unit is not benign evidence (`Leakage.benign_reasons`)."""
+    benign_from: str = "registry"
+    """Where a legit unit's benign label came from: `registry` (an established package's own record), or `appeal`, `allowlist`
+    or `upload`, which never make benign evidence."""
+    publisher: str = ""
+    """Who published a malicious unit, for counting independent families only (LL-62): families that share one publisher count as
+    one actor (`bench.cdi.families.Families`). Never a term; empty when not recorded, which joins nothing."""
 
 
 @dataclass
@@ -72,6 +85,41 @@ class Distillation:
     candidate: dict[str, Any] | None
     refused: dict[str, int] = field(default_factory=dict)
     search: dict[str, Any] = field(default_factory=dict)
+
+
+class Strata:
+    """A unit's stratum: its ecosystem and the age band of its first publication (LL-66). Age only stratifies, it is never a
+    term (`FactTerms.REFUSED`): the gate's legit bound is taken per stratum, and missed malware is judged only against legit
+    controls of its own age. An age that is not recorded is its own band, never read as old."""
+
+    #: Upper edges of the age bands, in days, youngest first; past the last edge a package is in the oldest band.
+    EDGES: ClassVar[tuple[tuple[int, str], ...]] = ((30, "under-30d"), (365, "30d-1y"), (3 * 365, "1y-3y"))
+    OLDEST: ClassVar[str] = "3y-plus"
+    UNKNOWN: ClassVar[str] = "age-unknown"
+
+    @classmethod
+    def age_band(cls, first_published: str | None, as_of: str) -> str:
+        """The band of a package first published at `first_published` (ISO 8601), seen at `as_of`. A missing, unreadable or
+        future date is `UNKNOWN`."""
+        if not first_published:
+            return cls.UNKNOWN
+        try:
+            days = (cls._when(as_of) - cls._when(first_published)).days
+        except ValueError:
+            return cls.UNKNOWN
+        if days < 0:
+            return cls.UNKNOWN
+        return next((name for edge, name in cls.EDGES if days < edge), cls.OLDEST)
+
+    @classmethod
+    def of(cls, ecosystem: str, first_published: str | None, as_of: str) -> str:
+        return f"{ecosystem}/{cls.age_band(first_published, as_of)}"
+
+    @staticmethod
+    def _when(value: str) -> datetime:
+        when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        # A date with no zone is read as UTC, so the band is the same on every host.
+        return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
 class Terms:
@@ -282,8 +330,10 @@ class Distiller:
         )
         covered = 0
         for family in families:
-            own = [u for u in units if u.label == "mal" and u.family == family]
-            rest = [u for u in units if not (u.label == "mal" and u.family == family)]
+            # What is left out is the whole independent family: every family that shares a publisher with it goes too.
+            group = {u.family for u in units if space.actor_of.get(u.key) == family} or {family}
+            own = [u for u in units if u.label == "mal" and u.family in group]
+            rest = [u for u in units if not (u.label == "mal" and u.family in group)]
             chosen = inner.distill(rest).candidate
             if chosen is None:
                 continue
@@ -312,6 +362,7 @@ class Distiller:
             "lofo": self.lofo,
             "max_unscored_share": self.max_unscored_share,
             "min_legit_for_bar": self.min_legit_for_bar,
+            "family_rule": RULE_VERSION,
             "refused_families": len(self.refused_families),
             "refused_families_digest": hashlib.sha256(names).hexdigest(),
         }
@@ -365,19 +416,41 @@ class _Space:
         self.family_masks: dict[str, int] = {}
         self.ecosystem_masks: dict[str, int] = {}
         self.strata: dict[str, int] = {}
+        #: The strata the missed malicious units sit in (LL-66): each must have legit controls of the same age to be judged.
+        self.mal_strata: dict[str, int] = {}
         self.missed_mask = 0
         self.legit_mask = 0
+        actor_of = self.actor_of = self._actors(units)
         for i, u in enumerate(sorted(units, key=lambda u: u.key)):
             bit = 1 << i
             for term in terms_of(u.facts):
                 self.term_masks[term] = self.term_masks.get(term, 0) | bit
             if u.label == "mal" and u.missed:
                 self.missed_mask |= bit
-                self.family_masks[u.family] = self.family_masks.get(u.family, 0) | bit
+                actor = actor_of[u.key]
+                self.family_masks[actor] = self.family_masks.get(actor, 0) | bit
                 self.ecosystem_masks[u.ecosystem] = self.ecosystem_masks.get(u.ecosystem, 0) | bit
+                self.mal_strata[u.stratum] = self.mal_strata.get(u.stratum, 0) | bit
             elif u.label == "legit":
                 self.legit_mask |= bit
                 self.strata[u.stratum] = self.strata.get(u.stratum, 0) | bit
+
+    @staticmethod
+    def _actors(units: list[Unit]) -> dict[str, str]:
+        """Each missed malicious unit's independent family (LL-62): its own family, merged with every family that shares a
+        publisher, so three families behind one publisher count as one."""
+        from bench.cdi.families import Families
+
+        missed = [u for u in units if u.label == "mal" and u.missed]
+        groups = Families.independent(
+            [
+                {"digest": u.key, "content": u.family, "campaign": "", "publisher": u.publisher}
+                for u in missed
+            ]
+        )
+        family_of = {u.key: u.family for u in missed}
+        # Named by a family (the smallest in the group), because the leave-one-out check leaves families out by name.
+        return {key: min(family_of[k] for k in group) for group in groups for key in group}
 
     def mask_of(self, predicate: tuple[tuple[str, ...], ...]) -> int:
         mask = -1
@@ -396,10 +469,15 @@ class _Space:
 
     def legit_upper(self, predicate: tuple[tuple[str, ...], ...], z: float) -> tuple[float, str]:
         """The worst stratum's Wilson upper bound of the predicate's legit fire rate, and that stratum's name. With
-        no legit unit at all the bound is 1: no evidence is never a pass."""
+        no legit unit at all the bound is 1: no evidence is never a pass. Age-matched (LL-66): when the predicate fires
+        on missed malware in a stratum (an age band) that holds no legit unit, its fire rate on packages of that age
+        was never measured, so the bound is 1 there too and that stratum is named."""
         mask = self.mask_of(predicate)
         if not self.strata:
             return 1.0, ""
+        unmatched = sorted(name for name, sm in self.mal_strata.items() if mask & sm and name not in self.strata)
+        if unmatched:
+            return 1.0, unmatched[0]
         return max(
             (
                 (Wilson.upper((mask & sm).bit_count(), sm.bit_count(), z), name)
@@ -407,6 +485,15 @@ class _Space:
             ),
             key=lambda x: (x[0], x[1]),
         )
+
+
+#: How long a pack the loop emits stays valid, counted from the day it is signed. The pack header carries the end date as
+#: `expires`; a scanner that requires an expiry refuses the pack after it, so a rule nobody renewed leaves the feed.
+PACK_LIFETIME_DAYS: Final = 90
+
+
+class PackExpiryMissing(ValueError):
+    """A pack header names no valid `expires` date, or one that is not after the day the pack was signed."""
 
 
 class PackRenderer:
@@ -434,10 +521,12 @@ class PackRenderer:
         severity: str = "high",
         confidence: str = "medium",
         batch: str | None = None,
+        signed_on: date,
     ) -> str:
         """The pack text. The rule explains itself with what the distiller measured (`learned`): the families it was learned
         from, the rate legitimate releases fire it on rows never used to choose it, that rate's upper bound, and the batch. A pack
-        written without a `batch` carries no such block (a scanner that does not read it refuses the key)."""
+        written without a `batch` carries no such block (a scanner that does not read it refuses the key). The header always
+        carries `expires`: `signed_on` plus `PACK_LIFETIME_DAYS`."""
         if not PackRenderer.RULE_ID.fullmatch(rule_id):
             raise ValueError(f"a learned rule id is LEARNED.<AREA>.<n>, not {rule_id!r}")
         train, confirm = candidate["train"], candidate["confirm"]
@@ -465,8 +554,9 @@ class PackRenderer:
         )
         terms = "\n".join(f"        - {PackRenderer.spec(t)}" for t in candidate["predicate"])
         digest = candidate["predicate_digest"]
-        return (
-            f"pack: {{id: learned.{digest[:12]}, version: 1.0.0, license: Apache-2.0, source: cordon-learning-loop}}\n"
+        text = (
+            f"pack: {{id: learned.{digest[:12]}, version: 1.0.0, license: Apache-2.0, source: cordon-learning-loop, "
+            f"expires: {(signed_on + timedelta(days=PACK_LIFETIME_DAYS)).isoformat()}}}\n"
             "rules:\n"
             f"  - id: {rule_id}\n"
             "    category: suspicious\n"
@@ -483,10 +573,34 @@ class PackRenderer:
             "      all:\n"
             f"{terms}\n"
         )
+        PackRenderer.check(text, signed_on)
+        return text
 
     @staticmethod
     def quoted(text: str) -> str:
         return text.replace("'", "''")
+
+    @staticmethod
+    def check(text: str, signed_on: date | None = None) -> date:
+        """The `expires` date of a pack's header, or `PackExpiryMissing`: a pack with none, or one that is not a date, or that is
+        not after the day the pack was signed (when `signed_on` is given), is refused. The renderer checks its own output."""
+        import yaml
+
+        try:
+            header = (yaml.safe_load(text) or {}).get("pack")
+        except (yaml.YAMLError, ValueError) as exc:
+            raise PackExpiryMissing("the pack header names no valid `expires` date") from exc
+        expires = header.get("expires") if isinstance(header, dict) else None
+        if isinstance(expires, str):
+            try:
+                expires = date.fromisoformat(expires)
+            except ValueError:
+                expires = None
+        if not isinstance(expires, date):
+            raise PackExpiryMissing("the pack header names no valid `expires` date")
+        if signed_on is not None and expires <= signed_on:
+            raise PackExpiryMissing("the pack expires on or before the day it is signed")
+        return expires
 
 
 __all__ = [

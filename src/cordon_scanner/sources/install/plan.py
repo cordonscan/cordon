@@ -164,11 +164,12 @@ class PrivateDirectory:
     @contextmanager
     def made(prefix: str) -> Iterator[Path]:
         """A 0700 temporary directory, removed however the block ends."""
+        from cordon_scanner.foundation.files.ownership import Ownership
         from cordon_scanner.foundation.files.trees import Trees
 
         directory = Path(tempfile.mkdtemp(prefix=prefix))
         try:
-            directory.chmod(stat.S_IRWXU)
+            Ownership.restrict(directory, stat.S_IRWXU)
             yield directory
         finally:
             Trees.remove(directory)

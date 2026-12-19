@@ -90,6 +90,20 @@ class Context(JsonRecord):
             if getattr(self, name) is not None:
                 Checks.whole("Context", name, getattr(self, name))
 
+    def context_key(self) -> str:
+        """The sha256 of the canonical (point, environment, scope path, relation): what a cache keys a context by. The actor, the
+        online state and the ages are not in it; they move a decision and its `inputs_digest`, not the place it was asked in."""
+        return ArtifactDigests.of_bytes(
+            ArtifactDigests.canonical_json(
+                {
+                    "point": self.point,
+                    "environment": self.environment,
+                    "scope_path": list(self.scope_path),
+                    "relation": self.relation,
+                }
+            )
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class FindingFact(JsonRecord):
@@ -104,6 +118,9 @@ class FindingFact(JsonRecord):
         "policy",
         "operational",
     )
+    #: Why a finding decides nothing, when the organisation or its pack says so: a rule in a shadow pack, or one the
+    #: organisation holds at warn or observe. The finding comes lowered; this says why, so the decision can.
+    GOVERNED: ClassVar[tuple[str, ...]] = ("shadow", "held:warn", "held:observe")
 
     rule_id: str
     severity: str
@@ -113,9 +130,12 @@ class FindingFact(JsonRecord):
     path: str = ""
     line: int | None = None
     evidence_hash: str | None = None
+    governed: str | None = None
 
     def __post_init__(self) -> None:
         Checks.text("FindingFact", "rule_id", self.rule_id)
+        if self.governed is not None:
+            Checks.one_of("FindingFact", "governed", self.governed, self.GOVERNED)
         Checks.one_of("FindingFact", "severity", self.severity, self.SEVERITIES)
         Checks.one_of("FindingFact", "confidence", self.confidence, self.CONFIDENCES)
         Checks.one_of("FindingFact", "category", self.category, self.CATEGORIES)

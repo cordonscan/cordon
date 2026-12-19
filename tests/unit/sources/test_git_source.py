@@ -115,6 +115,14 @@ class TestFileListing(GitSourceFixtures):
         assert "app.py" in names
         assert "ignored.log" not in names
 
+    def test_untracked_files_list_new_files_and_skip_ignored_and_tracked(self, repository) -> None:
+        (repository / "draft.py").write_text("x = 1\n", encoding="utf-8")
+        names = set(GitRepository(repository).untracked_files())
+        assert names == {"draft.py"}
+
+    def test_untracked_files_is_empty_on_a_clean_tree(self, repository) -> None:
+        assert GitRepository(repository).untracked_files() == []
+
     def test_staged_files_lists_the_index(self, repository) -> None:
         (repository / "new.py").write_text("x = 1\n", encoding="utf-8")
         GitSourceHelpers.run(repository, "add", "new.py")

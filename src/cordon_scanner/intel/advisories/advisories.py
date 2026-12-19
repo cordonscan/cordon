@@ -55,7 +55,7 @@ import hashlib
 import json
 import re
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Final, Protocol
@@ -86,8 +86,12 @@ a data file after the fact has to also edit a manifest inside a signed
 artefact. That is the same argument `Guard`'s `.cordon-guard.sha256` makes for
 hooks in a scanned repository -- tampering is not prevented, it is made unable
 to be silent -- applied here to the tool's own most-trusted data."""
-_REFUSED_SYNCED: set[str] = set()
-"""Synced files refused for want of this install's seal. Reported; never blocks the shipped copy."""
+_REFUSED_SYNCED: set[tuple[str, str]] = set()
+"""Synced files refused for want of this install's seal, as (directory, name). Reported; never blocks the shipped copy.
+
+Kept with the directory, and dropped when the same file is later read as this install's: a long-running process (watch
+mode, an editor, the MCP server) reports what is refused now, in the directory it reads now, not every refusal since it
+started."""
 
 
 class DigestMismatch(Exception):
@@ -145,7 +149,7 @@ class AdvisoryFiles:
         except (OSError, ValueError):
             manifest = None
         if not LocalSeal.valid("advisory-manifest", manifest):
-            _REFUSED_SYNCED.add(name)
+            _REFUSED_SYNCED.add((str(root), name))
             return None
         assert isinstance(manifest, dict)  # noqa: S101 - established by valid()
         try:
@@ -153,14 +157,16 @@ class AdvisoryFiles:
         except OSError:
             matches = False
         if not matches:
-            _REFUSED_SYNCED.add(name)
+            _REFUSED_SYNCED.add((str(root), name))
             return None
+        _REFUSED_SYNCED.discard((str(root), name))
         return path
 
     @staticmethod
     def refused_synced_files() -> tuple[str, ...]:
         """Synced files that were not read because this install did not write them."""
-        return tuple(sorted(_REFUSED_SYNCED))
+        here = str(AdvisoryFiles.user_sync_dir())
+        return tuple(sorted(name for root, name in _REFUSED_SYNCED if root == here))
 
     @staticmethod
     def digest_of(path: Path) -> str:
@@ -930,19 +936,16 @@ class AdvisoryDatabase:
         one name. A caller holding the name as a package's own metadata spells it
         (`amino.fix`, `whatsfly_labfox`) missed the record under the normalised key: three
         known-malicious PyPI releases went unreported in the identity benchmark for exactly that.
+        Each ecosystem's own fold is the one its adapter declares (`normalize_name`), so a registry
+        that folds names is read the same way here as everywhere else.
         """
+        from cordon_scanner.ecosystems.registry import EcosystemRegistry
+
         lowered = name.strip().lower()
-        fold = NAME_FOLDS.get(ecosystem)
-        forms = [lowered, *(fold(lowered) if fold else ())]
+        adapter = EcosystemRegistry.BY_ID.get(ecosystem)
+        forms = [lowered, *((adapter.normalize_name(lowered),) if adapter else ())]
         return tuple(dict.fromkeys(forms))
 
-
-#: The other spellings a registry treats as the same name: PyPI folds runs of `-`, `_` and `.`
-#: to one `-` (PEP 503); crates.io treats `-` and `_` as one.
-NAME_FOLDS: Final[Mapping[str, Callable[[str], tuple[str, ...]]]] = {
-    "pypi": lambda name: (re.sub(r"[-_.]+", "-", name),),
-    "cargo": lambda name: (name.replace("_", "-"), name.replace("-", "_")),
-}
 
 NOT_MALWARE: Final = {
     "MAL-2023-462": (

@@ -194,9 +194,22 @@ class DecodeRun:
                 text = content.raw[h.byte_start : max(h.byte_end, h.byte_start + 1)].decode(
                     "utf-8", "replace"
                 )
-                if not any(p in text for p in written) and not cls._DECODE_CALL.search(text):
+                if not any(p in text for p in written) and not cls._decodes(text, unit.language):
                     fixed.add(h.line)
         return safe_spawn | fixed
+
+    @classmethod
+    def _decodes(cls, call: str, language: str | None) -> bool:
+        """Whether a decode is in a run's call, in any reading of it (note 18 §6): the excuse is granted on its
+        ABSENCE, so a decode spelled in fullwidth letters or with escapes withholds it as the plain spelling does.
+        A call too long to read every way is taken to hold one: the excuse is never granted unread."""
+        from cordon_scanner.analysis.shared.decoded_view import DecodedView, ViewOverBudget
+
+        try:
+            readings = DecodedView.readings(call, language)
+        except ViewOverBudget:
+            return True
+        return any(cls._DECODE_CALL.search(reading) for reading in readings)
 
     @staticmethod
     def _unmodelled_run_lines(

@@ -22,13 +22,9 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-  pull_request:
-    paths:
-      - "src/cordon_scanner/_native/**"
-      - "src/cordon_scanner/detect/binary/rule_engine/anchoring/**"
-      - "pyproject.toml"
-      - "scripts/backend/**"
-      - ".github/workflows/native-wheels.yml"
+  # Not on pull requests: a pull request's path filter is read against its whole diff, so on a long-lived release pull
+  # request it matched every push and rebuilt ten platforms each time. The wheels are built on main, on a v* tag, by the
+  # release (above), and by the nightly full run (a manual dispatch on the release branch).
   workflow_dispatch:
 
 permissions:

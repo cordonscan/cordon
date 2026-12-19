@@ -46,6 +46,10 @@ class TestTheNeverLoseList:
         report = RetrainCheck.compare(OLD, 0.5, new, 0.5, NEVER_LOSE)
         assert report.refused is not None and report.lost == ("m2",)
 
+    def test_a_never_lose_unit_neither_model_scored_is_lost_too(self) -> None:
+        report = RetrainCheck.compare(OLD, 0.5, OLD, 0.5, NEVER_LOSE | {"ghost"})
+        assert report.refused is not None and report.lost == ("ghost",)
+
     def test_a_unit_off_the_list_may_flip_without_a_refusal(self) -> None:
         new = {**OLD, "m3": 0.1}
         report = RetrainCheck.compare(OLD, 0.5, new, 0.5, {"m1", "m2"})

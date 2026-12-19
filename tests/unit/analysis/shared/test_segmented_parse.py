@@ -82,6 +82,17 @@ class TestSegmented(Small):
         assert cuts
         assert all(text[cut - 2 : cut] == "; " or text[cut - 1] == ";" for cut in cuts)
 
+    @pytest.mark.usefixtures("small")
+    def test_a_template_longer_than_a_segment_with_semicolons_inside_is_never_cut(self) -> None:
+        template = "`" + "a; b; " * 200 + "`"
+        text = f"const t = {template};\n" + BODY
+        start = text.index("`")
+        data = text.encode()
+        cuts = [s.end for s in Segments.of(lambda o, n: data[o : o + n], len(data))][:-1]
+        assert cuts
+        assert not any(start < cut < start + len(template) for cut in cuts)
+        assert Parsed.segmented(text) == Parsed.whole(text)
+
     def test_a_template_heavy_text_is_read_in_one_pass(self) -> None:
         text = "x = `a${`b${`c${d}`}`}`;\n" * 200_000  # 5 MB of nested templates
         # CPU time: the work runs in this process, and a loaded machine stretched wall time past

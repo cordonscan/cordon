@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import * as os from "node:os";
 import * as vscode from "vscode";
 import { askDecision } from "./decide";
+import { actionFor, checkExtension, type Installed, messageFor, type Mode, newlyInstalled, outcomeOf } from "./installCheck";
 import { containedPath, parseReport, Severity, toDiagnostics } from "./findings";
 import { registerMcpServer } from "./mcp";
 
@@ -13,8 +14,10 @@ const SEVERITY: Record<string, vscode.DiagnosticSeverity> = {
 };
 const SAVE_DELAY_MS = 1500;
 const SCAN_TIMEOUT_MS = 5 * 60 * 1000;
+/** How long one installed extension's check may take before it counts as unchecked. */
+const INSTALL_CHECK_TIMEOUT_MS = 60 * 1000;
 const INSTALL_COMMAND = "pipx install cordon-scanner";
-const GUIDE = "https://github.com/Threx-code/cordon#install";
+const GUIDE = "https://github.com/cordonscan/cordon#install";
 
 /** The scanner to run: read from the machine scope only, whatever a workspace's settings say. */
 function executable(): string {
@@ -27,6 +30,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   status.command = "cordon.scanWorkspace";
   context.subscriptions.push(diagnostics, output, status);
+  watchInstalls(context, output);
 
   let pending: NodeJS.Timeout | undefined;
   let running = false;
@@ -137,6 +141,51 @@ function installed(): Promise<string | null> {
       resolve(error ? null : stdout.trim() || null);
     });
   });
+}
+
+/** Every extension now installed, as the install check reads it. */
+function installedNow(): Installed[] {
+  return vscode.extensions.all.map((extension) => ({
+    id: extension.id,
+    path: extension.extensionPath,
+    version: String((extension.packageJSON as { version?: unknown } | undefined)?.version ?? ""),
+  }));
+}
+
+/**
+ * Checks each extension the moment it is installed: the scanner scans its unpacked folder offline, and one that does not
+ * pass the gate, or cannot be checked, is uninstalled (`cordon.extensionInstalls`: block) or warned about (warn).
+ */
+function watchInstalls(context: vscode.ExtensionContext, output: vscode.OutputChannel): void {
+  let known = new Set(installedNow().map((extension) => extension.id));
+  context.subscriptions.push(
+    vscode.extensions.onDidChange(async () => {
+      const now = installedNow();
+      const added = newlyInstalled(known, now);
+      known = new Set(now.map((extension) => extension.id));
+      const mode = vscode.workspace.getConfiguration("cordon").inspect<Mode>("extensionInstalls")?.globalValue ?? "block";
+      if (mode === "off") {
+        return;
+      }
+      for (const extension of added) {
+        const outcome = outcomeOf(await checkExtension(executable(), extension.path, INSTALL_CHECK_TIMEOUT_MS));
+        const action = actionFor(outcome, mode);
+        if (action === "none") {
+          continue;
+        }
+        if (action === "uninstall") {
+          try {
+            await vscode.commands.executeCommand("workbench.extensions.uninstallExtension", extension.id);
+          } catch (error) {
+            output.appendLine(`could not uninstall ${extension.id}: ${String(error)}`);
+          }
+        }
+        const text = messageFor(extension, outcome, action);
+        output.appendLine(text);
+        void vscode.window.showErrorMessage(`Cordon: ${text}`);
+      }
+    }),
+  );
 }
 
 async function offerInstall(): Promise<void> {

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -182,6 +183,7 @@ class Kit:
         store: LocalStore | None = None,
         names: NamePolicy | None = None,
         delegation: object | None = None,
+        intel_built_at: Callable[[], str | None] | None = None,
     ) -> LocalRuntime:
         return LocalRuntime(
             root_public=platform.root.public,
@@ -190,6 +192,7 @@ class Kit:
             baseline=Kit.compiled(1, T0 + timedelta(days=3650), default="allow"),
             store=store,
             names=names,
+            intel_built_at=intel_built_at,
         )
 
     @staticmethod

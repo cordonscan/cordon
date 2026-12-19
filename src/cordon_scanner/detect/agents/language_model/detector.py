@@ -60,6 +60,7 @@ class JudgeGate:
     """
 
     ID: ClassVar[str] = "agent-judge"
+    JUDGED: ClassVar[str] = "SUSPECT.AGENT.JUDGED.001"
     AGENT_RULES: ClassVar[tuple[str, ...]] = ("SUSPECT.AGENT.", "SUSPECT.MCP.", "MALWARE.AGENT.")
 
     @staticmethod
@@ -77,8 +78,28 @@ class JudgeGate:
             return False
         return any(f.severity is Severity.MEDIUM for f in agent)
 
+    @staticmethod
+    def unsupported(findings: list[Any]) -> set[int]:
+        """The judge's findings above MEDIUM in a file where no static agent rule found anything at
+        MEDIUM or above: a model's reading alone. Its text was written by the party being judged,
+        and a note planted in it can steer the reading, so alone it holds and never blocks."""
+        static = {
+            f.location.path
+            for f in findings
+            if f.rule_id.startswith(JudgeGate.AGENT_RULES)
+            and f.rule_id != JudgeGate.JUDGED
+            and f.severity >= Severity.MEDIUM
+        }
+        return {
+            i
+            for i, f in enumerate(findings)
+            if f.rule_id == JudgeGate.JUDGED
+            and f.severity > Severity.MEDIUM
+            and f.location.path not in static
+        }
 
-JUDGED_RULE: Final = "SUSPECT.AGENT.JUDGED.001"
+
+JUDGED_RULE: Final = JudgeGate.JUDGED
 STATUS_RULE: Final = "OPERATIONAL.JUDGE.STATUS"
 UNAVAILABLE_RULE: Final = "OPERATIONAL.JUDGE.UNAVAILABLE"
 BUDGET_RULE: Final = "OPERATIONAL.JUDGE.BUDGET"

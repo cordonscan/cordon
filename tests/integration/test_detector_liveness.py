@@ -23,6 +23,7 @@ import pytest
 
 from cordon_scanner import Scanner
 from cordon_scanner.engine.registry import Registry
+from cordon_scanner.foundation.config.settings import Config
 from support import ROOT, requires_malicious_corpus
 
 CORPUS = ROOT / "corpus"
@@ -76,13 +77,18 @@ class DetectorLivenessFixtures:
     @pytest.fixture(scope="module")
     def findings_by_detector(self) -> Counter[str]:
         seen: Counter[str] = Counter()
+        # One worker a scan: this asks whether each detector fires, not how a scan spreads over workers, and a scan
+        # starts its pool afresh. Where workers cannot be forked from a template (Windows), a full pool started for each
+        # of the corpus's cases took the module past the ten minutes a test may run.
+        config = Config.default()
+        scanner = Scanner(config.with_overrides(limits=config.limits.merged(max_workers=1)))
         for group in sorted(CORPUS.iterdir()):
             if not group.is_dir():
                 continue
             for case in sorted(group.iterdir()):
                 if not case.is_dir():
                     continue
-                for finding in Scanner().scan(case).findings:
+                for finding in scanner.scan(case).findings:
                     seen[finding.detector] += 1
         return seen
 

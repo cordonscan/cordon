@@ -73,7 +73,7 @@ class Sources:
 
     intel: Callable[[ArtifactRef], tuple[IntelMatch, ...]] | None = None
     cloud: Callable[[ArtifactRef], Decision | None] | None = None
-    scan: Callable[[ArtifactRef], ScanEvidence] | None = None
+    scan: Callable[[ArtifactRef], ScanEvidence | None] | None = None
     provenance: Callable[[ArtifactRef], Provenance | None] | None = None
     #: Whether the signed revocation list names this artifact. Asked before anything else, so a kept or reused ALLOW never stands in for a revoked digest.
     revoked: Callable[[ArtifactRef], bool] | None = None
@@ -104,6 +104,10 @@ class Gatherer:
     def __init__(self, sources: Sources, local: LocalRuntime) -> None:
         self._sources, self._local = sources, local
 
+    @property
+    def cloud(self) -> Callable[[ArtifactRef], Decision | None] | None:
+        return self._sources.cloud
+
     def gather(self, artifact: ArtifactRef, *, online: bool) -> Gathered:
         sources, ran = self._sources, []
         evidence = EvidenceSet()
@@ -116,7 +120,10 @@ class Gatherer:
                 evidence = self._missing(evidence, "revocation")
         if sources.intel is not None:
             ran.append("intel")
-            evidence = replace(evidence, intel=self._try(sources.intel, artifact) or ())
+            matches = self._try(sources.intel, artifact)
+            if matches is None:
+                evidence = self._missing(evidence, "intel")
+            evidence = replace(evidence, intel=matches or ())
             if evidence.known_malware():
                 return Gathered(evidence, (*ran, "stopped:known_malware"), None)
         policy = self._local.policy
@@ -191,6 +198,11 @@ class CordonRuntime:
     @property
     def policy(self) -> CompiledPolicy:
         return self._local.policy
+
+    @property
+    def cloud(self) -> Callable[[ArtifactRef], Decision | None] | None:
+        """The cloud source this runtime asks (`Sources.cloud`), or None."""
+        return self._gatherer.cloud
 
     def run(
         self,

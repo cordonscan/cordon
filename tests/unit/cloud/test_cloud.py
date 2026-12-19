@@ -13,7 +13,7 @@ import json
 import os
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -207,7 +207,11 @@ class TestDeviceFlow(CloudFixtures):
             auth.CloudAuth.finish_device_flow(code, API, sleep=lambda _: None, clock=lambda: NOW)
 
     def test_the_stored_credential_is_private(self, cloud) -> None:
-        path = auth.CloudAuth.save(auth.CloudAuth._credentials_from(API, cloud.token_response, NOW))
+        where = auth.CloudAuth.save(
+            auth.CloudAuth._credentials_from(API, cloud.token_response, NOW)
+        )
+        path = auth.CloudAuth.config_dir() / auth.CREDENTIALS_NAME
+        assert where == f"{path} (mode 0600)"
         if (
             os.name != "nt"
         ):  # POSIX permission bits; Windows has ACLs instead and reports every file as 0o666.
@@ -293,6 +297,31 @@ class TestSignedResults(CloudFixtures):
         assert statement["predicate"]["target"]["kind"] == "source"
         [(_, _, headers, _)] = [r for r in cloud.requests if r[1].endswith("/v1/scans")]
         assert headers["Authorization"] == "Bearer at-1"
+
+    GATE: ClassVar[dict[str, Any]] = {"schema": "cordon.gate/v1", "passes": False, "artifacts": []}
+
+    def test_the_gate_document_is_inside_the_results_the_statement_names(
+        self, cloud, result
+    ) -> None:
+        results.SignedResults.upload(
+            result, CloudHelpers.signed_in(cloud), exit_code=1, reason="gate", gate=self.GATE
+        )
+        [upload] = cloud.scans
+        raw = base64.b64decode(upload["results"])
+        statement = json.loads(base64.b64decode(upload["envelope"]["payload"]))
+        assert json.loads(raw)["gate"] == self.GATE
+        assert statement["subject"][0]["digest"]["sha256"] == hashlib.sha256(raw).hexdigest()
+
+    def test_a_changed_gate_document_changes_what_the_signature_covers(self, result) -> None:
+        sent = results.SignedResults.results_bytes(result, gate=self.GATE)
+        changed = results.SignedResults.results_bytes(result, gate={**self.GATE, "passes": True})
+        assert hashlib.sha256(sent).hexdigest() != hashlib.sha256(changed).hexdigest()
+
+    def test_results_without_a_gate_document_are_exactly_what_they_were(self, result) -> None:
+        assert b'"gate"' not in results.SignedResults.results_bytes(result)
+        assert results.SignedResults.results_bytes(result) == results.SignedResults.results_bytes(
+            result, None, None
+        )
 
     def test_a_signer_bundle_travels_with_the_upload(self, cloud, result) -> None:
         seen: list[bytes] = []
@@ -404,6 +433,16 @@ class TestPolicyBundle(CloudFixtures):
         with pytest.raises(policy.PolicyRejected):
             policy.CloudPolicy.fetch(CloudHelpers.signed_in(cloud), clock=lambda: NOW)
 
+    def test_a_signed_document_of_another_type_is_not_applied(self, cloud) -> None:
+        cloud.bundle = CloudHelpers.bundle(type="cordon.other/v1")
+        with pytest.raises(CloudError, match=r"not a cordon\.policy-bundle/v1 document"):
+            policy.CloudPolicy.fetch(CloudHelpers.signed_in(cloud), clock=lambda: NOW)
+
+    def test_an_expired_bundle_is_said_to_be_expired(self, cloud) -> None:
+        cloud.bundle = CloudHelpers.bundle(expires=NOW - 10)
+        with pytest.raises(CloudError, match="expired policy bundle"):
+            policy.CloudPolicy.fetch(CloudHelpers.signed_in(cloud), clock=lambda: NOW)
+
     def test_offline_uses_the_cache_until_it_expires(self, cloud) -> None:
         cloud.bundle = CloudHelpers.bundle(expires=NOW + 100)
         policy.CloudPolicy.fetch(CloudHelpers.signed_in(cloud), clock=lambda: NOW)
@@ -494,6 +533,19 @@ class TestTheCommandLine(CloudFixtures):
         assert CommandLine.main(["whoami"]) == 0
         assert "dev@acme.test at acme" in capsys.readouterr().out
         assert CommandLine.main(["logout"]) == 0
+        assert not (Path(auth.CloudAuth.config_dir()) / auth.CREDENTIALS_NAME).exists()
+
+    def test_a_sign_in_the_cloud_refuses_is_a_config_error_and_saves_nothing(
+        self, monkeypatch, capsys
+    ) -> None:
+        from cordon_scanner.cloud import CloudError
+
+        def refuse(url):
+            raise CloudError("device sign-in is not enabled for this organisation")
+
+        monkeypatch.setattr(auth.CloudAuth, "start_device_flow", staticmethod(refuse))
+        assert CommandLine.main(["login", "--url", API]) == 3
+        assert "device sign-in is not enabled" in capsys.readouterr().err
         assert not (Path(auth.CloudAuth.config_dir()) / auth.CREDENTIALS_NAME).exists()
 
 
@@ -598,6 +650,34 @@ class TestRepositoryGateModes(CloudFixtures):
             assert (
                 "mode: the verdict is recorded, the build is not failed" in capsys.readouterr().err
             )
+
+    @pytest.mark.parametrize("floor", ["high", "confirmed"])
+    def test_a_bundle_cannot_loosen_the_confidence_floor_to_hold_a_finding(
+        self, cloud, tmp_path, monkeypatch, floor
+    ) -> None:
+        """The organisation policy merges as the stricter of the two: a floor above the default
+        (medium) would hold findings at warn, so the bundle's floor is refused as a way to relax.
+        The way to hold an organisation's repository at warn is the bundle's `gates`."""
+        monkeypatch.setattr("time.time", lambda: NOW)
+        CloudHelpers.signed_in(cloud)
+        cloud.bundle = CloudHelpers.bundle(
+            policy=f"version: 1\nname: acme\npolicy:\n  min_confidence_to_fail: {floor}\n",
+            gates={"p": "block"},
+        )
+        project = self._failing_project(tmp_path)
+        assert CommandLine.main(["scan", str(project), "--cloud-policy", "--cloud-url", API]) == 1
+
+    def test_the_bundles_gate_mode_is_how_a_repository_is_held_at_warn(
+        self, cloud, tmp_path, monkeypatch
+    ) -> None:
+        monkeypatch.setattr("time.time", lambda: NOW)
+        CloudHelpers.signed_in(cloud)
+        cloud.bundle = CloudHelpers.bundle(
+            policy="version: 1\nname: acme\npolicy:\n  min_confidence_to_fail: confirmed\n",
+            gates={"p": "warn"},
+        )
+        project = self._failing_project(tmp_path)
+        assert CommandLine.main(["scan", str(project), "--cloud-policy", "--cloud-url", API]) == 0
 
     def test_without_the_cloud_policy_the_verdict_stands(
         self, cloud, tmp_path, monkeypatch

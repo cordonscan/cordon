@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets
 object Scanner {
     private const val SCAN_TIMEOUT_MS = 5 * 60 * 1000
     private const val SHORT_TIMEOUT_MS = 30 * 1000
+    private const val INSTALL_CHECK_TIMEOUT_MS = 60 * 1000
 
     class ScannerException(message: String) : Exception(message)
 
@@ -44,6 +45,16 @@ object Scanner {
             throw ScannerException(out.stderr.trim().ifEmpty { "cordon-scanner exited with ${out.exitCode}" })
         }
         return ReportParser.parse(out.stdout)
+    }
+
+    /** The install check's scan of one plugin folder: the scanner's exit code, or null when it could not run or ran
+     * out of time (`InstallCheck.outcomeOf` reads it). */
+    fun check(executable: String, folder: String): Int? = try {
+        val out = CapturingProcessHandler(command(executable, *InstallCheck.args(folder).toTypedArray()))
+            .runProcess(INSTALL_CHECK_TIMEOUT_MS)
+        if (out.isTimeout || out.isCancelled) null else out.exitCode
+    } catch (_: Exception) {
+        null
     }
 
     /** The MCP configuration for JetBrains AI Assistant, as the scanner prints it. */

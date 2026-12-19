@@ -37,6 +37,7 @@ from cordon_scanner.foundation.models import (
     Severity,
 )
 from cordon_scanner.foundation.results import NO_RISK
+from cordon_scanner.rules.budgets.pack_work import PackWork
 from cordon_scanner.rules.fact_terms import UNREACHED, FactTerms, Term
 from cordon_scanner.rules.learned import LearnedBlock
 from cordon_scanner.rules.warn_list import WarnList
@@ -49,7 +50,12 @@ if TYPE_CHECKING:
     from cordon_scanner.rules.pack import CompiledRule
 
 PACKAGE_SCOPE = "."
+WORK_GAP = "OPERATIONAL.RULES.WORK_BUDGET"
 DETECTOR = "package_rules"
+
+
+class PackageWorkOver(Exception):
+    """One more pass over the package's files would take the scan past `PackWork.PACKAGE_FACTS` facts visited."""
 
 
 class PackageFacts:
@@ -61,6 +67,7 @@ class PackageFacts:
         ctx: ScanContext,
         names: Mapping[str, Iterable[str]],
         reach: Mapping[str, tuple[str, int]] | None = None,
+        target: str | None = None,
     ) -> None:
         places: dict[str, set[str]] = defaultdict(set)
         for place, paths in ctx.places().items():
@@ -83,20 +90,29 @@ class PackageFacts:
         self._capabilities = capabilities
         self._paths = sorted(set(capabilities) | set(places))
         self._matched: dict[Term, list[str]] = {}
+        self.terms_evaluated = 0
+        """Terms asked of this scan's facts, counted: with `facts_visited`, the work a scan did (LL-146b)."""
+        self.facts_visited = 0
+        """Files checked, for each distinct `file` term asked once: the work a package's file count multiplies."""
         hooks = (h.kind for h in (ctx.repository.hooks if ctx.repository is not None else ()))
-        self.package = FactTerms.of_package(package_rules, hooks) | self._target(ctx)
+        self.package = FactTerms.of_package(package_rules, hooks) | self._target(ctx, target)
 
     @staticmethod
-    def _target(ctx: ScanContext) -> set[Term]:
-        """The `target` term the scan can say of itself: an image, or a published package. A source tree and a plain archive
-        are not told apart here, so a rule naming them is not satisfied by a live scan (the facts record says them)."""
+    def _target(ctx: ScanContext, target: str | None = None) -> set[Term]:
+        """The `target` term the scan says of itself: an image, a published package, or else the kind the pipeline that ran the scan
+        names (a source tree, a plain archive, an SBOM), the same words the facts record carries as `target_kind`."""
         if ctx.image is not None:
             return {("target", "image")}
-        return {("target", "package")} if ctx.package_distribution else set()
+        if ctx.package_distribution:
+            return {("target", "package")}
+        return {("target", target)} if target in FactTerms.TARGETS else set()
 
     def _files(self, term: Term) -> list[str]:
         """The files that satisfy a file term, in path order; worked out once per term asked."""
         if term not in self._matched:
+            if self.facts_visited + len(self._paths) > PackWork.PACKAGE_FACTS:
+                raise PackageWorkOver
+            self.facts_visited += len(self._paths)
             self._matched[term] = [
                 p
                 for p in self._paths
@@ -111,6 +127,7 @@ class PackageFacts:
         return self._matched[term]
 
     def has(self, term: Term) -> bool:
+        self.terms_evaluated += 1
         if term[0] == "file":
             return bool(self._files(term))
         return term in self.package
@@ -125,6 +142,27 @@ class PackageRules:
     """`decide(rules, findings, ctx)`: the findings of every package-scope composite the package satisfies."""
 
     @staticmethod
+    def work_gap(visited: int) -> Finding:
+        """The finding that says the package rules stopped: the facts they visited reached the ceiling, so the rest were not evaluated."""
+        from cordon_scanner.foundation.results import OperationalFinding
+
+        return OperationalFinding.build(
+            path=PACKAGE_SCOPE,
+            rule_id=WORK_GAP,
+            message=(
+                f"The package-scope rules stopped after visiting {visited} facts, the ceiling of {PackWork.PACKAGE_FACTS} for one scan: "
+                "the rules after that point were not evaluated."
+            ),
+            remediation="Treat the package as not fully checked until it is examined by other means.",
+            severity=Severity.MEDIUM,
+        )
+
+    @staticmethod
+    def work_gaps(decided: Iterable[Finding]) -> list[Finding]:
+        """The work-ceiling findings among what `decide` returned, for the caller to mark the scan incomplete."""
+        return [f for f in decided if f.rule_id == WORK_GAP]
+
+    @staticmethod
     def selected(rules: RuleSet) -> tuple[CompiledRule, ...]:
         return tuple(r for r in rules.by_kind(MatchKind.COMPOSITE) if r.match.scope == "package")
 
@@ -135,16 +173,22 @@ class PackageRules:
         ctx: ScanContext,
         facts: Mapping[str, Mapping[str, Sequence[object]]],
         reach: Mapping[str, tuple[str, int]] | None = None,
+        target: str | None = None,
     ) -> list[Finding]:
         selected = PackageRules.selected(rules)
         if not selected:
             return []
         warned = PackageRules.warned(rules, ctx)
         names = {path: [str(n) for n in held.get("cap.all", ())] for path, held in facts.items()}
-        known = PackageFacts(findings, ctx, names, reach)
+        known = PackageFacts(findings, ctx, names, reach, target)
         out = []
         for compiled in selected:
-            satisfied = PackageRules.satisfied(compiled, known.has)
+            try:
+                satisfied = PackageRules.satisfied(compiled, known.has)
+            except PackageWorkOver:
+                # S2: recorded; the rules from here on are not evaluated and the scan is incomplete (fail closed), named by `WORK_GAP`
+                out.append(PackageRules.work_gap(known.facts_visited))
+                break
             if satisfied is None:
                 continue
             file_terms = [t for t in satisfied if t[0] == "file"]

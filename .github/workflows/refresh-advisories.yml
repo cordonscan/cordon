@@ -20,6 +20,11 @@ on:
     # be useful -- it needs to not be measured in release cycles.
     - cron: "0 7 * * 1"
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: "Run the refresh and its checks (no missing npm or PyPI malicious record), and push nothing"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,7 +43,7 @@ jobs:
     # default six hours, the same lesson refresh-package-intel.yml's own
     # comment names.
     timeout-minutes: 30
-    if: github.repository == 'Threx-code/cordon'
+    if: github.repository == 'cordonscan/cordon'
     permissions:
       contents: write
       # `issues: write`, not `pull-requests: write`. This job pushes a branch
@@ -70,6 +75,14 @@ jobs:
         # Each .tbl names the sha256 of the file it indexes and is refused when that differs, so
         # refreshed data with the old tables would ship tables the scanner will not use.
         run: python3 scripts/build/build_advisory_tables.py
+
+      - name: No npm or PyPI malicious record OSV publishes is missing from the bundle
+        # The same public bucket the refresh reads; counts only are printed (scripts/checks/bundle_covers_osv.py).
+        timeout-minutes: 10
+        run: |
+          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/osv-npm.zip" https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip
+          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/osv-pypi.zip" https://osv-vulnerabilities.storage.googleapis.com/PyPI/all.zip
+          python3 scripts/checks/bundle_covers_osv.py --osv "npm=$RUNNER_TEMP/osv-npm.zip" --osv "pypi=$RUNNER_TEMP/osv-pypi.zip"
 
       - name: Check the result is still well formed
         run: pytest -q tests/unit/intel/advisories/test_osv_import.py tests/integration/test_review_advisories.py
@@ -125,6 +138,7 @@ jobs:
           cat advisory-summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Push the refreshed data to its own branch
+        if: ${{ !inputs.check_only }}
         # Not a pull request, and the reason is a GitHub limitation rather than
         # a preference: "create a pull request" and "approve a pull request" are
         # one repository toggle. Granting it so this job can open a PR also lets
@@ -174,7 +188,7 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Say that it is waiting
-        if: steps.push.outputs.changed == 'true'
+        if: ${{ !inputs.check_only && steps.push.outputs.changed == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: chore/refresh-advisory-database

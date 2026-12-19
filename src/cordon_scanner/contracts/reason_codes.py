@@ -152,6 +152,16 @@ class ReasonCodes:
             True,
         ),
         ReasonCode(
+            "R206",
+            "decision_withdrawn",
+            "R2",
+            "Decision withdrawn",
+            "medium",
+            "an earlier decision about this subject contradicted itself when it was written "
+            "and is withdrawn",
+            False,
+        ),
+        ReasonCode(
             "R300",
             "unmeasured_content_rule",
             "R3",
@@ -377,6 +387,24 @@ class ReasonCodes:
             "Nothing above the threshold",
             "info",
             "no finding above the policy's threshold",
+            True,
+        ),
+        ReasonCode(
+            "R904",
+            "held_by_organisation",
+            "R9",
+            "Held at warn by the organisation",
+            "info",
+            "a machine-made rule the organisation holds at warn or observe decides nothing here",
+            True,
+        ),
+        ReasonCode(
+            "R905",
+            "shadow_rule",
+            "R9",
+            "Shadow: decides nothing",
+            "info",
+            "a machine-made rule in a shadow pack is recorded and decides nothing",
             True,
         ),
     )
