@@ -1,4 +1,4 @@
-"""AUTH-6: a pipeline that cannot present its own identity uploads with an upload token (`CORDON_UPLOAD_TOKEN`).
+"""A pipeline that cannot present its own identity uploads with an upload token (`CORDON_UPLOAD_TOKEN`).
 
 The token is read from the environment only, and only for the upload, after the CI identity and the stored sign-in: a
 pipeline with either uses it and the token is not read. It goes only to the configured API (https, or loopback for a

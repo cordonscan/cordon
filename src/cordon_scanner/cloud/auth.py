@@ -43,7 +43,7 @@ CREDENTIALS_NAME: Final = "credentials.json"
 KEYCHAIN_SERVICE: Final = "cordon-scanner"
 REFRESH_MARGIN_SECONDS: Final = 60
 UPLOAD_TOKEN_VARIABLE: Final = "CORDON_UPLOAD_TOKEN"  # noqa: S105 - the variable's name, never a value
-"""A pipeline that cannot present its own identity uploads with this (AUTH-6), read from the environment only."""
+"""A pipeline that cannot present its own identity uploads with this, read from the environment only."""
 ORGANISATION_VARIABLE: Final = "CORDON_ORGANIZATION"
 UPLOAD_TOKEN_REFUSED: Final = (
     "the upload token was refused or has ended; make a new one in Tokens and keys"  # noqa: S105 - a sentence
@@ -66,7 +66,7 @@ class Credentials:
     machine, or set by the customer in `CORDON_POLICY_KEYS`. False only for a CI exchange with no
     such variable, where the keys arrived with the very token they would be checking."""
     upload_only: bool = False
-    """An upload token (`CORDON_UPLOAD_TOKEN`, AUTH-6): it uploads scans and is never refreshed, saved or used for
+    """An upload token (`CORDON_UPLOAD_TOKEN`): it uploads scans and is never refreshed, saved or used for
     anything else."""
 
     def expired(self, now: float) -> bool:
