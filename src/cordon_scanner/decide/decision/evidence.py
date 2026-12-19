@@ -118,6 +118,9 @@ class FindingFact(JsonRecord):
         "policy",
         "operational",
     )
+    #: Why a finding decides nothing, when the organisation or its pack says so: a rule in a shadow pack, or one the
+    #: organisation holds at warn or observe. The finding comes lowered; this says why, so the decision can.
+    GOVERNED: ClassVar[tuple[str, ...]] = ("shadow", "held:warn", "held:observe")
 
     rule_id: str
     severity: str
@@ -127,9 +130,12 @@ class FindingFact(JsonRecord):
     path: str = ""
     line: int | None = None
     evidence_hash: str | None = None
+    governed: str | None = None
 
     def __post_init__(self) -> None:
         Checks.text("FindingFact", "rule_id", self.rule_id)
+        if self.governed is not None:
+            Checks.one_of("FindingFact", "governed", self.governed, self.GOVERNED)
         Checks.one_of("FindingFact", "severity", self.severity, self.SEVERITIES)
         Checks.one_of("FindingFact", "confidence", self.confidence, self.CONFIDENCES)
         Checks.one_of("FindingFact", "category", self.category, self.CATEGORIES)

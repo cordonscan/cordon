@@ -35,5 +35,7 @@
  "R900": "allowed_by_policy",
  "R901": "approved_digest",
  "R902": "tenant_allow_list",
- "R903": "no_findings_above_threshold"
+ "R903": "no_findings_above_threshold",
+ "R904": "held_by_organisation",
+ "R905": "shadow_rule"
 }

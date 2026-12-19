@@ -1,11 +1,11 @@
 {
-  "contracts_version": "1.8.0",
+  "contracts_version": "1.9.0",
   "files": {
-    "data/obligations.json": "sha256:80350784c0a85f4a8dc6aa8c1b3d5bfcf8e27c4dc1ff70090054906184980cb8",
-    "data/reason-codes.json": "sha256:9d0df06ae079366ae1c1ed3f4fd3f7224688736691041c3602a34ac2818f354c",
-    "data/reason-templates-v1.json": "sha256:ab44a1ee2eff1218f86a6be22e53c5b2ac2263f548919443cceb13baf47d5ac1",
-    "data/reason-vectors-v1.json": "sha256:d828333f6dee32a0563fcc530d7d31d2549bcc07edf35de86009d1bd6d056ec9",
-    "data/subject-kinds.json": "sha256:a7981470357fb5e8e01d037342aed6d98ce610a289f89252068efe383c97e4fe",
+    "data/obligations.json": "sha256:eff7e47202efe2065063d7b7736894e7229b6027a4b4aa7f22daa202aebabfc0",
+    "data/reason-codes.json": "sha256:4fc9eed15b5da4677b1c5fc844127a62d0caf3debc35a05c905c235f5e583f85",
+    "data/reason-templates-v1.json": "sha256:2d98bc0766a608085ad33f7c82f1be4d1a423bb0ac1947afebcc67c2cafa210d",
+    "data/reason-vectors-v1.json": "sha256:dcd34465bb25a0c54e0f2a59716e0dabd0f6c34018cdaf9c6532d15f1a16eb95",
+    "data/subject-kinds.json": "sha256:757fff8aeeae1a905b85c40b91420beb1da15da4e89d423b145981faadcf4e20",
     "schemas/approval-v1.json": "sha256:b2dd95af4a478aa4abfc4f86d0ac3236fcb236fbe1de7f8734491113ca3d5dea",
     "schemas/decision-v1.json": "sha256:ba6d2040da876fa058d0b1fae2a3a1858f8f45b0f57c11b4ff4d8ddb0bf8edc8",
     "schemas/decision-v2.json": "sha256:2892d8f29e223c306a281037006ad79a2eaf86763b236ec5bfc985f381ebe32d",

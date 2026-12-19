@@ -1,5 +1,5 @@
 {
-  "contracts_version": "1.8.0",
+  "contracts_version": "1.9.0",
   "vectors_version": 1,
   "reasons": [
     {
@@ -9305,6 +9305,181 @@
       },
       "locations": [
         "R903.note"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R904",
+      "params": {
+        "mode": "warn",
+        "rule_id": "MALWARE.DROPPER.001"
+      },
+      "locations": [],
+      "sentence": "MALWARE.DROPPER.001 is held at warn by the organisation: it decides nothing here"
+    },
+    {
+      "code": "R904",
+      "params": {
+        "mode": "warn",
+        "rule_id": "has space"
+      },
+      "locations": [
+        "R904.rule_id"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R904",
+      "params": {
+        "mode": "warn",
+        "rule_id": ""
+      },
+      "locations": [
+        "R904.rule_id"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R904",
+      "params": {
+        "mode": "warn",
+        "rule_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "locations": [
+        "R904.rule_id"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R904",
+      "params": {
+        "mode": "warn",
+        "rule_id": "a/../b\n"
+      },
+      "locations": [
+        "R904.rule_id"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R904",
+      "params": {
+        "mode": "warn",
+        "rule_id": 7
+      },
+      "locations": [
+        "R904.rule_id"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R904",
+      "params": {
+        "mode": "not-a-value",
+        "rule_id": "MALWARE.DROPPER.001"
+      },
+      "locations": [
+        "R904.mode"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R904",
+      "params": {
+        "mode": 3,
+        "rule_id": "MALWARE.DROPPER.001"
+      },
+      "locations": [
+        "R904.mode"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R904",
+      "params": {
+        "mode": null,
+        "rule_id": "MALWARE.DROPPER.001"
+      },
+      "locations": [
+        "R904.mode"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R904",
+      "params": {
+        "note": "free text"
+      },
+      "locations": [
+        "R904.note"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R905",
+      "params": {
+        "rule_id": "MALWARE.DROPPER.001"
+      },
+      "locations": [],
+      "sentence": "MALWARE.DROPPER.001 is in a shadow pack: it decides nothing"
+    },
+    {
+      "code": "R905",
+      "params": {
+        "rule_id": "has space"
+      },
+      "locations": [
+        "R905.rule_id"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R905",
+      "params": {
+        "rule_id": ""
+      },
+      "locations": [
+        "R905.rule_id"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R905",
+      "params": {
+        "rule_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "locations": [
+        "R905.rule_id"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R905",
+      "params": {
+        "rule_id": "a/../b\n"
+      },
+      "locations": [
+        "R905.rule_id"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R905",
+      "params": {
+        "rule_id": 7
+      },
+      "locations": [
+        "R905.rule_id"
+      ],
+      "sentence": null
+    },
+    {
+      "code": "R905",
+      "params": {
+        "note": "free text"
+      },
+      "locations": [
+        "R905.note"
       ],
       "sentence": null
     },

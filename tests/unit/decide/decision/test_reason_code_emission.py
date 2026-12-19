@@ -408,6 +408,26 @@ class Stage:
     def R903() -> Decision:
         return Make.ask(Make.policy())
 
+    @staticmethod
+    def R904() -> Decision:
+        held = FindingFact(
+            "LEARNED.TEST.001",
+            "low",
+            "low",
+            "policy",
+            path="index.js",
+            line=3,
+            governed="held:warn",
+        )
+        return Make.ask(Make.policy(), EvidenceSet(findings=(held,)))
+
+    @staticmethod
+    def R905() -> Decision:
+        shadow = FindingFact(
+            "LEARNED.TEST.002", "low", "low", "policy", path="index.js", line=3, governed="shadow"
+        )
+        return Make.ask(Make.policy(), EvidenceSet(findings=(shadow,)))
+
 
 class Codes:
     STAGE: ClassVar[tuple[str, ...]] = (
@@ -418,7 +438,7 @@ class Codes:
         "R500", "R501", "R502", "R503", "R504", "R505",
         "R600", "R601", "R602", "R604",
         "R700", "R701", "R702", "R703",
-        "R900", "R901", "R902", "R903",
+        "R900", "R901", "R902", "R903", "R904", "R905",
     )  # fmt: skip
     #: code -> what is missing for a stage to emit it without a rule naming it, and the row that supplies it.
     RULE_ONLY: ClassVar[dict[str, str]] = {

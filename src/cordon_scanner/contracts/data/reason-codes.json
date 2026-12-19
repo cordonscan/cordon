@@ -1,5 +1,5 @@
 {
-  "contracts_version": "1.8.0",
+  "contracts_version": "1.9.0",
   "groups": {
     "R1": "hard stop",
     "R2": "incompleteness",
@@ -378,6 +378,26 @@
       "title": "Nothing above the threshold",
       "severity": "info",
       "explanation": "no finding above the policy's threshold",
+      "overridable": true,
+      "state": "active"
+    },
+    {
+      "code": "R904",
+      "name": "held_by_organisation",
+      "group": "R9",
+      "title": "Held at warn by the organisation",
+      "severity": "info",
+      "explanation": "a machine-made rule the organisation holds at warn or observe decides nothing here",
+      "overridable": true,
+      "state": "active"
+    },
+    {
+      "code": "R905",
+      "name": "shadow_rule",
+      "group": "R9",
+      "title": "Shadow: decides nothing",
+      "severity": "info",
+      "explanation": "a machine-made rule in a shadow pack is recorded and decides nothing",
       "overridable": true,
       "state": "active"
     }

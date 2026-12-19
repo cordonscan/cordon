@@ -1,5 +1,5 @@
 {
-  "contracts_version": "1.8.0",
+  "contracts_version": "1.9.0",
   "templates_version": 1,
   "limits": {
     "max_reasons": 101,
@@ -1772,6 +1772,57 @@
           ],
           "optional": [],
           "template": "no rule matched; the policy's default is {default}"
+        }
+      ]
+    },
+    {
+      "code": "R904",
+      "name": "held_by_organisation",
+      "params": [
+        {
+          "name": "rule_id",
+          "type": "id",
+          "pattern": "[A-Z][A-Z0-9_]*(\\.[A-Z0-9_]+)+",
+          "max_length": 96
+        },
+        {
+          "name": "mode",
+          "type": "enum",
+          "values": [
+            "warn",
+            "observe"
+          ]
+        }
+      ],
+      "variants": [
+        {
+          "requires": [
+            "mode",
+            "rule_id"
+          ],
+          "optional": [],
+          "template": "{rule_id} is held at {mode} by the organisation: it decides nothing here"
+        }
+      ]
+    },
+    {
+      "code": "R905",
+      "name": "shadow_rule",
+      "params": [
+        {
+          "name": "rule_id",
+          "type": "id",
+          "pattern": "[A-Z][A-Z0-9_]*(\\.[A-Z0-9_]+)+",
+          "max_length": 96
+        }
+      ],
+      "variants": [
+        {
+          "requires": [
+            "rule_id"
+          ],
+          "optional": [],
+          "template": "{rule_id} is in a shadow pack: it decides nothing"
         }
       ]
     }

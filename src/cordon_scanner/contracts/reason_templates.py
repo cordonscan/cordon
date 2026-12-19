@@ -323,6 +323,21 @@ class ReasonTemplates:
         ),
         CodeTemplate("R902", (), (Variant((), "the subject is on the tenant's allow list"),)),
         CodeTemplate("R903", (_POLICY_RULE, _DEFAULT), _POLICY_OR_DEFAULT),
+        CodeTemplate(
+            "R904",
+            (_RULE, Param("mode", "enum", values=("warn", "observe"))),
+            (
+                Variant(
+                    ("mode", "rule_id"),
+                    "{rule_id} is held at {mode} by the organisation: it decides nothing here",
+                ),
+            ),
+        ),
+        CodeTemplate(
+            "R905",
+            (_RULE,),
+            (Variant(("rule_id",), "{rule_id} is in a shadow pack: it decides nothing"),),
+        ),
     )
 
     @classmethod
