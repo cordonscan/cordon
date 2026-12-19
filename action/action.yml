@@ -244,6 +244,20 @@ runs:
         [ -n "$CORDON_DECIDE_QUESTION" ] || { echo "decide mode needs decide-question"; exit 3; }
         cordon-scanner decide --lock --point ci_gate < "$CORDON_DECIDE_QUESTION" > cordon-decision.json
 
+    - name: Annotate the decisions
+      if: always() && inputs.mode == 'decide'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        COMMENT_BASE: ${{ inputs.decide-platform-url }}
+        COMMENT_PR: ${{ github.repository }}
+      run: |
+        set -uo pipefail
+        [ -s cordon-decision.json ] || { echo "no decision to annotate"; exit 0; }
+        # One annotation per decision that holds the change, each naming its decision id.
+        cordon-scanner pr-comment --format github-annotations --base "$COMMENT_BASE" --pr "$COMMENT_PR" \
+          < cordon-decision.json || exit 3
+
     - name: Comment the decisions on the pull request
       if: always() && inputs.mode == 'decide' && inputs.decide-comment == 'true' && github.event_name == 'pull_request'
       shell: bash

@@ -44,6 +44,16 @@ class PrComment:
         r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:/[A-Za-z0-9_.-]{1,100})?"
     )
     _MARKUP: ClassVar[re.Pattern[str]] = re.compile(r"[\\`*_<>\[\]()|#!&~]")
+    #: A decision id as `decide` writes one; anything else is shown as not known rather than echoed.
+    _DECISION_ID: ClassVar[re.Pattern[str]] = re.compile(r"sha256:[0-9a-f]{64}")
+    #: The check's annotation per state; a state not here (ALLOW) is not annotated.
+    ANNOTATION: ClassVar[dict[str, str]] = {States.BLOCK: "error", States.REVIEW: "warning"}
+
+    @classmethod
+    def decision_id(cls, decision: Decision) -> str:
+        """The decision's id (its inputs digest): the id the platform records it under and the agent hook reports."""
+        value = decision.inputs_digest
+        return value if cls._DECISION_ID.fullmatch(value) else "not known"
 
     @classmethod
     def text(cls, value: str) -> str:
@@ -88,7 +98,8 @@ class PrComment:
         lines = [f"## Cordon: {overall}", ""]
         for name, decision in results[: cls.MAX_ROWS]:
             lines.append(
-                f"- **{cls.text(name)}**: {decision.state} ({', '.join(cls.text(c) for c in decision.reason_codes)})"
+                f"- **{cls.text(name)}**: {decision.state} ({', '.join(cls.text(c) for c in decision.reason_codes)}),"
+                f" decision `{cls.decision_id(decision)}`"
             )
             lines.append(f"  {cls.text(decision.summary_line)}")
             lines.extend(
@@ -114,6 +125,35 @@ class PrComment:
             if not cls._OWNER.fullmatch(owner):
                 raise ValueError("the owner is a GitHub user or `org/team` name")
             lines += ["", f"Needs review from @{owner}."]
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _data(text: str) -> str:
+        """Text as a workflow command's message: a newline cannot end the command or start another."""
+        return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+    @classmethod
+    def _prop(cls, text: str) -> str:
+        return cls._data(text).replace(":", "%3A").replace(",", "%2C")
+
+    @classmethod
+    def annotations(cls, results: list[tuple[str, Decision]]) -> str:
+        """The decisions as GitHub Actions workflow commands: an `::error` per BLOCK and a `::warning` per REVIEW, titled
+        with the first reason code and naming the subject and the decision id; a `::notice` when nothing holds."""
+        lines = []
+        for name, decision in results[: cls.MAX_ROWS]:
+            level = cls.ANNOTATION.get(decision.state)
+            if level is None:
+                continue
+            code = decision.reason_codes[0] if decision.reason_codes else ""
+            title = cls._prop(f"Cordon {decision.state} {code}".strip())
+            message = f"{name}: {decision.summary_line} (decision {cls.decision_id(decision)})"
+            lines.append(f"::{level} title={title}::{cls._data(message[: cls.MAX_TEXT * 2])}")
+        if not lines:
+            message = f"{len(results)} decision(s); nothing holds this change"
+            lines.append(
+                f"::notice title={cls._prop('Cordon ' + cls.verdict(results))}::{cls._data(message)}"
+            )
         return "\n".join(lines) + "\n"
 
     @classmethod

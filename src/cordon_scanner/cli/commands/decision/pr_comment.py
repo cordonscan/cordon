@@ -36,6 +36,12 @@ class PrCommentCommand:
         comment.add_argument(
             "--notification-out", default=None, help="write the REVIEW notification record here"
         )
+        comment.add_argument(
+            "--format",
+            choices=("markdown", "github-annotations"),
+            default="markdown",
+            help="the comment (markdown), or the check's annotations naming each decision id",
+        )
 
     @classmethod
     def run(
@@ -51,7 +57,11 @@ class PrCommentCommand:
                 (str(item["subject"]), Decision.from_json(item["decision"]))
                 for item in document["decisions"]
             ]
-            body = PrComment.render(results, args.base, args.owner, cls.contests(document))
+            body = (
+                PrComment.annotations(results)
+                if getattr(args, "format", "markdown") == "github-annotations"
+                else PrComment.render(results, args.base, args.owner, cls.contests(document))
+            )
             note = PrComment.notification(results, args.owner, args.pr) if args.owner else None
         except (ValueError, KeyError, TypeError, DecisionError) as problem:
             raise ConfigError(

@@ -1455,6 +1455,9 @@ The pull-request comment for `decide --lock` output (stdin), with its REVIEW not
 │ --pr PR                   the pull request, e.g. owner/repo#12             │
 │ --notification-out NOTIFICATION_OUT                                        │
 │                           write the REVIEW notification record here        │
+│ --format {markdown,github-annotations}                                     │
+│                           the comment (markdown), or the check's           │
+│                           annotations naming each decision id              │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
