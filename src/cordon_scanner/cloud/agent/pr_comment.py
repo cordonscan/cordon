@@ -76,8 +76,14 @@ class PrComment:
 
     @classmethod
     def render(
-        cls, results: list[tuple[str, Decision]], base: str, owner: str | None = None
+        cls,
+        results: list[tuple[str, Decision]],
+        base: str,
+        owner: str | None = None,
+        contests: dict[str, dict[str, Any]] | None = None,
     ) -> str:
+        """The comment. `contests` are the platform's ways to contest a refusal, by artifact name, as it answered them beside
+        the decision (`CloudContests.kept`): for an artifact it answered, the comment repeats them and builds no link of its own."""
         overall = cls.verdict(results)
         lines = [f"## Cordon: {overall}", ""]
         for name, decision in results[: cls.MAX_ROWS]:
@@ -94,10 +100,16 @@ class PrComment:
         if States.rank(overall) >= States.rank(States.REVIEW):
             name, decision = next((n, d) for n, d in results if d.state == overall)
             lines += ["", f"What you can do about **{cls.text(name)}**:", ""]
-            lines += [
-                f"- [{label}]({cls.link(base, path, name, decision)}): {why}"
-                for label, path, why in cls.ACTIONS
-            ]
+            contest = (contests or {}).get(name)
+            if contest is not None:
+                from cordon_scanner.cloud.agent.cloud_decisions import CloudContests
+
+                lines.append(f"- {cls.text(CloudContests.sentence(contest))}")
+            else:
+                lines += [
+                    f"- [{label}]({cls.link(base, path, name, decision)}): {why}"
+                    for label, path, why in cls.ACTIONS
+                ]
         if owner is not None and overall == States.REVIEW:
             if not cls._OWNER.fullmatch(owner):
                 raise ValueError("the owner is a GitHub user or `org/team` name")
