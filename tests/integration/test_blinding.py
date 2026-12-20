@@ -29,6 +29,7 @@ import pytest
 
 from cordon_scanner import Scanner
 from cordon_scanner.decide.policy import PolicyGate
+from cordon_scanner.decide.reporting_filter import ReportingFilter
 from cordon_scanner.foundation.config.policy import OrgConstraints, Policy
 from cordon_scanner.foundation.config.resolver import ConfigResolver
 from cordon_scanner.foundation.config.settings import Config
@@ -577,7 +578,7 @@ class TestNarrowedSourcesReportEmptySelection:
             use_cache=False, severity_threshold=Severity.CRITICAL
         )
         engine = Engine(config, source=GitIndexSource(GitRepository(root), []))
-        result = PolicyGate.filter_for_reporting(engine.scan(root), config)
+        result = ReportingFilter.apply(engine.scan(root), config)
         assert "POLICY.COVERAGE.NOTHING_SCANNED" in {f.rule_id for f in result.findings}
 
 

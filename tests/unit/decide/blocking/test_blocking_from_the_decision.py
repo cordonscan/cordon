@@ -151,3 +151,36 @@ class TestTheDependencyReadsAreTheOldGatesToo:
         result = ScanResult(findings=(hidden,))
         assert DecidedVerdict.blocking(result, Policy.default(), "cli") == ()
         assert DecidedVerdict.tripping(result, Policy.default(), "cli") == (hidden,)
+
+
+class TestTheReportingFilterKeepsWhatTheOldGateKept:
+    @staticmethod
+    def old(result: ScanResult, config) -> list:
+        return [
+            f
+            for f in result.findings
+            if f.category is Category.OPERATIONAL
+            or f.always_report
+            or PolicyGate._fails(f, config.policy)
+            or (
+                f.severity >= config.severity_threshold
+                and f.confidence >= config.confidence_threshold
+            )
+        ]
+
+    def test_over_the_grid_and_every_threshold_the_same_findings_are_kept(self) -> None:
+        from cordon_scanner.decide.reporting_filter import ReportingFilter
+        from cordon_scanner.foundation.config.settings import Config
+
+        differing: list[str] = []
+        for (rname, result), (pname, policy) in itertools.product(
+            Grid.results().items(), Grid.policies().items()
+        ):
+            for threshold in (Severity.INFO, Severity.HIGH, Severity.CRITICAL):
+                config = dataclasses.replace(
+                    Config.default(), policy=policy, severity_threshold=threshold
+                )
+                kept = ReportingFilter.apply(result, config).findings
+                if [id(f) for f in kept] != [id(f) for f in self.old(result, config)]:
+                    differing.append(f"{rname} x {pname} x {threshold}")
+        assert not differing, "\n".join(differing[:10])
