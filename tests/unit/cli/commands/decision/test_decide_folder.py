@@ -72,14 +72,57 @@ class Ask:
             )
         ).to_json()
 
+    @staticmethod
+    def source(
+        identifier: str, default: str, ide_fail: str | None = None, on_incomplete: str | None = None
+    ) -> dict[str, Any]:
+        defaults: dict[str, Any] = {
+            "default": default,
+            "on_incomplete": {"*": on_incomplete or default},
+        }
+        if ide_fail is not None:
+            defaults["degrade"] = {"ide_fail": ide_fail}
+        return {
+            "policy_schema": 2,
+            "id": identifier,
+            "version": 1,
+            "scope": ["acme"],
+            "rules": [],
+            "defaults": defaults,
+        }
 
-@pytest.fixture(autouse=True)
-def no_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    @staticmethod
+    def decision(document: dict[str, Any]) -> Any:
+        from cordon_scanner.decide.decision.outcome import Decision
+
+        return Decision.from_json(
+            {k: v for k, v in document.items() if k not in ("policy_source", "ide_fail_mode")}
+        )
+
+    @staticmethod
+    def answer(question: dict[str, Any]) -> dict[str, Any]:
+        out = io.StringIO()
+        assert (
+            DecideCommand.run(
+                argparse.Namespace(point="ide", lock=False, release=False),
+                io.StringIO(json.dumps(question)),
+                out,
+            )
+            == 0
+        )
+        document: dict[str, Any] = json.loads(out.getvalue())
+        return document
+
+
+class NoBundle:
     """No policy bundle held on this machine unless a test says so."""
-    monkeypatch.setenv("CORDON_CONFIG_DIR", str(tmp_path / "config"))
+
+    @pytest.fixture(autouse=True)
+    def no_bundle(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("CORDON_CONFIG_DIR", str(tmp_path / "config"))
 
 
-class TestTheFolderIsScannedAndDecidedAtTheIdePoint:
+class TestTheFolderIsScannedAndDecidedAtTheIdePoint(NoBundle):
     def test_a_clean_extension_is_allowed(self, tmp_path: Path) -> None:
         folder = Fixture.package(tmp_path / "clean", FIXTURES["clean"])
         answer = Ask.run(folder)
@@ -112,14 +155,16 @@ class TestTheFolderIsScannedAndDecidedAtTheIdePoint:
                     datetime.now(UTC),
                     environment=FolderQuestion.ENVIRONMENT,
                 )
-                assert PointRuntime.content(other) == PointRuntime.content(_decision(answer)), point
+                assert PointRuntime.content(other) == PointRuntime.content(Ask.decision(answer)), (
+                    point
+                )
 
     def test_the_artifact_is_the_extension_by_its_canonical_name(self) -> None:
         artifact = FolderQuestion.artifact("Acme.Tool", "openvsx")
         assert (artifact.kind, artifact.subject_id) == ("ide_extension", "ext:openvsx/acme.tool")
 
 
-class TestWhichPolicyDecides:
+class TestWhichPolicyDecides(NoBundle):
     def test_the_policy_the_caller_sends_wins(self, tmp_path: Path) -> None:
         folder = Fixture.package(tmp_path / "clean", FIXTURES["clean"])
         blocked = Ask.run(folder, policy=Ask.strict())
@@ -131,7 +176,7 @@ class TestWhichPolicyDecides:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         folder = Fixture.package(tmp_path / "clean", FIXTURES["clean"])
-        held = PolicyCompiler.compile(PolicySource.from_json(_source("acme/held", "block")))
+        held = PolicyCompiler.compile(PolicySource.from_json(Ask.source("acme/held", "block")))
         monkeypatch.setattr(FolderQuestion, "held_policy", staticmethod(lambda now: held))
         answer = Ask.run(folder)
         assert (answer["state"], answer["policy_source"]) == ("BLOCK", "bundle")
@@ -140,7 +185,7 @@ class TestWhichPolicyDecides:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         folder = Fixture.package(tmp_path / "clean", FIXTURES["clean"])
-        held = PolicyCompiler.compile(PolicySource.from_json(_source("acme/held", "block")))
+        held = PolicyCompiler.compile(PolicySource.from_json(Ask.source("acme/held", "block")))
         monkeypatch.setattr(FolderQuestion, "held_policy", staticmethod(lambda now: held))
         assert Ask.run(folder, policy=Ask.permissive())["policy_source"] == "question"
 
@@ -148,7 +193,7 @@ class TestWhichPolicyDecides:
         assert FolderQuestion.held_policy(datetime.now(UTC)) is None
 
 
-class TestWhatIsRefused:
+class TestWhatIsRefused(NoBundle):
     def test_a_name_that_is_not_publisher_dot_name(self, tmp_path: Path) -> None:
         folder = Fixture.package(tmp_path / "clean", FIXTURES["clean"])
         for name in ("noDot", ".x", "a b.c", "a.b/../c", ""):
@@ -182,7 +227,7 @@ class TestWhatIsRefused:
             DecideCommand.run(args, io.StringIO("{not json"), io.StringIO())
 
 
-class TestEvidenceTheCallerAlreadyHas:
+class TestEvidenceTheCallerAlreadyHas(NoBundle):
     def test_a_question_with_evidence_keeps_it_and_is_decided_like_any_other(
         self, tmp_path: Path
     ) -> None:
@@ -202,9 +247,9 @@ class TestEvidenceTheCallerAlreadyHas:
             folder, artifact=own, context={"environment": "developer"}, **shared
         )
         del question["extension"]
-        asked = _ask(question)
-        plain = _ask({"artifact": own, "context": {"environment": "developer"}, **shared})
-        derived = _ask(
+        asked = Ask.answer(question)
+        plain = Ask.answer({"artifact": own, "context": {"environment": "developer"}, **shared})
+        derived = Ask.answer(
             {
                 "artifact": FolderQuestion.artifact("acme.tool", "vscode").to_json(),
                 "context": {"environment": "developer"},
@@ -233,7 +278,7 @@ class TestEvidenceTheCallerAlreadyHas:
         assert "policy_source" not in json.loads(out.getvalue())
 
 
-class TestWhatTheIdePointDoesWhenNoDecisionCanBeHad:
+class TestWhatTheIdePointDoesWhenNoDecisionCanBeHad(NoBundle):
     def _fail_mode(self) -> dict[str, Any]:
         out = io.StringIO()
         args = argparse.Namespace(point="ide", lock=False, release=False)
@@ -247,7 +292,7 @@ class TestWhatTheIdePointDoesWhenNoDecisionCanBeHad:
     def test_a_held_bundle_says_what_its_policy_says(self, monkeypatch: pytest.MonkeyPatch) -> None:
         for mode, want in (("open", "open"), ("closed", "closed"), (None, "closed")):
             held = PolicyCompiler.compile(
-                PolicySource.from_json(_source("acme/held", "block", mode))
+                PolicySource.from_json(Ask.source("acme/held", "block", mode))
             )
             monkeypatch.setattr(
                 FolderQuestion, "held_policy", staticmethod(lambda now, held=held: held)
@@ -257,7 +302,7 @@ class TestWhatTheIdePointDoesWhenNoDecisionCanBeHad:
     def test_a_decision_carries_the_mode_of_the_policy_that_made_it(self, tmp_path: Path) -> None:
         folder = Fixture.package(tmp_path / "clean", FIXTURES["clean"])
         opened = PolicyCompiler.compile(
-            PolicySource.from_json(_source("acme/open", "allow", "open", "warn"))
+            PolicySource.from_json(Ask.source("acme/open", "allow", "open", "warn"))
         ).to_json()
         assert Ask.run(folder, policy=opened)["ide_fail_mode"] == "open"
         assert Ask.run(folder, policy=Ask.permissive())["ide_fail_mode"] == "closed"
@@ -270,10 +315,10 @@ class TestWhatTheIdePointDoesWhenNoDecisionCanBeHad:
             "clock": "2026-12-19T10:00:00Z",
             "context": {"environment": "developer"},
         }
-        assert "ide_fail_mode" not in _ask(question)
+        assert "ide_fail_mode" not in Ask.answer(question)
 
 
-class TestTheFolderIsReadOffline:
+class TestTheFolderIsReadOffline(NoBundle):
     def test_the_scanner_is_built_with_the_network_and_the_intel_feed_off(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -291,7 +336,7 @@ class TestTheFolderIsReadOffline:
         assert [(c.offline, c.intel_feed, c.use_cache) for c in configs] == [(True, False, False)]
 
 
-class TestNoAdvisoryDataIsNotAnIncompleteScan:
+class TestNoAdvisoryDataIsNotAnIncompleteScan(NoBundle):
     """Row IDE-OFFLINE-INTEL-1: an offline check has no advisory feed, and that is not an unread package. Only content left
     unread makes a scan incomplete for the decision; the absence of advisory data is said in its own reason (R207)."""
 
@@ -300,7 +345,7 @@ class TestNoAdvisoryDataIsNotAnIncompleteScan:
         """An organisation that allows by default and blocks whatever is incomplete."""
         return PolicyCompiler.compile(
             PolicySource.from_json(
-                _source("acme/strict-on-incomplete", "allow", on_incomplete="block")
+                Ask.source("acme/strict-on-incomplete", "allow", on_incomplete="block")
             )
         ).to_json()
 
@@ -355,7 +400,7 @@ class TestNoAdvisoryDataIsNotAnIncompleteScan:
         result = ScanResult(complete=False, content_complete=True, advisory_complete=False)
         evidence = LegacyBridge.evidence(result, Config.default().policy, datetime.now(UTC).date())
         assert evidence.complete is True and evidence.advisory_gap is True
-        via_cli = _ask(
+        via_cli = Ask.answer(
             {
                 "artifact": FolderQuestion.artifact("acme.tool", "vscode").to_json(),
                 "evidence": evidence.to_json(),
@@ -372,48 +417,7 @@ class TestNoAdvisoryDataIsNotAnIncompleteScan:
             assert via_cli[key] == via_ide[key]
 
 
-def _source(
-    identifier: str, default: str, ide_fail: str | None = None, on_incomplete: str | None = None
-) -> dict[str, Any]:
-    defaults: dict[str, Any] = {
-        "default": default,
-        "on_incomplete": {"*": on_incomplete or default},
-    }
-    if ide_fail is not None:
-        defaults["degrade"] = {"ide_fail": ide_fail}
-    return {
-        "policy_schema": 2,
-        "id": identifier,
-        "version": 1,
-        "scope": ["acme"],
-        "rules": [],
-        "defaults": defaults,
-    }
-
-
-def _decision(document: dict[str, Any]) -> Any:
-    from cordon_scanner.decide.decision.outcome import Decision
-
-    return Decision.from_json(
-        {k: v for k, v in document.items() if k not in ("policy_source", "ide_fail_mode")}
-    )
-
-
-def _ask(question: dict[str, Any]) -> dict[str, Any]:
-    out = io.StringIO()
-    assert (
-        DecideCommand.run(
-            argparse.Namespace(point="ide", lock=False, release=False),
-            io.StringIO(json.dumps(question)),
-            out,
-        )
-        == 0
-    )
-    document: dict[str, Any] = json.loads(out.getvalue())
-    return document
-
-
-class TestAWorkerThatStaysRunning:
+class TestAWorkerThatStaysRunning(NoBundle):
     """`decide --serve`: one question per line, one answer per line, each the answer a fresh `decide` gives."""
 
     def _serve(self, lines: list[str]) -> list[dict[str, Any]]:
