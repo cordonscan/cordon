@@ -36,16 +36,40 @@ class ZipEntries:
         {0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 14, 18, 19, 93, 94, 95, 96, 97, 98, 99}
     )
 
+    #: The end-of-central-directory record: its signature and fixed size. A comment of at most 65,535
+    #: bytes may follow it, so it is looked for in the last `END_SIZE + 0xFFFF` bytes.
+    END: ClassVar[bytes] = b"PK\x05\x06"
+    END_SIZE: ClassVar[int] = 22
+
     @staticmethod
     def has_directory(reader: Any) -> bool:
-        """`zipfile.is_zipfile` that never raises on what it reads. Python 3.14's check raises
-        `ValueError` ("negative seek value") for an end record whose directory offset lies before the
-        bytes held, where earlier versions answer True. Such bytes carry an end record, so they are
-        read as a zip, and the zip reader then refuses them as unreadable: a gap, never plain bytes."""
+        """Whether the bytes carry an end record, the same on every Python. `zipfile.is_zipfile` also
+        checks the directory the record points at, and differently by version: up to 3.13 an end
+        record is enough; 3.14.0 raises `ValueError` ("negative seek value") for a directory offset
+        before the bytes held; 3.14.11 answers False. Bytes with an end record are read as a zip,
+        and the zip reader then refuses one it cannot open as unreadable: a gap, never plain bytes."""
         try:
-            return zipfile.is_zipfile(reader)
+            if zipfile.is_zipfile(reader):
+                return True
         except ValueError:
             return True
+        return ZipEntries._end_record(reader)
+
+    @staticmethod
+    def _end_record(reader: Any) -> bool:
+        """An end record in the last bytes with a whole record after its signature: how `zipfile`
+        found one before 3.14 checked the directory too. The reader's position is kept."""
+        try:
+            held = reader.tell()
+            reader.seek(0, io.SEEK_END)
+            size = reader.tell()
+            reader.seek(max(size - ZipEntries.END_SIZE - 0xFFFF, 0))
+            tail = bytes(reader.read())
+            reader.seek(held)
+        except (OSError, ValueError, AttributeError):
+            return False
+        at = tail.rfind(ZipEntries.END)
+        return at >= 0 and len(tail) - at >= ZipEntries.END_SIZE
 
     @staticmethod
     def entry_at(

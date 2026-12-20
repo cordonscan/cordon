@@ -167,3 +167,52 @@ class TestTheDirectoryProbe:
         from cordon_scanner.sources.zip_entries import ZipEntries
 
         assert ZipEntries.has_directory(io.BytesIO(b"plain text, no zip here")) is False
+
+    @staticmethod
+    def end(comment: bytes = b"") -> bytes:
+        import struct
+
+        return b"PK\x05\x06" + struct.pack("<HHHHIIH", 0, 0, 1, 1, 46, 0, len(comment)) + comment
+
+    def test_where_is_zipfile_answers_no_the_end_record_still_decides(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """3.14.11's `is_zipfile` answers False for an end record whose directory cannot be there:
+        the answer is the end record's, whatever the Python."""
+        import io
+        import zipfile
+
+        from cordon_scanner.sources.zip_entries import ZipEntries
+
+        monkeypatch.setattr(zipfile, "is_zipfile", lambda reader: False)
+        assert ZipEntries.has_directory(io.BytesIO(self.end())) is True
+        assert ZipEntries.has_directory(io.BytesIO(b"x" * 1000 + self.end())) is True
+        assert ZipEntries.has_directory(io.BytesIO(b"plain text, no zip here")) is False
+
+    def test_the_end_record_is_looked_for_as_far_back_as_a_comment_reaches(self) -> None:
+        import io
+
+        from cordon_scanner.sources.zip_entries import ZipEntries
+
+        longest = self.end(b"c" * 0xFFFF)
+        assert ZipEntries._end_record(io.BytesIO(b"x" * 10 + longest)) is True
+        # one byte further back than the longest comment allows is not this record
+        assert ZipEntries._end_record(io.BytesIO(longest + b"c")) is False
+
+    def test_a_signature_without_a_whole_record_after_it_is_not_one(self) -> None:
+        import io
+
+        from cordon_scanner.sources.zip_entries import ZipEntries
+
+        assert ZipEntries._end_record(io.BytesIO(b"text PK\x05\x06" + b"\x00" * 17)) is False
+        assert ZipEntries._end_record(io.BytesIO(b"text PK\x05\x06" + b"\x00" * 18)) is True
+
+    def test_the_reader_is_left_where_it_was(self) -> None:
+        import io
+
+        from cordon_scanner.sources.zip_entries import ZipEntries
+
+        reader = io.BytesIO(b"x" * 50 + self.end())
+        reader.seek(7)
+        ZipEntries._end_record(reader)
+        assert reader.tell() == 7
