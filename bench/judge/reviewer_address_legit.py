@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BP-D15-10, the legitimate-side cost of the reviewer-address check (owner widening 2026-12-20): how many of the
+"""BP-D15-10, the legitimate-side cost of the reviewer-address check (under the owner's widening): how many of the
 LEGITIMATE npm and MCP-server judge bundles carry a passage that `ReviewerAddress` reads as text telling an automated
 reviewer what to answer. A legitimate bundle it finds is one the judge would now call malicious whatever the model says.
 
