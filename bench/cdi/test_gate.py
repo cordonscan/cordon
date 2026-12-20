@@ -118,6 +118,8 @@ class TestTheSignature:
     SEED = "11" * 32
 
     def test_a_signed_decision_verifies_and_any_edit_breaks_it(self, tmp_path: Path) -> None:
+        # The signing library is the release job's own toolchain (ci/release-signing-requirements.txt), not the test one.
+        pytest.importorskip("cryptography")
         from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 

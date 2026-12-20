@@ -212,12 +212,18 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: pip install --require-hashes -r ci/dev-requirements.txt && pip install --no-deps -e .
       - run: pip install --require-hashes -r bench/model/requirements.txt
+      # The signature tests skip where `cryptography` is absent (it is the release's signing library, never a scanner
+      # dependency); here it is installed from the release's own pinned file and must import, so they run.
+      - run: pip install --require-hashes --only-binary :all: -r ci/release-signing-requirements.txt
+      - run: python -c "import cryptography.hazmat.primitives.asymmetric.ed25519"
       - name: Test the benchmark and the training lane
         run: pytest -q -n auto -m "not perf and not fuzz and not network" tests/unit/bench
       # The learning loop's and the training lane's own test files sit beside their code, outside `tests/`, so the run above never
       # collects them; `python -m` puts the repository root on the path so `import bench.cdi` resolves.
       - name: Test the files kept beside the benchmark code
         run: python -m pytest -q -n auto -m "not perf and not fuzz and not network" bench/cdi bench/model
+      - name: Test the artefact signature checks with the signing library present
+        run: pytest -q -m "not perf and not fuzz and not network" tests/unit/repository/signing_keys/test_verify_artifact_signatures.py
 
   repository-self-scan:
     # The repository scanned whole by the scanner it ships: every tracked file, the bundled intelligence data among them

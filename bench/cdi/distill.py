@@ -38,6 +38,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final
 from bench.cdi.families import RULE_VERSION
 from bench.cdi.leakage import Leakage
 
+from cordon_scanner.foundation.errors import ConfigError
+from cordon_scanner.foundation.formats.restricted_yaml import RestrictedYamlParser
 from cordon_scanner.rules.fact_terms import FactTerms
 
 if TYPE_CHECKING:
@@ -584,11 +586,9 @@ class PackRenderer:
     def check(text: str, signed_on: date | None = None) -> date:
         """The `expires` date of a pack's header, or `PackExpiryMissing`: a pack with none, or one that is not a date, or that is
         not after the day the pack was signed (when `signed_on` is given), is refused. The renderer checks its own output."""
-        import yaml
-
         try:
-            header = (yaml.safe_load(text) or {}).get("pack")
-        except (yaml.YAMLError, ValueError) as exc:
+            header = RestrictedYamlParser._load_yaml_subset(text, source="pack").get("pack")
+        except (ConfigError, ValueError) as exc:
             raise PackExpiryMissing("the pack header names no valid `expires` date") from exc
         expires = header.get("expires") if isinstance(header, dict) else None
         if isinstance(expires, str):

@@ -136,6 +136,53 @@ class TestTheBenchLaneRunsWithItsLibraries:
         assert "numpy==" in text and "lightgbm==" in text
 
 
+class TestTheSignatureTestsRunWhereTheSigningLibraryIs:
+    """A test that skips without `cryptography` runs for real in one job: the bench job installs the release's pinned
+    signing file, checks the library imports, and collects every such test file."""
+
+    INSTALL = (
+        "pip install --require-hashes --only-binary :all: -r ci/release-signing-requirements.txt"
+    )
+
+    @staticmethod
+    def skipping_files() -> list[str]:
+        found = []
+        for top in ("tests", "bench"):
+            for path in sorted((ROOT / top).rglob("test_*.py")):
+                if "importorskip(" + '"cryptography' in path.read_text(encoding="utf-8"):
+                    found.append(path.relative_to(ROOT).as_posix())
+        return found
+
+    def test_the_bench_job_installs_the_signing_file_and_imports_it_before_any_test(self) -> None:
+        steps = Workflow.runs(Workflow.jobs("tests-linux.yml")["bench"])
+        installed = [i for i, run in enumerate(steps) if run.strip() == self.INSTALL]
+        imported = [
+            i for i, run in enumerate(steps) if "import cryptography" in run and "pytest" not in run
+        ]
+        tested = [i for i, run in enumerate(steps) if "pytest" in run]
+        assert installed and imported and tested
+        assert installed[0] < imported[0] < tested[0]
+
+    def test_every_file_that_skips_without_it_is_collected_by_that_job(self) -> None:
+        runs = [
+            run
+            for run in Workflow.runs(Workflow.jobs("tests-linux.yml")["bench"])
+            if "pytest" in run
+        ]
+        targets = [
+            word.rstrip("/")
+            for run in runs
+            for word in run.split()
+            if word.startswith(("tests/", "bench/"))
+        ]
+        files = self.skipping_files()
+        assert files, "no test skips without cryptography: this check has nothing to hold"
+        missed = [f for f in files if not any(f == t or f.startswith(t + "/") for t in targets)]
+        assert not missed, (
+            f"skips without cryptography and no job runs it with the library: {missed}"
+        )
+
+
 class TestEveryTestJobFetchesTheGplApps:
     @pytest.mark.parametrize("name", PLATFORMS)
     def test_the_apps_are_fetched_into_the_runner_before_pytest_and_exported(
