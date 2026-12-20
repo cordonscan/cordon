@@ -85,7 +85,14 @@ class TestTheCommandThePluginRuns:
         )
 
     def test_it_reads_exactly_the_fields_the_extension_reads(self) -> None:
-        assert Plugin.keys_read() == {"state", "reason_codes", "explanation", "summary"}
+        assert Plugin.keys_read() == {
+            "state",
+            "reason_codes",
+            "explanation",
+            "summary",
+            "policy_source",
+            "ide_fail_mode",
+        }
 
 
 class TestTheAnswerThePluginGets:

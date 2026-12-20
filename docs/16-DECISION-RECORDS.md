@@ -138,7 +138,7 @@ render from this one file, so the same record reads the same everywhere. Rules:
   most 101 reasons. These limits are in the file (`limits`).
 - A code has one or more variants. A reason's parameter names must be the `requires` of one
   variant plus some of its `optional`; the first variant that fits is its shape.
-- There are 39 reason codes, in groups: R1xx hard stops (no approval lifts them), R2xx
+- There are 40 reason codes, in groups: R1xx hard stops (no approval lifts them), R2xx
   incomplete evidence, R3xx quality guard, R4xx content findings, R5xx provenance, R6xx AI
   components, R7xx workflow, R9xx reasons for an allow (R904 and R905 say why a held or shadow
   machine-made rule decided nothing). Each code's title, severity and meaning
