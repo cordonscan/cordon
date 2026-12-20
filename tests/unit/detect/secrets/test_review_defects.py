@@ -26,6 +26,7 @@ from cordon_scanner.detect.secrets.names import NOT_A_SECRET, SecretNames
 from cordon_scanner.detect.secrets.patterns import ASSIGNMENT
 from cordon_scanner.foundation.models import Category, Severity
 from cordon_scanner.intel.advisories.shipped import ShippedAdvisories
+from kits.trips import Trips
 from support import Support
 
 JAVA_CLASS = b"\xca\xfe\xba\xbe" + (0).to_bytes(2, "big") + (65).to_bytes(2, "big") + b"\x00" * 40
@@ -12929,7 +12930,7 @@ class TestWhatShouldStopARelease:
     """
 
     def _verdict(self, root):
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.policy_gate import PolicyGate
         from cordon_scanner.foundation.config.settings import Config
 
         config = Config.default()
@@ -12973,7 +12974,6 @@ class TestWhatShouldStopARelease:
         """`MALWARE.CI.SECRET_EXFIL.001` lives in `cicd`, and the carve-out must
         not reach it: its category is the stronger claim about the same file.
         The category test runs first for exactly this reason."""
-        from cordon_scanner.decide.policy import PolicyGate
         from cordon_scanner.foundation.config.policy import Policy
         from cordon_scanner.foundation.models import Category, Confidence, Severity
         from cordon_scanner.foundation.taxonomy import Taxonomy, ThreatDomain
@@ -12987,13 +12987,13 @@ class TestWhatShouldStopARelease:
             confidence=Confidence.HIGH,
             severity=Severity.CRITICAL,
         )
-        assert PolicyGate._fails(finding, Policy.default())
+        assert Trips.finding(finding, Policy.default())
 
     def test_the_carve_out_can_be_turned_off(self, tmp_path) -> None:
         """The pre-0.3 behaviour, in two lines, for anyone who wants it."""
         self._write(tmp_path)
         (tmp_path / "cordon.yaml").write_text("policy:\n  advisory_domains: []\n", encoding="utf-8")
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.policy_gate import PolicyGate
         from cordon_scanner.foundation.config.settings import Config
 
         config = Config.discover(tmp_path)

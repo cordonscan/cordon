@@ -12,10 +12,10 @@ import pytest
 
 from cordon_scanner.decide.decided_verdict import DecidedVerdict
 from cordon_scanner.decide.decision.decider import Decider
-from cordon_scanner.decide.policy import PolicyGate
 from cordon_scanner.foundation.config.policy import Policy
 from cordon_scanner.foundation.models import Category, Confidence, Severity, Suppression
 from cordon_scanner.foundation.results import OperationalFinding, ScanResult
+from kits.old_gate import OldGate
 from unit.decide.test_scoring_policy import ScoringPolicyHelpers
 
 GAP = ("OPERATIONAL.ARCHIVE.MEMBER_REJECTED", "pkg-1.0.tar.gz!pkg/inner.tgz")
@@ -87,7 +87,7 @@ class TestTheSameFindingsAsTheOldGate:
         differing: list[str] = []
         pairs = list(itertools.product(Grid.results().items(), Grid.policies().items()))
         for (rname, result), (pname, policy) in pairs:
-            old = PolicyGate.blocking(result, policy)
+            old = OldGate.blocking(result, policy)
             new = DecidedVerdict.blocking(result, policy, "cli")
             shape = lambda found: sorted((f.rule_id, f.location.path) for f in found)  # noqa: E731
             if shape(old) != shape(new):
@@ -131,9 +131,9 @@ class TestTheDependencyReadsAreTheOldGatesToo:
         for (rname, result), (pname, policy) in itertools.product(
             Grid.results().items(), Grid.policies().items()
         ):
-            old = [f for f in result.findings if PolicyGate._fails(f, policy)]
+            old = [f for f in result.findings if OldGate._fails(f, policy)]
             new = DecidedVerdict.tripping(result, policy, "cli")
-            old_gaps = PolicyGate._unaccepted_gaps(result, policy)
+            old_gaps = OldGate._unaccepted_gaps(result, policy)
             new_gaps = DecidedVerdict.unread(result, policy, "cli")
             if [(f.rule_id, f.location.path) for f in old] != [
                 (f.rule_id, f.location.path) for f in new
@@ -161,7 +161,7 @@ class TestTheReportingFilterKeepsWhatTheOldGateKept:
             for f in result.findings
             if f.category is Category.OPERATIONAL
             or f.always_report
-            or PolicyGate._fails(f, config.policy)
+            or OldGate._fails(f, config.policy)
             or (
                 f.severity >= config.severity_threshold
                 and f.confidence >= config.confidence_threshold

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from cordon_scanner import Scanner
-from cordon_scanner.decide.policy import PolicyGate
+from cordon_scanner.decide.policy_gate import PolicyGate
 from cordon_scanner.detect.base import DetectorRequirements, FileUnit
 from cordon_scanner.engine.cache import ScanCache
 from cordon_scanner.engine.parallel import ParallelScanner

@@ -17,9 +17,16 @@ from cordon_scanner.foundation.config.policy import DEFAULT_ADVISORY_DOMAINS, Po
 from cordon_scanner.foundation.models import Category, Confidence, Location, Severity
 from cordon_scanner.foundation.results import ScanResult
 from cordon_scanner.foundation.taxonomy import ThreatDomain
+from kits.old_gate import OldGate
 from support import Support
 
 TODAY = date(2026, 11, 17)
+
+
+class Reference:
+    @staticmethod
+    def differences(*args, **kwargs):
+        return LegacyBridge.differences(*args, reference=OldGate.evaluate, **kwargs)
 
 
 class Scans:
@@ -100,14 +107,14 @@ class TestTheLegacyPolicyAndTheDecisionAgree:
         disagreements = [
             (index, problems)
             for index, policy in enumerate(POLICIES)
-            if (problems := LegacyBridge.differences(SCANS[name], policy, TODAY))
+            if (problems := Reference.differences(SCANS[name], policy, TODAY))
         ]
         assert disagreements == []
 
     def test_the_grid_has_every_outcome_so_agreement_means_something(self) -> None:
         from collections import Counter
 
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.policy_gate import PolicyGate
 
         seen = Counter(
             PolicyGate.evaluate(scan, policy).exit_code.name
@@ -120,12 +127,12 @@ class TestTheLegacyPolicyAndTheDecisionAgree:
     def test_the_decisions_are_valid_decision_v1_predicates(self) -> None:
         for name, scan in SCANS.items():
             for policy in POLICIES[::97]:
-                assert LegacyBridge.differences(scan, policy, TODAY, check_schema=True) == [], name
+                assert Reference.differences(scan, policy, TODAY, check_schema=True) == [], name
 
     def test_the_default_policy_blocks_malware_and_lets_infrastructure_choices_pass(self) -> None:
         policy = Policy()
-        assert LegacyBridge.differences(SCANS["infra"], policy, TODAY) == []
-        assert LegacyBridge.differences(SCANS["infra-malicious"], policy, TODAY) == []
+        assert Reference.differences(SCANS["infra"], policy, TODAY) == []
+        assert Reference.differences(SCANS["infra-malicious"], policy, TODAY) == []
 
 
 class TestEachDisagreementIsNamed:
@@ -157,30 +164,29 @@ class TestEachDisagreementIsNamed:
         monkeypatch.setattr(
             legacy.SchemaChecker, "errors", staticmethod(lambda schema, shape: ["bad"])
         )
-        found = LegacyBridge.differences(SCANS["empty"], Policy(), TODAY, check_schema=True)
+        found = Reference.differences(SCANS["empty"], Policy(), TODAY, check_schema=True)
         assert "schema: the decision is not a valid decision/v1 predicate" in found
 
     def test_a_decision_that_changes_between_calls(self, monkeypatch) -> None:
         TestEachDisagreementIsNamed.deciding(monkeypatch, blocked=False, varies=True)
-        found = LegacyBridge.differences(SCANS["empty"], Policy(), TODAY)
+        found = Reference.differences(SCANS["empty"], Policy(), TODAY)
         assert "nondeterministic: the same call differs" in found
         assert "nondeterministic: the order of the findings matters" in found
 
     def test_a_block_the_gate_did_not_make(self, monkeypatch) -> None:
         TestEachDisagreementIsNamed.deciding(monkeypatch, blocked=True)
         assert any(
-            p.startswith("state:")
-            for p in LegacyBridge.differences(SCANS["empty"], Policy(), TODAY)
+            p.startswith("state:") for p in Reference.differences(SCANS["empty"], Policy(), TODAY)
         )
 
     def test_a_block_for_other_findings_than_the_gates(self, monkeypatch) -> None:
         TestEachDisagreementIsNamed.deciding(monkeypatch, blocked=True)
-        assert "triggering findings differ" in LegacyBridge.differences(
+        assert "triggering findings differ" in Reference.differences(
             SCANS["mixed"], Policy(), TODAY
         )
 
     def test_an_incomplete_scan_blocked_without_its_reason(self, monkeypatch) -> None:
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.policy_gate import PolicyGate
         from cordon_scanner.foundation.errors import ExitCode
 
         policy = next(
@@ -189,7 +195,7 @@ class TestEachDisagreementIsNamed:
             if PolicyGate.evaluate(SCANS["gap"], p).exit_code is ExitCode.INCOMPLETE
         )
         TestEachDisagreementIsNamed.deciding(monkeypatch, blocked=True)
-        assert "incomplete without R204" in LegacyBridge.differences(SCANS["gap"], policy, TODAY)
+        assert "incomplete without R204" in Reference.differences(SCANS["gap"], policy, TODAY)
 
     def test_a_content_reason_where_the_gate_passed(self, monkeypatch) -> None:
         from types import SimpleNamespace
@@ -197,6 +203,6 @@ class TestEachDisagreementIsNamed:
         code = sorted(LegacyBridge.RULE_CODES)[0]
         reason = SimpleNamespace(code=code, rule_id="X.Y.001", path="a.py", line=1)
         TestEachDisagreementIsNamed.deciding(monkeypatch, blocked=False, reasons=(reason,))
-        assert "a content reason where the gate passed" in LegacyBridge.differences(
+        assert "a content reason where the gate passed" in Reference.differences(
             SCANS["empty"], Policy(), TODAY
         )

@@ -173,7 +173,7 @@ class TestTheCorroboratedInjectionComposite:
         assert dict(found.evidence.metadata)["reading_at"] == "skill/SKILL.md"
 
     def test_it_trips_the_default_gate_where_its_parts_do_not(self) -> None:
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.policy_gate import PolicyGate
         from cordon_scanner.foundation.config.policy import Policy
         from cordon_scanner.foundation.errors import ExitCode
         from cordon_scanner.foundation.results import ScanResult
