@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from bench.cdi.gate import Gate
+from bench.cdi.gate import DEFAULT_POLICY, Gate
+from bench.cdi.preregistration import REGISTERED, Preregistration
 
 from cordon_scanner.intel.provenance._ed25519_signer import Ed25519Signer
 
@@ -315,3 +316,76 @@ class TestTheSlowestScansTheGateReads:
     def test_a_scan_with_no_time_counts_as_no_time(self) -> None:
         assert Gate.p99({"a": {}, "b": {"seconds": None}, "c": {"seconds": 3.0}}) == 3.0
         assert Gate.p99({"a": {}, "b": {"seconds": None}}) == 0.0
+
+
+class TestDetectorAndFilterAreGatedApart:
+    """A model candidate names its mode. A detector may only add blocks; a filter may only hold back a block, and only
+    where the gate proves on a work half that no malware unit is lost, whatever the policy's own loss allowance."""
+
+    @staticmethod
+    def spec(tmp_path: Path, mal_on: dict, ben_on: dict, mode: str, split: str = "work", **extra) -> dict:
+        spec = GateKit.spec(tmp_path, mal_on, ben_on, mode=mode, **extra)
+        spec["sets"][0]["split"] = split
+        return spec
+
+    @staticmethod
+    def flagged_benign() -> tuple[dict, dict]:
+        """A benign set where the rules blocked one unit before the candidate."""
+        off = {f"b{i}": (1 if i == 0 else 0, MAL if i == 0 else [], 1.0) for i in range(5)}
+        return off, dict(BEN_CLEAN)
+
+    def test_a_detector_that_only_adds_blocks_passes_its_gate(self, tmp_path: Path) -> None:
+        spec = self.spec(tmp_path, {"m1": (1, MAL, 1.0), "m2": (1, MAL, 1.0)}, BEN_CLEAN, "detector")
+        _, decision = Gate.evaluate(spec)
+        assert decision["gates"]["mode"]["result"] == "pass"
+
+    def test_a_detector_that_removes_a_block_is_refused_as_a_filter(self, tmp_path: Path) -> None:
+        spec = self.spec(tmp_path, {"m1": (1, MAL, 1.0), "m2": (0, [], 1.0)}, BEN_CLEAN, "detector")
+        off, on = self.flagged_benign()
+        spec["sets"][1]["off"] = GateKit.scans(tmp_path / "bo2", off)
+        spec["sets"][1]["on"] = GateKit.scans(tmp_path / "bn2", on)
+        _, decision = Gate.evaluate(spec)
+        assert decision["gates"]["mode"]["result"] == "fail"
+        assert "gate it as a filter" in decision["gates"]["mode"]["reason"]
+
+    def test_a_filter_that_holds_back_a_benign_block_and_loses_nothing_passes(self, tmp_path: Path) -> None:
+        spec = self.spec(tmp_path, {"m1": (1, MAL, 1.0), "m2": (0, [], 1.0)}, BEN_CLEAN, "filter")
+        off, on = self.flagged_benign()
+        spec["sets"][1]["off"] = GateKit.scans(tmp_path / "bo2", off)
+        spec["sets"][1]["on"] = GateKit.scans(tmp_path / "bn2", on)
+        _, decision = Gate.evaluate(spec)
+        assert decision["gates"]["mode"]["result"] == "pass", decision["gates"]["mode"]
+
+    def test_a_filter_that_loses_one_malware_unit_is_refused_even_where_the_policy_allows_a_loss(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        lenient = {**DEFAULT_POLICY, "policy_id": "test-allows-one-loss/1", "lose_max": 1}
+        monkeypatch.setitem(REGISTERED, lenient["policy_id"], Preregistration.digest(lenient))
+        lost_both = {"m1": (0, [], 1.0), "m2": (0, [], 1.0)}
+        spec = self.spec(tmp_path, lost_both, BEN_CLEAN, "filter", policy=lenient)
+        _, decision = Gate.evaluate(spec)
+        assert decision["gates"]["lose_zero"]["result"] == "pass"
+        assert decision["gates"]["mode"]["result"] == "fail"
+        assert "lost 1 malware unit" in decision["gates"]["mode"]["reason"]
+        assert decision["outcome"] == "reject"
+
+    def test_a_filter_with_no_work_half_cannot_prove_it_loses_nothing(self, tmp_path: Path) -> None:
+        spec = self.spec(tmp_path, {"m1": (1, MAL, 1.0), "m2": (0, [], 1.0)}, BEN_CLEAN, "filter", split="sealed")
+        _, decision = Gate.evaluate(spec)
+        assert decision["gates"]["mode"]["result"] == "fail"
+        assert "work half" in decision["gates"]["mode"]["reason"]
+
+    def test_a_filter_that_adds_a_block_is_refused_as_a_detector(self, tmp_path: Path) -> None:
+        spec = self.spec(tmp_path, {"m1": (1, MAL, 1.0), "m2": (1, MAL, 1.0)}, BEN_CLEAN, "filter")
+        _, decision = Gate.evaluate(spec)
+        assert decision["gates"]["mode"]["result"] == "fail"
+        assert "gate it as a detector" in decision["gates"]["mode"]["reason"]
+
+    def test_a_mode_that_is_neither_is_refused(self, tmp_path: Path) -> None:
+        spec = self.spec(tmp_path, {"m1": (1, MAL, 1.0), "m2": (0, [], 1.0)}, BEN_CLEAN, "both")
+        _, decision = Gate.evaluate(spec)
+        assert decision["gates"]["mode"]["result"] == "fail"
+
+    def test_a_candidate_that_names_no_mode_gets_no_mode_gate(self, tmp_path: Path) -> None:
+        _, decision = Gate.evaluate(GateKit.spec(tmp_path, {"m1": (1, MAL, 1.0), "m2": (0, [], 1.0)}, BEN_CLEAN))
+        assert "mode" not in decision["gates"]

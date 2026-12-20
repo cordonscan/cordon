@@ -27,6 +27,9 @@ What it decides, each a named gate with a reason (`PromotionDecision.gates`):
                 from content blocks, within the policy's allowance
   lineage       zero overlap between the candidate's training content keys and any eval set
                 (normalised-content keys, `featureset.py`), so a model never grades its own homework
+  mode          a model candidate that names its mode is gated as that mode: a detector only adds blocks; a
+                filter only holds back a block, loses no malware unit whatever `lose_max` says, and is measured
+                on a malware work half
 
 A failing gate rejects with the reasons. Insufficient evidence (a set too small for its bar) is
 reported as such and never as a pass (CDI §4: "insufficient evidence means research or shadow").
@@ -51,6 +54,9 @@ from bench.cdi.rule_prefixes import RulePrefixes
 from bench.cdi.seal_log import SealLog
 
 SCHEMA_VERSION = "1.0.0"
+#: The two modes a model candidate is gated in, and the splits that are the work half a filter is proved on.
+MODES = ("detector", "filter")
+WORK_SPLITS = ("work", "dev")
 DEFAULT_POLICY: dict[str, Any] = {
     "policy_id": "gate-policy/2",
     "lose_max": 0,
@@ -254,6 +260,31 @@ class Gate:
         return "fail", f"stopped at {record['stopped_at']}: {record['reason']}"
 
     @staticmethod
+    def mode(spec: dict[str, Any], metrics: dict[str, Any]) -> tuple[str, str]:
+        """The gate of a model candidate's own mode. A detector scores every package and blocks over its line, so it may
+        only add blocks. A filter holds back a rule's block, so it may only remove them, and only where a malware work half
+        proves it loses nothing: one lost unit refuses it, whatever the policy allows other candidates."""
+        mode = spec.get("mode")
+        if mode not in MODES:
+            return "fail", f"mode {mode!r} is neither a detector nor a filter"
+        entries = metrics["sets"].values()
+        added = sum(e.get("gained", 0) + e.get("new_blocks", 0) for e in entries)
+        lost = sum(e.get("lost", 0) for e in entries)
+        held_back = sum(e.get("unblocked", 0) for e in entries)
+        if mode == "detector":
+            if lost or held_back:
+                return "fail", f"a detector removed {lost + held_back} blocks: gate it as a filter"
+            return "pass", f"adds {added} blocks and removes none"
+        if added:
+            return "fail", f"a filter added {added} blocks: gate it as a detector"
+        work = [s for s in spec["sets"] if s["kind"] == "malware" and s.get("split") in WORK_SPLITS]
+        if not work:
+            return "fail", "no malware work half measures this filter, so nothing proves it loses no malware unit"
+        if lost:
+            return "fail", f"a filter lost {lost} malware unit{'' if lost == 1 else 's'}"
+        return "pass", f"holds back {held_back} blocks and loses no malware unit over {len(work)} work set(s)"
+
+    @staticmethod
     def evaluate(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         policy = spec.get("policy") or DEFAULT_POLICY
         pair = spec.get("pair")
@@ -378,6 +409,8 @@ class Gate:
             else "fail",
             f"worst p99 ratio {worst:.2f}, new timeouts {new_to}",
         )
+        if spec.get("mode") is not None:
+            gates["mode"] = Gate.mode(spec, metrics)
         if spec.get("requires_reach") or spec.get("reach"):
             # A rule pack fires wherever its text appears. Every area its patterns reach in benign
             # content must be one the measured benign sets cover, or the block was never measured.
