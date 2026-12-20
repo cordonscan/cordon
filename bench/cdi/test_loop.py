@@ -13,6 +13,7 @@ from bench.cdi.feedback import ACQUIRE, Feedback
 from bench.cdi.gate import Gate
 from bench.cdi.harness import EditedRow, PairRun, Row
 from bench.cdi.loop import CdiLoop, PackMatch
+from bench.cdi.timing import Timing
 
 SHARED = "run: send-marker --to collector.invalid --token placeholder-value"
 
@@ -175,6 +176,9 @@ class StagedKit:
         quoted: bool = False,
         feedback: Path | None = None,
         extra_miss: bool = False,
+        families: tuple[str, ...] | None = ("fam-a", "fam-b", "fam-c"),
+        own_family: str = "own",
+        timed: bool = True,
         **stage_rates: dict[str, int],
     ) -> tuple[dict, dict]:
         pack = LoopKit.pack(tmp_path)
@@ -225,6 +229,15 @@ class StagedKit:
             listing_of_misses = tmp_path / "misses.txt"
             listing_of_misses.write_text("\n".join(miss_units) + "\n", encoding="utf-8")
             config["misses"] = str(listing_of_misses)
+            if families is not None:
+                known = {
+                    unit: {"family": family, "ecosystem": "actions"}
+                    for unit, family in zip(miss_units, families, strict=False)
+                }
+                (tmp_path / "families.json").write_text(json.dumps(known), encoding="utf-8")
+                config.update(
+                    {"families": str(tmp_path / "families.json"), "own_family": own_family, "pretest_budget_ms": 1000}
+                )
         if listed is not None:
             names = []
             for i in range(listed):
@@ -242,9 +255,21 @@ class StagedKit:
             config["drill"] = drill
         config["scanner_tree"] = str(Declared.tree(tmp_path))
         config["harness"] = Declared.of(config, pack)
-        result = CdiLoop.run(config, tmp_path / "work", None)
+        with pytest.MonkeyPatch.context() as patch:
+            if timed:
+                patch.setattr(CdiLoop, "timing", staticmethod(StagedKit.measured))
+            result = CdiLoop.run(config, tmp_path / "work", None)
         run = json.loads((tmp_path / "work" / "evaluation_run.json").read_text(encoding="utf-8"))
         return result, run["metrics"]["stages"]
+
+    @staticmethod
+    def measured(before: Path, after: Path, config: dict, workers: int) -> dict:
+        """A paired rescan timed on the scan at equal load: the candidate as fast as the base."""
+        load = {"workers": 1, "memory_mib": 1024, "cpu_limit": 1.0}
+        times = {"quiet": 0.1}
+        return {"record": Timing.record(
+            times, times, timeout_seconds=300.0, source="scan", load_base=load, load_candidate=load
+        )}
 
 
 class TestACandidateRunThroughTheLoopIsStoppedAtEachStage:
@@ -698,3 +723,85 @@ class TestThePairIsDeclaredAndCheckedBeforeAnyScan:
         row["run_id"] = "someone-elses-run"
         with pytest.raises(EditedRow):
             Row.read(row)
+
+
+class TestThePreTestsOtherClausesAreInTheLoop:
+    """LL-25: `CdiLoop.run` applies `PreTest.decide` per ecosystem (families out of family, the legitimate bound and the
+    time budget), records every ecosystem's numbers, and stops at the pre-test a candidate any ecosystem drops."""
+
+    @staticmethod
+    def run(tmp_path: Path, **kw):
+        result, stages = StagedKit.run(tmp_path, drill=StagedKit.drill(tmp_path), **kw)
+        run = json.loads((tmp_path / "work" / "evaluation_run.json").read_text(encoding="utf-8"))
+        return result, stages, run["metrics"].get("pretest")
+
+    def test_three_families_out_of_family_proceed_with_the_ecosystems_numbers_recorded(self, tmp_path: Path) -> None:
+        _, stages, records = self.run(tmp_path)
+        assert stages["passed"][0] == "pretest" and stages["stopped_at"] is None
+        (record,) = records
+        assert (record["ecosystem"], record["decision"]) == ("actions", "proceed")
+        assert record["families_out_of_family"] == ["fam-a", "fam-b", "fam-c"]
+        assert record["legit"]["n"] == 1000 and record["budget_ms"] == 1000
+
+    def test_two_families_out_of_family_stop_the_candidate_at_the_pretest_with_that_reason(self, tmp_path: Path) -> None:
+        result, stages, records = self.run(tmp_path, families=("fam-a", "fam-b", "fam-b"))
+        assert stages["stopped_at"] == "pretest" and stages["passed"] == []
+        assert "actions: 2 families out of family" in stages["reason"]
+        assert records[0]["decision"] == "drop"
+        assert result["gates"]["stages"]["result"] == "fail"
+
+    def test_the_family_it_was_learned_from_does_not_count(self, tmp_path: Path) -> None:
+        _, stages, _ = self.run(tmp_path, own_family="fam-c")
+        assert stages["stopped_at"] == "pretest" and "2 families out of family" in stages["reason"]
+
+    def test_a_config_without_the_families_stops_at_the_pretest_and_says_what_is_missing(self, tmp_path: Path) -> None:
+        _, stages, records = self.run(tmp_path, families=None)
+        assert stages["stopped_at"] == "pretest"
+        assert "families, own_family, pretest_budget_ms" in stages["reason"]
+        assert records == []
+
+    def test_a_candidate_slower_than_the_budget_in_an_ecosystem_is_dropped_there(self, tmp_path: Path) -> None:
+        pack = LoopKit.pack(tmp_path)
+        misses = [str(tmp_path / "m" / f"m{i}") for i in range(3)]
+        (tmp_path / "misses.txt").write_text("\n".join(misses) + "\n", encoding="utf-8")
+        known = {u: {"family": f"fam-{i}", "ecosystem": "npm"} for i, u in enumerate(misses)}
+        (tmp_path / "families.json").write_text(json.dumps(known), encoding="utf-8")
+        config = {
+            "pack_id": "cdi.t",
+            "root": str(tmp_path),
+            "misses": str(tmp_path / "misses.txt"),
+            "families": str(tmp_path / "families.json"),
+            "own_family": "own",
+            "pretest_budget_ms": 500,
+            "workers": 1,
+        }
+        reach = {"npm": {"units": 2000, "matched": 0}}
+        sets = [{"name": "npm-dev", "area": "npm", "kind": "malware"}]
+        slow = {"npm-dev": {"record": {"candidate": {"p99": 0.8}}}}
+        found = CdiLoop.pretest(config, pack, reach, sets, slow)
+        assert found["records"][0]["milliseconds"] == 800.0
+        assert found["refusal"] == "npm: 800.0 ms is over the budget of 500.0 ms"
+        fast = CdiLoop.pretest(config, pack, reach, sets, {"npm-dev": {"record": {"candidate": {"p99": 0.2}}}})
+        assert fast["refusal"] is None and fast["records"][0]["decision"] == "proceed"
+
+    def test_a_candidate_whose_scan_time_was_not_measured_stops_at_the_pretest(self, tmp_path: Path) -> None:
+        pack = LoopKit.pack(tmp_path)
+        misses = [str(tmp_path / "m" / f"m{i}") for i in range(3)]
+        (tmp_path / "misses.txt").write_text("\n".join(misses) + "\n", encoding="utf-8")
+        known = {u: {"family": f"fam-{i}", "ecosystem": "npm"} for i, u in enumerate(misses)}
+        (tmp_path / "families.json").write_text(json.dumps(known), encoding="utf-8")
+        config = {
+            "pack_id": "cdi.t",
+            "root": str(tmp_path),
+            "misses": str(tmp_path / "misses.txt"),
+            "families": str(tmp_path / "families.json"),
+            "own_family": "own",
+            "pretest_budget_ms": 500,
+            "workers": 1,
+        }
+        reach = {"npm": {"units": 2000, "matched": 0}}
+        sets = [{"name": "npm-dev", "area": "npm", "kind": "malware"}]
+        found = CdiLoop.pretest(config, pack, reach, sets, {})
+        (record,) = found["records"]
+        assert record["decision"] == "drop" and record["milliseconds"] is None
+        assert found["refusal"] == "npm: scan time not measured"

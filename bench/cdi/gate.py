@@ -235,11 +235,18 @@ class Gate:
 
         failing = [f"{name}: {v[1]}" for name, v in gates.items() if v[0] == "fail"]
         now = datetime.fromisoformat(given["now"]) if given.get("now") else None
+        refused: dict[str, str | None] = {"gate": "; ".join(failing) or None}
+        pretest = given.get("pretest")
+        if pretest is not None:
+            # The pre-test's own clauses per ecosystem: a drop stops the candidate there; with none, the rate below still applies.
+            metrics["pretest"] = pretest["records"]
+            if pretest["refusal"]:
+                refused["pretest"] = pretest["refusal"]
         record = Stages.run(
             {k: (int(v[0]), int(v[1])) for k, v in (given.get("rates") or {}).items()},
             given.get("drill"),
             now,
-            {"gate": "; ".join(failing) or None},
+            refused,
         )
         metrics["stages"] = record
         if record["stopped_at"] is None:

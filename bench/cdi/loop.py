@@ -345,7 +345,74 @@ class CdiLoop:
         )
 
     @staticmethod
-    def stages(config: dict[str, Any], reach: dict[str, Any]) -> dict[str, Any]:
+    def pretest(
+        config: dict[str, Any],
+        pack: Path,
+        reach: dict[str, Any],
+        sets: list[dict[str, Any]],
+        timings: dict[str, Any],
+    ) -> dict[str, Any]:
+        """`PreTest.decide` for each ecosystem the pack's misses come from: the families it catches out of the family it was
+        learned from (`own_family`), the legitimate rate of that ecosystem's reach, and the slowest candidate scan of its sets
+        (p99, in ms) against `pretest_budget_ms`. `families` (a JSON file: each miss unit as listed in `misses` -> its `family`
+        and `ecosystem`) says which family and ecosystem a caught miss is in. Every ecosystem's record is kept; `refusal` names
+        each one that dropped it. A config without the families, the own family or the budget cannot be pre-tested, and the
+        candidate stops here with that reason."""
+        from bench.cdi.pretest import PreTest
+
+        candidate = f"rulepack:{config['pack_id']}"
+        lacking = [key for key in ("misses", "families", "own_family", "pretest_budget_ms") if not config.get(key)]
+        if lacking:
+            return {"records": [], "refusal": "the pre-test needs " + ", ".join(lacking) + " in the config"}
+        if not reach:
+            # No benign listing was searched at all: the gate refuses the run for that (`requires_reach`), by name.
+            return {"records": [], "refusal": None}
+        listed = Path(config["misses"]).read_text(encoding="utf-8").split()
+        known = json.loads(Path(config["families"]).read_text(encoding="utf-8"))
+        caught = PackMatch.units(pack, Path(config["root"]), listed, config.get("workers", 4))
+        by_ecosystem: dict[str, set[str]] = {}
+        for unit in listed:
+            if unit in known:
+                by_ecosystem.setdefault(known[unit]["ecosystem"], set())
+        for unit in caught:
+            if unit in known:
+                by_ecosystem[known[unit]["ecosystem"]].add(known[unit]["family"])
+        if not by_ecosystem:
+            return {"records": [], "refusal": "no miss unit has a family and an ecosystem in the families file"}
+        records = []
+        for ecosystem in sorted(by_ecosystem):
+            area = reach.get(ecosystem, {})
+            slowest = [
+                float(timings[s["name"]]["record"]["candidate"]["p99"]) * 1000.0
+                for s in sets
+                if s.get("area") == ecosystem and timings.get(s["name"], {}).get("record", {}).get("candidate")
+            ]
+            record = PreTest.decide(
+                candidate,
+                ecosystem,
+                families_caught=sorted(by_ecosystem[ecosystem]),
+                own_family=str(config["own_family"]),
+                legit_hits=int(area.get("matched", 0)),
+                legit_units=int(area.get("units", 0)),
+                milliseconds=max(slowest, default=0.0),
+                budget_ms=float(config["pretest_budget_ms"]),
+            )
+            if not slowest:
+                # No rescan of this ecosystem timed the candidate: an unmeasured time never passes as 0 ms.
+                record = {
+                    **record,
+                    "decision": "refused" if record["decision"] == "refused" else "drop",
+                    "reasons": [*record["reasons"], "scan time not measured"],
+                    "milliseconds": None,
+                }
+            records.append(record)
+        dropped = [f"{r['ecosystem']}: {'; '.join(r['reasons'])}" for r in records if r["decision"] != "proceed"]
+        return {"records": records, "refusal": " | ".join(dropped) or None}
+
+    @staticmethod
+    def stages(
+        config: dict[str, Any], reach: dict[str, Any], pretest: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         """What the stages (`bench/cdi/stages.py`) are given for this candidate: the pre-test rate (the pack's exhaustive match over
         the benign listings of every area), the shadow and rollback rates when the config carries them (`shadow` and `rollback`, each
         `{"blocked": n, "units": n}`), and the latest kill-switch drill record (`drill`, a path to its JSON). With no drill record the
@@ -363,6 +430,8 @@ class CdiLoop:
         if config.get("drill"):
             drill = json.loads(Path(config["drill"]).read_text(encoding="utf-8"))
         given: dict[str, Any] = {"rates": rates, "drill": drill}
+        if pretest is not None:
+            given["pretest"] = pretest
         if config.get("now"):
             given["now"] = config["now"]
         return given
@@ -439,7 +508,9 @@ class CdiLoop:
                 "pack_time": {"pack": str(pack)},
                 "seal_log": config.get("seal_log"),
                 "timing": {"sets": timings, "max_ratio": float(config.get("max_sum_ratio", 1.1))},
-                "stages": CdiLoop.stages(config, reach),
+                "stages": CdiLoop.stages(
+                    config, reach, CdiLoop.pretest(config, pack, reach, sets, timings)
+                ),
             }
         )
         run["rescanned"] = rescanned
