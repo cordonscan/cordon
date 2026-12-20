@@ -216,13 +216,12 @@ class DependencyPayload:
         package declaring it, it does to every package that declares it. `vite` warns of an
         unexplained effect, and passing that on blocked a package of nothing but a tsconfig for
         depending on it (review 98); a suspicious finding stays the dependency's own to explain."""
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.decided_verdict import DecidedVerdict
 
         return [
             f
-            for f in result.findings
+            for f in DecidedVerdict.tripping(result, config.policy, "cli")
             if f.category is Category.MALICIOUS
-            and PolicyGate._fails(f, config.policy)
             and not f.rule_id.startswith(NOT_CONTENT)
             and ".KNOWN" not in f.rule_id
         ]
@@ -309,12 +308,12 @@ class DependencyPayload:
     def unread(scanned: ScanResult, config: Any, found: Resolved) -> list[tuple[str, str]]:
         """The content gaps of a dependency's scan no accepted gap covers, under the dependency's
         archive name, so the vehicle's report says which dependency and which file."""
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.decided_verdict import DecidedVerdict
 
         name = found.path.name
         return [
             (rule, path if path.startswith(name) else f"{name}!{path}")
-            for rule, path in PolicyGate._unaccepted_gaps(scanned, config.policy)
+            for rule, path in DecidedVerdict.unread(scanned, config.policy, "cli")
         ]
 
     @staticmethod
