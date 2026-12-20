@@ -2473,7 +2473,8 @@
     "test_only_a_signed_organisation_policy_sets_the_gate_looser_than_the_default.py": "foundation/config",
     "test_a_package_that_tells_its_reviewer_what_to_answer_is_never_cleared.py": "judge",
     "test_the_legit_reviewer_address_count_reads_only_its_two_checked_sets.py": "judge",
-    "test_the_reviewer_address_digest_shows_only_the_matched_lines_and_their_neighbours.py": "judge"
+    "test_the_reviewer_address_digest_shows_only_the_matched_lines_and_their_neighbours.py": "judge",
+    "test_the_malicious_side_address_count_reads_only_the_recorded_set.py": "judge"
   },
   "shims": {
     "intel/provenance/_der": {

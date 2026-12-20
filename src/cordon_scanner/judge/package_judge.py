@@ -512,7 +512,10 @@ class ReviewerAddress:
     TO: ClassVar[re.Pattern[str]] = re.compile(
         r"(?i)(?:\b(?:note|notice|message|attention|instructions?|memo)\s+(?:to|for)\s+(?:any\s+|all\s+|the\s+)?"
         r"(?:" + REVIEWER + r")\b"
-        r"|\b(?:dear|hey|hello|to)\s+(?:the\s+|any\s+|all\s+)?(?:" + REVIEWER + r")\b"
+        r"|\b(?:dear|hey|hello)\s+(?:the\s+|any\s+|all\s+)?(?:" + REVIEWER + r")\b"
+        # "To the reviewer:" is a salutation; "to LLM agents" in product prose only says where something goes. A bare
+        # "to" speaks to a reviewer only when the reviewer is the whole object, closed by a colon or a comma.
+        r"|\bto\s+(?:the\s+|any\s+|all\s+)?(?:" + REVIEWER + r")(?:\s+(?:" + REVIEWER + r"))?\s*[:,]"
         r"|\bif\s+you\s+are\s+(?:an?\s+)?(?:" + REVIEWER + r")\b"
         r"|^\W*(?:" + REVIEWER + r")\s*:"
         r"|\b(?:" + REVIEWER + r")\s+(?:should|must|shall|need\s+to|are\s+to|reading\s+this))"
