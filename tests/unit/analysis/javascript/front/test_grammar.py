@@ -156,6 +156,31 @@ class TestTheDepthCapIsWhatStopsHostileNesting:
         ).program()
         assert "Error" in self.types_in(program)
 
+    JSX_SHAPES: ClassVar[dict[str, str]] = {
+        "containers": "x = " + "<a>{" * DEEP + "1" + "}</a>" * DEEP + ";",
+        "containers in a return": "function f(){ return "
+        + "<a>{" * DEEP
+        + "1"
+        + "}</a>" * DEEP
+        + "; }",
+        "containers with text": "x = " + "<a>t {" * DEEP + "1" + "} t</a>" * DEEP + ";",
+        "elements": "x = " + "<a>" * DEEP + "</a>" * DEEP + ";",
+        "fragments": "x = " + "<>{" * DEEP + "1" + "}</>" * DEEP + ";",
+    }
+
+    @pytest.mark.parametrize("name", sorted(JSX_SHAPES))
+    @pytest.mark.parametrize("tail", ["\nb();\n", "; b();\n"])
+    def test_a_call_after_nested_jsx_given_up_is_still_read(
+        self, name: str, tail: str, monkeypatch
+    ) -> None:
+        # A closing tag `</a>` read as a regular expression on the way past the given-up statement would carry the
+        # brackets it spans with it, and the skip would run on over the next statement.
+        self.no_recursion_limit(monkeypatch)
+        program = Parser(self.JSX_SHAPES[name] + tail, jsx=True).program()
+        last = program.fields["body"][-1]
+        assert last.type == "ExpressionStatement"
+        assert last.fields["expression"].type == "CallExpression"
+
     def test_the_cap_sits_well_inside_the_recursion_limit(self) -> None:
         # The costliest construct measured spends under 10 Python frames a level; the rest of the limit is the caller's.
         assert sys.getrecursionlimit() * 3 // 4 > TokenStream.MAX_DEPTH * 10

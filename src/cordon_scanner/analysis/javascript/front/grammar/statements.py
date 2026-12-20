@@ -4,7 +4,7 @@ module statements `import` and `export`."""
 
 from __future__ import annotations
 
-from cordon_scanner.analysis.javascript.front.grammar.stream import ParseError, TokenStream
+from cordon_scanner.analysis.javascript.front.grammar.stream import ParseError, TokenStream, TooDeep
 from cordon_scanner.analysis.javascript.front.syntax import Node
 
 
@@ -20,13 +20,19 @@ class Statements(TokenStream):
         return Node("Program", 0, len(self.text), body=body)
 
     def statement_recovering(self) -> Node:
-        start, state_depth = self.tok.start, self.depth
+        start, state_depth, state = self.tok.start, self.depth, self.snapshot()
         try:
             return self.statement()
-        except (ParseError, RecursionError):
+        except (ParseError, RecursionError) as error:
             # S2: recovery; the span becomes an Error node, read by the rules as unparsed
             self.depth = state_depth
             self.errors += 1
+            if isinstance(error, (TooDeep, RecursionError)):
+                # Given up for depth, not for a mistake: the skip starts where the statement did, so its brackets
+                # are counted whole. From deep inside them the closing ones would read as the end of the enclosing
+                # block and the rest be parsed from the middle. A syntax error keeps the skip from where it was
+                # found, so a bracket it left open does not swallow what follows.
+                self.restore(state)
             self._skip_statement()
             return Node("Error", start, max(start, self.prev.end))
 
@@ -62,8 +68,26 @@ class Statements(TokenStream):
                 if level <= 0 or self.tok.value in TokenStream.STATEMENT_START:
                     return
                 continue
+            elif self.jsx and self.at("<"):
+                # A tag, `</a>` or `</>`, read to its `>` with no regular expression in it: a `/` read as one would
+                # carry the brackets it spans (`/a>}</`) with it and run the skip on over the next statement.
+                self._past_tag()
+                moved = True
+                continue
             self.advance()
             moved = True
+
+    def _past_tag(self) -> None:
+        """From a `<`, the tokens of the tag up to its `>`, each read with `/` as punctuation; a token that cannot be
+        in a tag name ends it, so a `<` that was less-than moves on by one token."""
+        while True:
+            self.prev = self.tok
+            self.tok = self.lexer.next(regex=False)
+            if self.at(">"):
+                self.advance()
+                return
+            if not (self.tok.kind == "name" or self.tok.value in ("/", ".", ":", "-")):
+                return
 
     def statement(self) -> Node:
         self._deeper()

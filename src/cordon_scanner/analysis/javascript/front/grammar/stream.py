@@ -15,6 +15,10 @@ class ParseError(Exception):
     """A construct the parser could not read; caught at the statement it is in."""
 
 
+class TooDeep(ParseError):
+    """Code nested past `TokenStream.MAX_DEPTH`: well formed as far as it was read, only too deep to read on."""
+
+
 class TokenStream:
     """What every part of `front.parser.Parser`'s grammar reads through: the current token, how to
     move past it, and the shapes read the same way everywhere."""
@@ -183,7 +187,7 @@ class TokenStream:
     def _deeper(self) -> None:
         self.depth += 1
         if self.depth > TokenStream.MAX_DEPTH:
-            raise ParseError("nested past the parser's depth")
+            raise TooDeep("nested past the parser's depth")
 
     def nested(self, read: Callable[..., Node], *args: Any, **kwargs: Any) -> Node:
         """`read(...)` one level deeper, for a construct that holds itself without passing a statement or an
