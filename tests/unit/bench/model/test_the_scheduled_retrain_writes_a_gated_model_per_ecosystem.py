@@ -159,10 +159,31 @@ class TestTheSchedule:
     def test_rows_named_for_an_ecosystem_not_on_the_schedule_are_refused_whole(
         self, tmp_path: Path
     ) -> None:
-        path = Kit.write(tmp_path, Kit.rows("cargo"))
+        # Every ecosystem the scanner knows is on the schedule: a name that is none of them is refused.
+        path = Kit.write(tmp_path, Kit.rows("cobol"))
         with pytest.raises(SystemExit, match="schedule"):
-            Kit.job(tmp_path).run({"npm": path, "cargo": path})
+            Kit.job(tmp_path).run({"npm": path, "cobol": path})
         assert not (tmp_path / "models").exists()
+
+
+class TestTheScheduleHoldsEveryEcosystem:
+    def test_every_ecosystem_the_scanner_knows_and_the_loop_areas_are_on_it(self) -> None:
+        from cordon_scanner.ecosystems.registry import EcosystemRegistry
+
+        assert set(RetrainJob.SCHEDULE) == set(EcosystemRegistry.BY_ID) | {"mcp", "skills"}
+
+    def test_a_known_ecosystem_with_no_rows_named_is_refused_not_skipped(
+        self, tmp_path: Path
+    ) -> None:
+        results = {
+            r["ecosystem"]: r
+            for r in Kit.job(tmp_path).run({"npm": Kit.write(tmp_path, Kit.rows("npm"))})
+        }
+        assert results["cargo"] == {
+            "ecosystem": "cargo",
+            "outcome": "refused",
+            "reason": "no rows volume named for this ecosystem",
+        }
 
 
 class TestEachEcosystemNeedsItsOwnRows:

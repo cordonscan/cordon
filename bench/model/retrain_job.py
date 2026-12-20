@@ -54,6 +54,8 @@ if str(ROOT) not in sys.path:
 
 from bench.model.retrain_entry import RetrainEntry, RetrainRefused  # noqa: E402
 
+from cordon_scanner.ecosystems.registry import EcosystemRegistry  # noqa: E402
+
 
 @dataclass(frozen=True)
 class Row:
@@ -105,8 +107,13 @@ class LightGbmTrainer:
 
 
 class RetrainJob:
-    #: Days between retrains of each ecosystem; an ecosystem not listed is not retrained by the schedule.
-    SCHEDULE: ClassVar[dict[str, int]] = {"npm": 7, "pypi": 7, "mcp": 7, "skills": 7}
+    #: The loop's areas beside the registry's ecosystems.
+    LOOP_AREAS: ClassVar[tuple[str, ...]] = ("mcp", "skills")
+    #: Days between retrains of each ecosystem: every one the scanner knows, and the loop's areas. One with no rows named
+    #: is refused and says so; it is never left off the schedule.
+    SCHEDULE: ClassVar[dict[str, int]] = dict.fromkeys(
+        (*sorted(EcosystemRegistry.BY_ID), *LOOP_AREAS), 7
+    )
     FOLDS: ClassVar[int] = 5
     FPR: ClassVar[float] = 0.005
     MIN_FRESH: ClassVar[int] = 200
