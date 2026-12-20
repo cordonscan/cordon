@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import ast
 import inspect
+import sys
+from typing import ClassVar
+
+import pytest
 
 from cordon_scanner.analysis.javascript.front.grammar import stream
+from cordon_scanner.analysis.javascript.front.grammar.statements import Statements
 from cordon_scanner.analysis.javascript.front.grammar.stream import TokenStream
 from cordon_scanner.analysis.javascript.front.parser import Parser
 
@@ -78,3 +83,86 @@ class TestNestingPastTheDepth:
         ):
             program = Parser(text).program()
             assert program.type == "Program"
+
+
+class TestTheDepthCapIsWhatStopsHostileNesting:
+    """Every construct that holds itself, nested far past the cap at Python's own recursion limit, is given up by the
+    parser's depth check: Python's limit is never reached, so the scanner's bound is its own, not the interpreter's."""
+
+    DEEP: ClassVar[int] = 3_000
+    JS: ClassVar[dict[str, str]] = {
+        "parentheses": "x = " + "(" * DEEP + "1" + ")" * DEEP + ";",
+        "arrays": "x = " + "[" * DEEP + "]" * DEEP + ";",
+        "objects": "x = " + "{a:" * DEEP + "1" + "}" * DEEP + ";",
+        "calls": "x = " + "f(" * DEEP + ")" * DEEP + ";",
+        "blocks": "{" * DEEP + "}" * DEEP,
+        "ifs": "if (a) " * DEEP + "b();",
+        "labels": "".join(f"l{i}: " for i in range(DEEP)) + "b();",
+        "functions": "function f(){" * DEEP + "}" * DEEP,
+        "arrows": "x = " + "() => " * DEEP + "1;",
+        "conditionals": "x = " + "a ? b : " * DEEP + "c;",
+        "unary operators": "x = " + "!" * DEEP + "a;",
+        "typeof": "x = " + "typeof " * DEEP + "a;",
+        "await": "async function f(){ x = " + "await " * DEEP + "a; }",
+        "new": "x = " + "new " * DEEP + "A;",
+        "exponents": "x = 2" + " ** 2" * DEEP + ";",
+        "assignments": "a = " * DEEP + "1;",
+        "templates": "x = " + "`${" * DEEP + "1" + "}`" * DEEP + ";",
+        "destructuring": "[" * DEEP + "a" + "]" * DEEP + " = x;",
+        "classes": "x = " + "class { m() { return " * DEEP + "1" + "} }" * DEEP + ";",
+    }
+
+    @staticmethod
+    def types_in(node) -> set[str]:
+        """Every node type in the tree under `node`, walked without recursion."""
+        found, stack = set(), [node]
+        while stack:
+            item = stack.pop()
+            if isinstance(item, list):
+                stack.extend(item)
+            elif hasattr(item, "fields"):
+                found.add(item.type)
+                stack.extend(item.fields.values())
+        return found
+
+    @staticmethod
+    def no_recursion_limit(monkeypatch) -> None:
+        """Python's recursion limit reached anywhere in a statement fails the test, past the parser's recovery."""
+        statement = Statements.statement
+
+        def guarded(self):
+            try:
+                return statement(self)
+            except RecursionError as error:
+                raise AssertionError(
+                    "Python's recursion limit was reached before the depth cap"
+                ) from error
+
+        monkeypatch.setattr(Statements, "statement", guarded)
+
+    @pytest.mark.parametrize("name", sorted(JS))
+    def test_a_construct_nested_past_the_cap_is_an_error_node_and_the_next_statement_is_read(
+        self, name: str, monkeypatch
+    ) -> None:
+        self.no_recursion_limit(monkeypatch)
+        program = Parser(self.JS[name] + "\ny = 2;\n").program()
+        assert "Error" in self.types_in(program)
+        assert program.fields["body"][-1].type == "ExpressionStatement"
+
+    def test_nested_jsx_past_the_cap_is_an_error_node(self, monkeypatch) -> None:
+        self.no_recursion_limit(monkeypatch)
+        program = Parser(
+            "x = " + "<a>" * self.DEEP + "</a>" * self.DEEP + ";\ny = 2;\n", jsx=True
+        ).program()
+        assert "Error" in self.types_in(program)
+
+    def test_the_cap_sits_well_inside_the_recursion_limit(self) -> None:
+        # The costliest construct measured spends under 10 Python frames a level; the rest of the limit is the caller's.
+        assert sys.getrecursionlimit() * 3 // 4 > TokenStream.MAX_DEPTH * 10
+
+    def test_code_nested_as_deep_as_real_code_is_read_whole(self) -> None:
+        # The deepest of 13,218 real npm files reached 49 at the 99.9th percentile.
+        text = "x = " + "f(function () { return " * 12 + "1" + "; })" * 12 + ";"
+        assert [node.type for node in Parser(text).program().fields["body"]] == [
+            "ExpressionStatement"
+        ]

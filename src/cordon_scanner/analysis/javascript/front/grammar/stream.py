@@ -4,6 +4,7 @@ grammar reads, and the TypeScript types it passes over without building nodes.""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from cordon_scanner.analysis.javascript.front.lexer import Lexer, Token
@@ -18,7 +19,7 @@ class TokenStream:
     """What every part of `front.parser.Parser`'s grammar reads through: the current token, how to
     move past it, and the shapes read the same way everywhere."""
 
-    MAX_DEPTH: ClassVar[int] = 400
+    MAX_DEPTH: ClassVar[int] = 64
     LOOKAHEAD: ClassVar[int] = 512
 
     #: Binary operators by precedence, low to high.
@@ -183,6 +184,16 @@ class TokenStream:
         self.depth += 1
         if self.depth > TokenStream.MAX_DEPTH:
             raise ParseError("nested past the parser's depth")
+
+    def nested(self, read: Callable[..., Node], *args: Any, **kwargs: Any) -> Node:
+        """`read(...)` one level deeper, for a construct that holds itself without passing a statement or an
+        assignment (`!!a`, `new new A`, `a ** b ** c`, `<a><a/></a>`): past `MAX_DEPTH` it is given up like any other
+        nesting, before Python's own recursion limit is reached."""
+        self._deeper()
+        try:
+            return read(*args, **kwargs)
+        finally:
+            self.depth -= 1
 
     def _async_function(self) -> bool:
         state = self.snapshot()

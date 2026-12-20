@@ -165,7 +165,11 @@ class Expressions(TokenStream):
                     self.skip_type()
                 left = self.node("TSAsExpression", start, expression=left)
                 continue
-            right = self.binary(precedence - (1 if op == "**" else 0), no_in=no_in)
+            right = (
+                self.nested(self.binary, precedence - 1, no_in=no_in)
+                if op == "**"
+                else self.binary(precedence, no_in=no_in)
+            )
             kind = "LogicalExpression" if op in ("&&", "||", "??") else "BinaryExpression"
             left = self.node(kind, start, operator=op, left=left, right=right)
 
@@ -174,15 +178,23 @@ class Expressions(TokenStream):
         t = self.tok
         if t.kind == "punct" and t.value in ("!", "~", "+", "-"):
             self.advance()
-            return self.node("UnaryExpression", start, operator=t.value, argument=self.unary())
+            return self.node(
+                "UnaryExpression", start, operator=t.value, argument=self.nested(self.unary)
+            )
         if t.kind == "punct" and t.value in ("++", "--"):
             self.advance()
             return self.node(
-                "UpdateExpression", start, operator=t.value, prefix=True, argument=self.unary()
+                "UpdateExpression",
+                start,
+                operator=t.value,
+                prefix=True,
+                argument=self.nested(self.unary),
             )
         if t.kind == "name" and t.value in ("typeof", "void", "delete"):
             self.advance()
-            return self.node("UnaryExpression", start, operator=t.value, argument=self.unary())
+            return self.node(
+                "UnaryExpression", start, operator=t.value, argument=self.nested(self.unary)
+            )
         if (
             t.kind == "name"
             and t.value == "await"
@@ -201,7 +213,7 @@ class Expressions(TokenStream):
             ):
                 self.restore(state)
             else:
-                return self.node("AwaitExpression", start, argument=self.unary())
+                return self.node("AwaitExpression", start, argument=self.nested(self.unary))
         if self.typescript and not self.jsx and t.kind == "punct" and t.value == "<":
             state = self.snapshot()
             try:  # `<T, E>(x) => ...`: a generic arrow function
@@ -336,7 +348,7 @@ class Expressions(TokenStream):
         if self.eat("."):
             prop = self._member_name()  # `new.target`
             return self.node("MetaProperty", start, meta="new", property=prop)
-        callee = self.primary() if not self.at("new") else self._new()
+        callee = self.primary() if not self.at("new") else self.nested(self._new)
         while self.at(".") or self.at("["):
             if self.eat("."):
                 prop = self._member_name()
