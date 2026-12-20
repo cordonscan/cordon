@@ -39,6 +39,32 @@ class TestTokens:
             ("name", "c"),
         ]
 
+    def test_each_one_character_punctuator_is_a_punctuator_never_an_error(self) -> None:
+        # These have no longer form to try first, so only the one-character table makes them punctuators.
+        assert Lexed.all("f(a, b); x[0] ? y : ~z; @d {}") == [
+            ("name", "f"),
+            ("punct", "("),
+            ("name", "a"),
+            ("punct", ","),
+            ("name", "b"),
+            ("punct", ")"),
+            ("punct", ";"),
+            ("name", "x"),
+            ("punct", "["),
+            ("number", "0"),
+            ("punct", "]"),
+            ("punct", "?"),
+            ("name", "y"),
+            ("punct", ":"),
+            ("punct", "~"),
+            ("name", "z"),
+            ("punct", ";"),
+            ("punct", "@"),
+            ("name", "d"),
+            ("punct", "{"),
+            ("punct", "}"),
+        ]
+
     @pytest.mark.parametrize(
         "number", ["0", "1.5", ".5", "1_000", "0b1010", "0o17", "10n", "2E+10"]
     )
