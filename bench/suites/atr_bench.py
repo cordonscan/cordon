@@ -287,7 +287,8 @@ class AtrBench:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(body, encoding="utf-8", errors="surrogatepass")
             report = _SCANNER.scan(root)
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.decided_verdict import DecidedVerdict
+        from cordon_scanner.foundation.results import ScanResult
 
         policy = _SCANNER.config.policy
         # `/BLOCK` marks what the default gate fails on -- severity AND confidence, as the CLI decides.
@@ -295,7 +296,11 @@ class AtrBench:
         return sorted(
             {
                 f"{f.rule_id}/{f.severity.name}"
-                + ("/BLOCK" if PolicyGate._fails(f, policy) else "")
+                + (
+                    "/BLOCK"
+                    if bool(DecidedVerdict.tripping(ScanResult(findings=(f,)), policy, "cli"))
+                    else ""
+                )
                 for f in report.findings
                 if f.severity.name in ("MEDIUM", "HIGH", "CRITICAL")
                 and not f.rule_id.startswith(("OPERATIONAL.", "POLICY.COVERAGE"))

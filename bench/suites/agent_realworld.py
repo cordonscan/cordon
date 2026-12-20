@@ -38,8 +38,9 @@ class RealWorldAgents:
     @staticmethod
     def scan(repository: str) -> tuple[str, list[list[str]]]:
         from cordon_scanner import Scanner
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.decided_verdict import DecidedVerdict
         from cordon_scanner.foundation.config.settings import Config
+        from cordon_scanner.foundation.results import ScanResult
 
         config = Config.default().with_overrides(use_cache=False)
         report = Scanner(config).scan(Path(repository))
@@ -51,7 +52,9 @@ class RealWorldAgents:
                 (f.evidence.snippet or "")[:200] if f.evidence else "",
                 f.message,
                 # What the default gate decides -- severity and confidence -- not severity alone.
-                "BLOCK" if PolicyGate._fails(f, config.policy) else "",
+                "BLOCK"
+                if bool(DecidedVerdict.tripping(ScanResult(findings=(f,)), config.policy, "cli"))
+                else "",
             ]
             for f in report.findings
             if f.rule_id.startswith(AGENT_RULES)

@@ -301,7 +301,7 @@ class TestUnreadBytesBlock:
 
 
 class TestGatesThatJudgeFindingsOneByOne:
-    """The install guard and the guarded clone and pull ask `PolicyGate.blocking`, so a scan the gate
+    """The install guard and the guarded clone and pull ask the decision for what blocks, so a scan the gate
     fails as incomplete blocks there too, attributed to the file it could not read. Before, they asked
     `_fails` of each finding: a package whose nested archive would not open had no finding for it,
     and `cordon-scanner npm install` installed what `cordon-scanner scan` refused with exit 4."""

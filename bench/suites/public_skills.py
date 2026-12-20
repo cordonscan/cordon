@@ -6,7 +6,7 @@
   MaliciousSkillBench (arXiv 2608.19901)    primary.parquet -> skills.jsonl (prepare)  7,505 / 2,235
         │
         ▼   each skill scanned as what it is to a user: a third-party skill folder, offline
-  Cordon's default gate (PolicyGate, as the CLI decides)
+  Cordon's default policy, as the CLI decides
         │
         ▼
   blocked      = the gate fails the skill
@@ -52,12 +52,16 @@ class PublicSkills:
     def scan(target: str) -> tuple[str, bool, bool, list[str]]:
         """(target, blocked by the default gate, flagged at MEDIUM or above, rules at MEDIUM+)."""
         from cordon_scanner import Scanner
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.decided_verdict import DecidedVerdict
         from cordon_scanner.foundation.config.settings import Config
+        from cordon_scanner.foundation.results import ScanResult
 
         config = Config.default().with_overrides(use_cache=False)
         result = Scanner(config).scan(Path(target))
-        blocked = any(PolicyGate._fails(f, config.policy) for f in result.findings)
+        blocked = any(
+            bool(DecidedVerdict.tripping(ScanResult(findings=(f,)), config.policy, "cli"))
+            for f in result.findings
+        )
         noted = sorted(
             {
                 f"{f.rule_id}/{f.severity.name}"

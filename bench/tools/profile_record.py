@@ -147,7 +147,7 @@ class ProfileRecord:
         from measure_features import Incomplete, MeasureFeatures, Shallowest
 
         from cordon_scanner import Scanner
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.policy_gate import PolicyGate
         from cordon_scanner.detect.code.reached_flows import ReachedFlows
         from cordon_scanner.engine.engine import Engine
         from cordon_scanner.engine.isolation.analysis_facts import ParentAnalysis

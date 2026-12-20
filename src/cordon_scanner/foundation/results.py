@@ -581,7 +581,7 @@ class ScanResult:
     """The MCP tools one JSON file declares whole (`DeclaredTools`), when exactly one file does; None when none does or when
     more than one does (which of them the server serves is not known). Read by the facts export; not in `to_dict`."""
     unfiltered: tuple[Finding, ...] | None = None
-    """Every finding the scan made, before the reporting thresholds (`PolicyGate.filter_for_reporting`)
+    """Every finding the scan made, before the reporting thresholds (`ReportingFilter.apply`)
     removed the ones under them: the same tuple, not a copy. The facts export reads it, so the facts do not
     depend on a reporting setting, which a scanned repository's own configuration can change, and so they are
     the facts package-scope rules are evaluated on (capability findings are informational). Not in `to_dict`."""
@@ -755,7 +755,7 @@ class OperationalFinding:
             ),
             remediation=remediation,
             # No reporting threshold may hide a finding that says coverage was
-            # lost. See PolicyGate.filter_for_reporting.
+            # lost. See ReportingFilter.apply.
             always_report=True,
             explanation=Explanation(
                 summary="Reported so that reduced coverage is never silent.",
