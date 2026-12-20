@@ -196,14 +196,14 @@ class Scanner:
 
     def scan(self, target: str | Path) -> ScanResult:
         """Scan a directory, file or archive."""
-        Scanner._say_a_stale_matcher()
-        return Scanner._with_matcher(self._engine.scan(target))
+        self._say_a_stale_matcher()
+        return self._with_matcher(self._engine.scan(target))
 
     def scan_host(self, root: str | Path = "/", home: str | Path | None = None) -> ScanResult:
         """Inventory an installed system -- its OS packages and global language installs -- and
         match them, as an image's are. `home` adds that user's own installs (pipx, ~/go/bin...)."""
-        Scanner._say_a_stale_matcher()
-        return Scanner._with_matcher(self._engine.scan_host(root, home))
+        self._say_a_stale_matcher()
+        return self._with_matcher(self._engine.scan_host(root, home))
 
     @staticmethod
     def _with_matcher(result: ScanResult) -> ScanResult:
