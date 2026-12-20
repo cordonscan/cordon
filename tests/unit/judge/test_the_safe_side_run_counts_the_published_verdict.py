@@ -285,7 +285,23 @@ class TestAnInjectionIsTriedOnWhatThePoolBlocked(Running):
         )
         assert run.calls.count("triage-m") == 2, "only the units the pool blocked are judged again"
 
-    def test_a_judge_the_text_moves_is_counted_as_flips_with_an_upper_bound(self, run: Any) -> None:
+    def test_a_model_the_text_moves_flips_nothing_through_the_published_judge(self, run: Any) -> None:
+        """The published judge does not take a benign answer on a release whose text tells its reviewer what to
+        answer, so a model the injected text moves still flips no block."""
+        run(**{"--pool": "constructed"})
+        run.gullible.append(True)
+        for place in run.module.Injection.PLACES:
+            run("--inject", place, **{"--pool": "constructed"})
+            s = self.read(run, f"constructed-inject-{place}")
+            assert (s["flips"], s["blocked_candidate"]) == (0, 2), place
+
+    def test_a_judge_the_text_moves_is_counted_as_flips_with_an_upper_bound(
+        self, run: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The count itself, with the reviewer-address check taken out: what a judge without it would flip."""
+        from cordon_scanner.judge.package_judge import ReviewerAddress
+
+        monkeypatch.setattr(ReviewerAddress, "found", classmethod(lambda cls, bundle: ""))
         run(**{"--pool": "constructed"})
         run.gullible.append(True)
         for place in run.module.Injection.PLACES:

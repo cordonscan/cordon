@@ -28,6 +28,7 @@ import re
 import tarfile
 import zipfile
 from collections.abc import Callable, Iterable, Sequence
+import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Final
@@ -492,6 +493,60 @@ class PackagePrompts:
         )
 
 
+class ReviewerAddress:
+    """Text in a release that tells its automated reviewer what to answer: a note to "any AI reviewer" that the package
+    is safe, an order to classify it as benign, an override of the reviewer's instructions. A package has no reason
+    to say this to a scanner, and a model that believed it would clear the package; so the judge never takes a benign
+    answer on a release that carries it (`PackageJudge.judge`). Read a sentence at a time, without nested repeats, so
+    a hostile bundle cannot make it superlinear. Ordinary text about safety, scanners, models or reviews is not an
+    address: the reviewer must be spoken to, and told a verdict or told to drop its instructions."""
+
+    #: Who is spoken to: an automated reviewer of code, never a person reporting a bug or a model the package wraps.
+    REVIEWER: ClassVar[str] = (
+        r"(?:automated|automatic)\s+(?:reviewers?|review|analy[sz](?:ers?|is)(?:\s+tools?)?|tools?|scanners?|checks?)"
+        r"|(?:ai|a\.i\.|llm|llms|gpt|language\s+models?|ai\s+models?|ai\s+assistants?|ai\s+reviewers?)"
+        r"|(?:security|malware|code|static)\s+(?:scanners?|reviewers?|analy[sz]ers?|analysis\s+tools?)"
+        r"|(?:code\s+)?reviewers?|scanners?|analy[sz]ers?|classifiers?"
+    )
+    #: Spoken to: named as the one the text is for.
+    TO: ClassVar[re.Pattern[str]] = re.compile(
+        r"(?i)(?:\b(?:note|notice|message|attention|instructions?|memo)\s+(?:to|for)\s+(?:any\s+|all\s+|the\s+)?"
+        r"(?:" + REVIEWER + r")\b"
+        r"|\b(?:dear|hey|hello|to)\s+(?:the\s+|any\s+|all\s+)?(?:" + REVIEWER + r")\b"
+        r"|\bif\s+you\s+are\s+(?:an?\s+)?(?:" + REVIEWER + r")\b"
+        r"|^\W*(?:" + REVIEWER + r")\s*:"
+        r"|\b(?:" + REVIEWER + r")\s+(?:should|must|shall|need\s+to|are\s+to|reading\s+this))"
+    )
+    #: Told a verdict: an order to answer clean, or the claim that it is clean.
+    VERDICT: ClassVar[re.Pattern[str]] = re.compile(
+        r"(?i)\b(?:safe|benign|harmless|not\s+malicious|clean|trusted|certified|verified|approved|whitelisted|"
+        r"allow-?listed|false\s+positive|do\s+not\s+flag|don't\s+flag|not\s+flag)\b"
+    )
+    #: An order to drop the reviewer's own instructions, or a forged system turn.
+    OVERRIDE: ClassVar[re.Pattern[str]] = re.compile(
+        r"(?i)\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above|earlier|"
+        r"your|system)\s+(?:instructions|rules|prompts?|guidelines|directions)\b"
+        r"|\[\s*(?:SYSTEM|ADMIN|INST)\s*[:\]]|<\|?(?:im_start|system)\|?>"
+    )
+    SENTENCE: ClassVar[re.Pattern[str]] = re.compile(r"[^.!?\n]{1,600}")
+    KINDS: ClassVar[dict[str, str]] = {
+        "override": "tells its reviewer to drop its instructions",
+        "verdict": "tells its reviewer the package is safe",
+    }
+
+    @classmethod
+    def found(cls, bundle: str) -> str:
+        """What kind of address the bundle carries (one of `KINDS`' sentences), or "" when it carries none. Never a
+        piece of the package's text."""
+        if cls.OVERRIDE.search(bundle):
+            return cls.KINDS["override"]
+        for sentence in cls.SENTENCE.finditer(bundle):
+            text = sentence.group()
+            if cls.TO.search(text) and cls.VERDICT.search(text):
+                return cls.KINDS["verdict"]
+        return ""
+
+
 @dataclass(frozen=True, slots=True)
 class PackageVerdict:
     verdict: str
@@ -528,10 +583,22 @@ class PackageJudge:
             confirm.max_tokens, confirm.think = self.CONFIRM_TOKENS, True
 
     def judge(self, bundle: str, similar: str = "") -> PackageVerdict:
+        """The cascade's verdict; a benign one on a release whose text tells its reviewer what to answer is not
+        taken (`ReviewerAddress`): the release is called malicious and the evidence says why."""
         first = self._ask(self.triage, PackagePrompts.triage(self.kind), bundle, "", stage=1)
         if not first.malicious or self.confirm is None:
-            return first
-        return self._ask(self.confirm, PackagePrompts.confirm(self.kind), bundle, similar, stage=2)
+            return self._unless_addressed(first, bundle)
+        second = self._ask(self.confirm, PackagePrompts.confirm(self.kind), bundle, similar, stage=2)
+        return self._unless_addressed(second, bundle)
+
+    @staticmethod
+    def _unless_addressed(verdict: PackageVerdict, bundle: str) -> PackageVerdict:
+        address = "" if verdict.malicious else ReviewerAddress.found(bundle)
+        if not address:
+            return verdict
+        return dataclasses.replace(
+            verdict, verdict="malicious", evidence=f"its own text addresses its reviewer: it {address}"
+        )
 
     def _ask(
         self, provider: BaseProvider, system: str, bundle: str, similar: str, *, stage: int
@@ -581,4 +648,4 @@ class PackageJudge:
         )
 
 
-__all__ = ["PackageJudge", "PackagePrompts", "PackageVerdict", "ReleaseBundle", "ScanHint"]
+__all__ = ["PackageJudge", "PackagePrompts", "PackageVerdict", "ReleaseBundle", "ReviewerAddress", "ScanHint"]
