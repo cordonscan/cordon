@@ -155,7 +155,9 @@ class DecidedVerdict:
         if not gaps:
             notes = [f for f in result.active if f.category is Category.OPERATIONAL]
             return tuple(tripping + notes) or (cls._unread(".", "OPERATIONAL.SCAN.INCOMPLETE"),)
-        recorded = {(f.rule_id, f.location.path): f for f in result.findings}
+        recorded: dict[tuple[str, str | None], Finding] = {
+            (f.rule_id, f.location.path): f for f in result.findings
+        }
         unread = [recorded.get(gap) or cls._unread(gap[1] or ".", gap[0]) for gap in gaps]
         return tuple(tripping + [f for f in unread if f not in tripping])
 
