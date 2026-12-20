@@ -472,11 +472,11 @@ class CloudRunner:
     ) -> dict[str, Any]:
         """The verdict, uploaded with the result, and the job's outcome."""
         from cordon_scanner.cloud import auth, results
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.decided_verdict import DecidedVerdict
 
         # A runner scan that did not read everything has not passed.
         gate = dataclasses.replace(scan_config.policy, fail_on_incomplete=True)
-        verdict = PolicyGate.evaluate(result, gate)
+        verdict = DecidedVerdict.of(result, gate, "ci_gate")
         CloudRunner.heartbeat(config, job, transport=transport, stage="uploading")
         credentials = auth.Credentials(
             url=config.url,

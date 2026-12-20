@@ -50,9 +50,7 @@ class TestNoPointComputesAVerdict:
         {
             "__init__.py",
             "cli/commands/install/context.py",
-            "cli/commands/scan/command.py",
             "cli/dependency_payload.py",
-            "cloud/runner.py",
             "engine/engine.py",
             "engine/incoming.py",
         }
