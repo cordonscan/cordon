@@ -18,7 +18,9 @@ DATA_SCHEMES: Final = {
     "clickhouse": "clickhouse", "neo4j": "neo4j", "cassandra": "cassandra",
 }  # fmt: skip
 _URI: Final = re.compile(
-    r"(?<![\w+.-])(" + "|".join(re.escape(s) for s in sorted(DATA_SCHEMES, key=len, reverse=True)) + r")://[^\s\"'`]",
+    r"(?<![\w+.-])("
+    + "|".join(re.escape(s) for s in sorted(DATA_SCHEMES, key=len, reverse=True))
+    + r")://[^\s\"'`]",
     re.IGNORECASE,
 )
 #: An MCP server whose package is a data connector reaches that store: by the package's own name, scope dropped.

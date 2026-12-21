@@ -243,7 +243,8 @@ class AiBom:
             if not isinstance(command, str):
                 continue
             args = [str(a) for a in server.get("args") or () if isinstance(a, (str, int, float))]
-            env = server.get("env") if isinstance(server.get("env"), dict) else {}
+            raw_env = server.get("env")
+            env = raw_env if isinstance(raw_env, dict) else {}
             AiBom._data_uris(inventory, rel, " ".join([*args, *(str(v) for v in env.values())]))
             launched = McpConfigs.launched_package(command, args)
             entry: dict[str, Any] = {
@@ -405,7 +406,8 @@ class AiBom:
                         "version": dependency.version or "",
                         "purl": dependency.purl,
                         "properties": AiBom._props(
-                            ai_kind="ai-sdk", ai_framework=AGENT_FRAMEWORKS.get(dependency.name.lower(), "")
+                            ai_kind="ai-sdk",
+                            ai_framework=AGENT_FRAMEWORKS.get(dependency.name.lower(), ""),
                         ),
                     }
                 )

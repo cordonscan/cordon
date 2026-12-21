@@ -210,7 +210,8 @@ class DeviceInventory:
                     entry.update(ecosystem=launched[0], package=launched[1], pinned=launched[2])
                 # The stores it reaches, by kind only: read here from its package, arguments and environment values,
                 # which never leave the machine themselves.
-                env = server.get("env") if isinstance(server.get("env"), dict) else {}
+                raw_env = server.get("env")
+                env = raw_env if isinstance(raw_env, dict) else {}
                 reached = [DataSources.of_connector(launched[1])] if launched is not None else []
                 reached += DataSources.in_text(" ".join([*args, *(str(v) for v in env.values())]))
                 entry["data_sources"] = list(dict.fromkeys(k for k in reached if k))

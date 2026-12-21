@@ -25,10 +25,21 @@ class DataSourceFixtures:
         servers = {
             "orders": {
                 "command": "npx",
-                "args": ["-y", "@modelcontextprotocol/server-postgres@0.6.2", f"postgresql://bot:{PASSWORD}@db.corp.example/ledger_prod"],
+                "args": [
+                    "-y",
+                    "@modelcontextprotocol/server-postgres@0.6.2",
+                    f"postgresql://bot:{PASSWORD}@db.corp.example/ledger_prod",
+                ],
             },
-            "drive": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-gdrive@0.6.2"]},
-            "exports": {"command": "node", "args": ["export.js"], "env": {"TARGET": "s3://exports-bucket/agent/"}},
+            "drive": {
+                "command": "npx",
+                "args": ["-y", "@modelcontextprotocol/server-gdrive@0.6.2"],
+            },
+            "exports": {
+                "command": "node",
+                "args": ["export.js"],
+                "env": {"TARGET": "s3://exports-bucket/agent/"},
+            },
             "fs": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem"]},
         }
         path = root / ".claude.json"
@@ -41,7 +52,9 @@ class DataSourceFixtures:
 
 class TestEachServerSaysWhatItReaches(DataSourceFixtures):
     def test_by_connector_by_a_connection_string_and_none(self, home) -> None:
-        servers = {s["name"]: s for s in device.DeviceInventory.collect(home)["inventory"]["mcp_servers"]}
+        servers = {
+            s["name"]: s for s in device.DeviceInventory.collect(home)["inventory"]["mcp_servers"]
+        }
         assert servers["orders"]["data_sources"] == ["postgres"]
         assert servers["drive"]["data_sources"] == ["google-drive"]
         assert servers["exports"]["data_sources"] == ["s3"]
@@ -49,5 +62,12 @@ class TestEachServerSaysWhatItReaches(DataSourceFixtures):
 
     def test_nothing_of_a_connection_string_leaves_the_machine(self, home) -> None:
         payload = json.dumps(device.DeviceInventory.collect(home))
-        for kept_out in (PASSWORD, "db.corp.example", "ledger_prod", "exports-bucket", "postgresql://", "s3://"):
+        for kept_out in (
+            PASSWORD,
+            "db.corp.example",
+            "ledger_prod",
+            "exports-bucket",
+            "postgresql://",
+            "s3://",
+        ):
             assert kept_out not in payload, kept_out

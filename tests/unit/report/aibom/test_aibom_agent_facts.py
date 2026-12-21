@@ -25,7 +25,10 @@ DECLARES: dict[str, str] = {
     ".mcp.json": json.dumps(
         {
             "mcpServers": {
-                "drive": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-gdrive@0.6.2"]},
+                "drive": {
+                    "command": "npx",
+                    "args": ["-y", "@modelcontextprotocol/server-gdrive@0.6.2"],
+                },
                 "exports": {
                     "command": "uvx",
                     "args": ["mcp-exporter==1.0.0"],
@@ -65,7 +68,9 @@ class Build:
 
 
 class TestTheFrameworkAndItsVersion:
-    def test_the_agent_framework_dependency_is_named_with_the_version_it_resolves_to(self, tmp_path) -> None:
+    def test_the_agent_framework_dependency_is_named_with_the_version_it_resolves_to(
+        self, tmp_path
+    ) -> None:
         document = Build.document(tmp_path, DECLARES)
         [sdk] = [c for c in Build.of_kind(document, "ai-sdk") if c["name"] == "langgraph"]
         assert Build.prop(sdk, "cordon:ai:framework") == "LangGraph"
@@ -78,19 +83,29 @@ class TestTheFrameworkAndItsVersion:
 
 
 class TestTheDataSourcesItReaches:
-    def test_each_store_is_named_by_kind_from_code_an_mcp_environment_and_a_connector(self, tmp_path) -> None:
+    def test_each_store_is_named_by_kind_from_code_an_mcp_environment_and_a_connector(
+        self, tmp_path
+    ) -> None:
         document = Build.document(tmp_path, DECLARES)
-        assert sorted(c["name"] for c in Build.of_kind(document, "data-source")) == ["google-drive", "postgres", "s3"]
+        assert sorted(c["name"] for c in Build.of_kind(document, "data-source")) == [
+            "google-drive",
+            "postgres",
+            "s3",
+        ]
 
     def test_no_host_path_or_credential_of_a_connection_string_is_copied(self, tmp_path) -> None:
         text = json.dumps(Build.document(tmp_path, DECLARES))
         for kept_out in (SECRET, "db.internal.example", "exports-bucket", "orders"):
             assert kept_out not in text, kept_out
 
-    def test_a_repository_that_declares_neither_has_no_framework_and_no_data_source(self, tmp_path) -> None:
+    def test_a_repository_that_declares_neither_has_no_framework_and_no_data_source(
+        self, tmp_path
+    ) -> None:
         document = Build.document(tmp_path, DECLARES_NOTHING)
         assert Build.of_kind(document, "data-source") == []
-        assert all(Build.prop(c, "cordon:ai:framework") is None for c in Build.of_kind(document, "ai-sdk"))
+        assert all(
+            Build.prop(c, "cordon:ai:framework") is None for c in Build.of_kind(document, "ai-sdk")
+        )
 
 
 class TestWhatCountsAsAConnectionString:
@@ -98,7 +113,9 @@ class TestWhatCountsAsAConnectionString:
         from cordon_scanner.report.aibom import AiInventory
 
         found = AiInventory()
-        AiBom._data_uris(found, "x.py", 'note = "mys3://x" ; url = "postgres://" ; ok = "Redis://cache:6379"')
+        AiBom._data_uris(
+            found, "x.py", 'note = "mys3://x" ; url = "postgres://" ; ok = "Redis://cache:6379"'
+        )
         assert [c["name"] for c in found.components] == ["redis"]
 
     def test_a_connector_package_is_read_by_its_own_name_scope_and_version_dropped(self) -> None:
