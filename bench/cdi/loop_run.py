@@ -3,7 +3,8 @@
 A record is one labelled release as the loop's store holds it:
 
     {"key", "label" ("mal" or "legit"), "tier", "ecosystem", "split", "digest", "content", "campaign", "age_days",
-     "publisher_releases", "facts"}
+     "publisher_releases", "facts"}, and optionally "executed": the files the teacher saw run, each `{"file": <facts file key>,
+     "mechanism": <start mechanism class>}` (`StartPaths`)
 
 Before a distiller, a census or a factory sees anything, this driver
 
@@ -30,6 +31,7 @@ from bench.cdi.families import Families
 from bench.cdi.leakage import FamilyLeakage
 from bench.cdi.miss_batch import MissBatch
 from bench.cdi.pretest import PreTest
+from bench.cdi.start_path import StartPaths
 
 
 class LoopRun:
@@ -129,7 +131,14 @@ class LoopRun:
             for r in records
             if r["label"] == "mal"
         ]
-        return Census.run(window, rows, legit, refused_families=refused_families)
+        report = Census.run(window, rows, legit, refused_families=refused_families)
+        executed = {
+            str(r["key"]): r["executed"]
+            for r in records
+            if r["label"] == "mal" and r.get("executed")
+        }
+        report.verdicts = StartPaths.merged(report.verdicts, rows, executed)
+        return report
 
     @classmethod
     def factory(
@@ -178,7 +187,6 @@ class LoopRun:
             **candidate,
         )
 
-
     @classmethod
     def advance(
         cls,
@@ -208,7 +216,11 @@ class LoopRun:
             milliseconds=milliseconds,
             budget_ms=budget_ms,
         )
-        record: dict[str, Any] = {"candidate": candidate, "ecosystem": ecosystem, "pretest": pretest}
+        record: dict[str, Any] = {
+            "candidate": candidate,
+            "ecosystem": ecosystem,
+            "pretest": pretest,
+        }
         if pretest["decision"] != "proceed":
             return {**record, "decision": "drop", "stopped_at": "pretest"}
         for stage, run in (("gate", gate), ("shadow", shadow)):
@@ -216,6 +228,7 @@ class LoopRun:
             if record[stage].get("decision") != "proceed":
                 return {**record, "decision": "drop", "stopped_at": stage}
         return {**record, "decision": "proceed", "stopped_at": None}
+
     @classmethod
     def misses(
         cls,
