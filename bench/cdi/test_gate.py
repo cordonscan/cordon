@@ -128,12 +128,16 @@ class TestTheSignature:
         public = signed["signature"]["public"]
         sig = bytes.fromhex(signed["signature"]["sig"])
         assert Ed25519Signer(bytes.fromhex(self.SEED)).public.hex() == public
-        assert signed["signature"]["keyid"] == hashlib.sha256(bytes.fromhex(public)).hexdigest()[:16]
+        assert (
+            signed["signature"]["keyid"] == hashlib.sha256(bytes.fromhex(public)).hexdigest()[:16]
+        )
         assert _ed25519.Ed25519.verify(bytes.fromhex(public), Gate.canonical(signed), sig)
         assert Gate.trusted_decision(signed, [public])
         for edit in ({"outcome": "block"}, {"candidate_id": "cand:2"}, {"gates": {}}):
             forged = {**signed, **edit}
-            assert not _ed25519.Ed25519.verify(bytes.fromhex(public), Gate.canonical(forged), sig), edit
+            assert not _ed25519.Ed25519.verify(
+                bytes.fromhex(public), Gate.canonical(forged), sig
+            ), edit
             assert not Gate.trusted_decision(forged, [public]), edit
 
     def test_a_signature_by_a_key_not_trusted_is_refused(self) -> None:
@@ -227,7 +231,9 @@ class TestTheCountsTheGateReads:
         low, high = Gate.wilson(19, 20)
         assert round(low, 4) == 0.7639 and round(high, 4) == 0.9911
 
-    def test_the_interval_of_no_units_is_everything_and_of_none_blocked_starts_at_zero(self) -> None:
+    def test_the_interval_of_no_units_is_everything_and_of_none_blocked_starts_at_zero(
+        self,
+    ) -> None:
         assert Gate.wilson(0, 0) == (0.0, 1.0)
         low, high = Gate.wilson(0, 10)
         assert low == pytest.approx(0.0, abs=1e-12) and round(high, 4) == 0.2775
@@ -239,19 +245,30 @@ class TestTheCountsTheGateReads:
 
     def test_a_block_is_exit_one_and_nothing_else(self) -> None:
         assert Gate.blocked({"exit": 1}) is True
-        assert [Gate.blocked(r) for r in ({"exit": 0}, {"exit": 2}, {"exit": 4}, {}, None)] == [False] * 5
+        assert [Gate.blocked(r) for r in ({"exit": 0}, {"exit": 2}, {"exit": 4}, {}, None)] == [
+            False
+        ] * 5
 
-    def test_a_scan_is_incomplete_when_it_did_not_exit_clean_or_blocked_or_says_its_content_was_not_read(self) -> None:
+    def test_a_scan_is_incomplete_when_it_did_not_exit_clean_or_blocked_or_says_its_content_was_not_read(
+        self,
+    ) -> None:
         assert Gate.incomplete(None) is False and Gate.incomplete({}) is False
         assert [Gate.incomplete(r) for r in ({"exit": 0}, {"exit": 1})] == [False, False]
-        assert [Gate.incomplete(r) for r in ({"exit": 2}, {"exit": 4}, {"exit": "timeout"})] == [True, True, True]
+        assert [Gate.incomplete(r) for r in ({"exit": 2}, {"exit": 4}, {"exit": "timeout"})] == [
+            True,
+            True,
+            True,
+        ]
         assert Gate.incomplete({"exit": 0, "content_complete": False}) is True
         assert Gate.incomplete({"exit": 1, "content_complete": True}) is False
 
     def test_a_malware_class_block_needs_a_serious_finding_of_a_malware_rule(self) -> None:
         malware = ["MALWARE.NPM.INSTALL.001", "high"]
         assert Gate.malware_class_block({"exit": 1, "findings": [malware]}) is True
-        assert Gate.malware_class_block({"exit": 1, "findings": [["MALWARE.NPM.INSTALL.001", "low"]]}) is False
+        assert (
+            Gate.malware_class_block({"exit": 1, "findings": [["MALWARE.NPM.INSTALL.001", "low"]]})
+            is False
+        )
         assert Gate.malware_class_block({"exit": 0, "findings": [malware]}) is False
         assert Gate.malware_class_block({"exit": 1, "findings": [["x"]]}) is False
         assert Gate.malware_class_block(None) is False
@@ -279,27 +296,49 @@ class TestTheWilsonBoundsEveryBarRestsOn:
 
     @pytest.mark.parametrize(
         "k,n",
-        [(0, 381), (0, 765), (73, 73), (189, 189), (50, 100), (1, 10), (9, 10), (5, 5_000), (360, 400), (0, 1), (1, 1)],
+        [
+            (0, 381),
+            (0, 765),
+            (73, 73),
+            (189, 189),
+            (50, 100),
+            (1, 10),
+            (9, 10),
+            (5, 5_000),
+            (360, 400),
+            (0, 1),
+            (1, 1),
+        ],
     )
     def test_the_bounds_equal_the_closed_formula_to_a_billionth(self, k: int, n: int) -> None:
         low, high = Gate.wilson(k, n)
         want_low, want_high = self.closed(k, n)
-        assert low == pytest.approx(want_low, abs=1e-9) and high == pytest.approx(want_high, abs=1e-9)
+        assert low == pytest.approx(want_low, abs=1e-9) and high == pytest.approx(
+            want_high, abs=1e-9
+        )
 
     def test_no_blocks_in_381_benign_units_has_an_upper_bound_of_about_one_percent(self) -> None:
-        assert round(Gate.wilson(0, 381)[1], 4) == 0.0100 or round(Gate.wilson(0, 381)[1], 4) == 0.0099
+        assert (
+            round(Gate.wilson(0, 381)[1], 4) == 0.0100 or round(Gate.wilson(0, 381)[1], 4) == 0.0099
+        )
         assert 0.0099 < Gate.wilson(0, 381)[1] < 0.0100
 
     def test_no_blocks_in_765_benign_units_has_an_upper_bound_of_half_a_percent(self) -> None:
         assert 0.00499 < Gate.wilson(0, 765)[1] < 0.00500
 
-    def test_every_malware_unit_caught_in_73_and_in_189_gives_the_lower_bounds_of_the_two_recall_bars(self) -> None:
+    def test_every_malware_unit_caught_in_73_and_in_189_gives_the_lower_bounds_of_the_two_recall_bars(
+        self,
+    ) -> None:
         assert 0.9500 < Gate.wilson(73, 73)[0] < 0.9501
         assert 0.9800 < Gate.wilson(189, 189)[0] < 0.9801
 
     def test_fifty_of_a_hundred_is_centred_on_a_half(self) -> None:
         low, high = Gate.wilson(50, 100)
-        assert round(low, 4) == 0.4038 and round(high, 4) == 0.5962 and (low + high) / 2 == pytest.approx(0.5)
+        assert (
+            round(low, 4) == 0.4038
+            and round(high, 4) == 0.5962
+            and (low + high) / 2 == pytest.approx(0.5)
+        )
 
     def test_the_bounds_stay_inside_zero_and_one_and_enclose_the_rate(self) -> None:
         for k, n in [(0, 5), (5, 5), (2, 7), (30, 31)]:
@@ -330,7 +369,9 @@ class TestDetectorAndFilterAreGatedApart:
     where the gate proves on a work half that no malware unit is lost, whatever the policy's own loss allowance."""
 
     @staticmethod
-    def spec(tmp_path: Path, mal_on: dict, ben_on: dict, mode: str, split: str = "work", **extra) -> dict:
+    def spec(
+        tmp_path: Path, mal_on: dict, ben_on: dict, mode: str, split: str = "work", **extra
+    ) -> dict:
         spec = GateKit.spec(tmp_path, mal_on, ben_on, mode=mode, **extra)
         spec["sets"][0]["split"] = split
         return spec
@@ -342,7 +383,9 @@ class TestDetectorAndFilterAreGatedApart:
         return off, dict(BEN_CLEAN)
 
     def test_a_detector_that_only_adds_blocks_passes_its_gate(self, tmp_path: Path) -> None:
-        spec = self.spec(tmp_path, {"m1": (1, MAL, 1.0), "m2": (1, MAL, 1.0)}, BEN_CLEAN, "detector")
+        spec = self.spec(
+            tmp_path, {"m1": (1, MAL, 1.0), "m2": (1, MAL, 1.0)}, BEN_CLEAN, "detector"
+        )
         _, decision = Gate.evaluate(spec)
         assert decision["gates"]["mode"]["result"] == "pass"
 
@@ -355,7 +398,9 @@ class TestDetectorAndFilterAreGatedApart:
         assert decision["gates"]["mode"]["result"] == "fail"
         assert "gate it as a filter" in decision["gates"]["mode"]["reason"]
 
-    def test_a_filter_that_holds_back_a_benign_block_and_loses_nothing_passes(self, tmp_path: Path) -> None:
+    def test_a_filter_that_holds_back_a_benign_block_and_loses_nothing_passes(
+        self, tmp_path: Path
+    ) -> None:
         spec = self.spec(tmp_path, {"m1": (1, MAL, 1.0), "m2": (0, [], 1.0)}, BEN_CLEAN, "filter")
         off, on = self.flagged_benign()
         spec["sets"][1]["off"] = GateKit.scans(tmp_path / "bo2", off)
@@ -377,7 +422,9 @@ class TestDetectorAndFilterAreGatedApart:
         assert decision["outcome"] == "reject"
 
     def test_a_filter_with_no_work_half_cannot_prove_it_loses_nothing(self, tmp_path: Path) -> None:
-        spec = self.spec(tmp_path, {"m1": (1, MAL, 1.0), "m2": (0, [], 1.0)}, BEN_CLEAN, "filter", split="sealed")
+        spec = self.spec(
+            tmp_path, {"m1": (1, MAL, 1.0), "m2": (0, [], 1.0)}, BEN_CLEAN, "filter", split="sealed"
+        )
         _, decision = Gate.evaluate(spec)
         assert decision["gates"]["mode"]["result"] == "fail"
         assert "work half" in decision["gates"]["mode"]["reason"]
@@ -394,5 +441,62 @@ class TestDetectorAndFilterAreGatedApart:
         assert decision["gates"]["mode"]["result"] == "fail"
 
     def test_a_candidate_that_names_no_mode_gets_no_mode_gate(self, tmp_path: Path) -> None:
-        _, decision = Gate.evaluate(GateKit.spec(tmp_path, {"m1": (1, MAL, 1.0), "m2": (0, [], 1.0)}, BEN_CLEAN))
+        _, decision = Gate.evaluate(
+            GateKit.spec(tmp_path, {"m1": (1, MAL, 1.0), "m2": (0, [], 1.0)}, BEN_CLEAN)
+        )
         assert "mode" not in decision["gates"]
+
+
+class TestAGapIsABlockOnItsOwnLine:
+    """LL-94: a unit the scan did not read to the end is a block by a gap, counted on the UNSCORED line, never a content
+    catch or clear, and never taken out of a denominator."""
+
+    @staticmethod
+    def lines(tmp_path: Path, mal_on: dict, ben_on: dict) -> dict:
+        run, _ = Gate.evaluate(GateKit.spec(tmp_path, mal_on, ben_on))
+        return run["metrics"]["sets"]
+
+    def test_malware_content_recall_and_blocked_overall_are_both_over_every_malicious_unit(
+        self, tmp_path: Path
+    ) -> None:
+        # m1 is blocked by content; m2 crashed (exit 2), so it is a block by a gap.
+        lines = self.lines(tmp_path, {"m1": (1, MAL, 1.0), "m2": (2, [], 1.0)}, BEN_CLEAN)["mal"][
+            "lines"
+        ]["on"]
+        assert (lines["usable"], lines["UNSCORED"], lines["content_blocks"]) == (1, 1, 1)
+        assert lines["content_recall"][:2] == [1, 2]
+        assert lines["blocked_overall"][:2] == [2, 2]
+
+    def test_a_block_whose_content_was_not_all_read_is_a_gap_block_not_a_content_catch(
+        self, tmp_path: Path
+    ) -> None:
+        mal_on = {"m1": (1, MAL, 1.0), "m2": (0, [], 1.0)}
+        spec = GateKit.spec(tmp_path, mal_on, BEN_CLEAN)
+        rows = [
+            json.loads(line)
+            for line in Path(spec["sets"][0]["on"]).read_text(encoding="utf-8").splitlines()
+        ]
+        rows[0]["content_complete"] = False
+        Path(spec["sets"][0]["on"]).write_text(
+            "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8"
+        )
+        run, _ = Gate.evaluate(spec)
+        lines = run["metrics"]["sets"]["mal"]["lines"]["on"]
+        assert lines["content_recall"][:2] == [0, 2] and lines["UNSCORED"] == 1
+        assert lines["blocked_overall"][:2] == [1, 2]
+
+    def test_a_legitimate_gap_block_counts_as_a_block_over_every_legitimate_unit(
+        self, tmp_path: Path
+    ) -> None:
+        ben_on = {**BEN_CLEAN, "b0": (2, [], 1.0), "b1": (1, MAL, 1.0)}
+        lines = self.lines(tmp_path, {"m1": (1, MAL, 1.0), "m2": (0, [], 1.0)}, ben_on)["ben"][
+            "lines"
+        ]["on"]
+        assert (lines["usable"], lines["UNSCORED"], lines["content_blocks"]) == (4, 1, 1)
+        assert lines["blocked"][:2] == [2, 5]
+
+    def test_lost_is_on_its_own_line(self, tmp_path: Path) -> None:
+        lines = self.lines(tmp_path, {"m1": (0, [], 1.0), "m2": (0, [], 1.0)}, BEN_CLEAN)["mal"][
+            "lines"
+        ]
+        assert lines["LOST"] == 1

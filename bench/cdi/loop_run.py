@@ -115,8 +115,10 @@ class LoopRun:
         window: str,
         records: Sequence[Mapping[str, Any]],
         legit: Iterable[Mapping[str, Any]],
+        previously_blocked: Iterable[str] | None = None,
     ) -> Any:
-        """The census of the window's malicious releases, with the refused families passed in."""
+        """The census of the window's malicious releases, with the refused families passed in. `previously_blocked`, the keys
+        the previous window's record says were blocked, is what LOST is measured against; without it LOST is not measured."""
         refused_families, _ = cls.refused(records)
         family_of = cls.family_names(records)
         rows = [
@@ -131,7 +133,13 @@ class LoopRun:
             for r in records
             if r["label"] == "mal"
         ]
-        report = Census.run(window, rows, legit, refused_families=refused_families)
+        report = Census.run(
+            window,
+            rows,
+            legit,
+            refused_families=refused_families,
+            previously_blocked=previously_blocked,
+        )
         executed = {
             str(r["key"]): r["executed"]
             for r in records

@@ -270,3 +270,38 @@ class TestACandidateGoesThroughTheStagesInOrder:
         stages = Stages()
         record = self.advance(stages, hits=0, families=("own",))
         assert record["stopped_at"] == "pretest" and stages.calls == []
+
+
+class TestTheCensusReportsAGapAsABlockOnItsOwnLine:
+    """LL-94: a malicious release the scan did not read to the end is a block by a gap: on the UNSCORED line, never a
+    content miss for a generator; LOST is measured against the previous window's record, and says so when there is none."""
+
+    @staticmethod
+    def records() -> list[dict[str, Any]]:
+        unread = {**CensusKit.separable(), "complete": False, "content_complete": False}
+        return [
+            Window.malicious("usable-1", facts=CensusKit.separable()),
+            Window.malicious("gap-1", facts=unread),
+        ]
+
+    def test_the_gap_release_is_on_the_unscored_line_and_the_other_is_usable(self) -> None:
+        report = LoopRun.census("w1", self.records(), CensusKit.legit())
+        assert {v.key: v.unscored for v in report.verdicts} == {"usable-1": False, "gap-1": True}
+        assert report.lines()[:2] == ["usable: 1", "UNSCORED: 1 (a block by a gap)"]
+        assert (report.counts()["usable"], report.counts()["unscored"]) == (1, 1)
+
+    def test_a_gap_release_is_never_fed_to_a_generator(self) -> None:
+        report = LoopRun.census("w1", self.records(), CensusKit.legit())
+        assert "gap-1" not in {v.key for v in report.for_generators()}
+
+    def test_without_a_previous_window_lost_is_not_measured_and_says_so(self) -> None:
+        report = LoopRun.census("w1", self.records(), CensusKit.legit())
+        assert report.lines()[2] == "LOST: not measured (no previous window)"
+
+    def test_a_usable_miss_the_previous_window_blocked_is_lost_and_a_gap_block_is_not(self) -> None:
+        report = LoopRun.census(
+            "w1", self.records(), CensusKit.legit(), previously_blocked=["usable-1", "gap-1"]
+        )
+        assert report.lines()[2] == "LOST: 1"
+        none = LoopRun.census("w1", self.records(), CensusKit.legit(), previously_blocked=[])
+        assert none.lines()[2] == "LOST: 0"

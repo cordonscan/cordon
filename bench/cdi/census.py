@@ -45,7 +45,14 @@ NEW_CLASS: Final = "NEW_CLASS"
 #: A miss that is not a failure to detect: the scan or the harness stopped, or the release head did flag it and only the block was
 #: advisory. Nothing is learned from it by a reader, a teacher or a generator; it is counted by cause.
 NOT_DETECTION: Final = "NOT_DETECTION"
-CLASSES: Final = (READING_GAP, NO_SEPARATING_FACT, FACTS_EXIST, DO_NOT_SEPARATE, NEW_CLASS, NOT_DETECTION)
+CLASSES: Final = (
+    READING_GAP,
+    NO_SEPARATING_FACT,
+    FACTS_EXIST,
+    DO_NOT_SEPARATE,
+    NEW_CLASS,
+    NOT_DETECTION,
+)
 #: The causes: a harness fault or an advisory-only block is stated on the row; the others are read from the scan's gap rules when
 #: every gap of the release is one of them (a gap in a file's own reading is a reading gap, never one of these).
 CAUSES: Final = ("harness_fault", "advisory_only", "timeout", "size_ceiling", "incomplete_scan")
@@ -110,6 +117,8 @@ class Verdict:
     route: str
     cause: str = ""
     cost_class: str = ""
+    #: The scan did not read the unit to the end: a block by a gap, counted on the UNSCORED line, never a content miss.
+    unscored: bool = False
 
 
 @dataclass
@@ -119,10 +128,29 @@ class Report:
     window: str
     verdicts: list[Verdict] = field(default_factory=list)
     stale: int = 0
+    #: The keys the previous window's record says were blocked, when it was given (LOST is measured against it).
+    previously_blocked: frozenset[str] | None = None
 
     def for_generators(self) -> list[Verdict]:
         """The only misses a generator may read: FACTS EXIST and eligible. The factory refuses everything else."""
         return [v for v in self.verdicts if v.route == ROUTES[FACTS_EXIST]]
+
+    def lost(self) -> int | None:
+        """The usable misses the previous window blocked; None when no previous window was given."""
+        if self.previously_blocked is None:
+            return None
+        return sum(1 for v in self.verdicts if not v.unscored and v.key in self.previously_blocked)
+
+    def lines(self) -> list[str]:
+        """The window's misses on their own lines: usable (read to the end: a content miss), UNSCORED (not read to the
+        end: a block by a gap, as the product treats it) and LOST (a usable miss the previous window blocked)."""
+        unscored = sum(1 for v in self.verdicts if v.unscored)
+        lost = self.lost()
+        return [
+            f"usable: {len(self.verdicts) - unscored}",
+            f"UNSCORED: {unscored} (a block by a gap)",
+            "LOST: not measured (no previous window)" if lost is None else f"LOST: {lost}",
+        ]
 
     def counts(self) -> dict[str, int]:
         counted = Counter(v.klass for v in self.verdicts)
@@ -132,6 +160,8 @@ class Report:
         out["fed_to_generators"] = len(self.for_generators())
         causes = Counter(v.cause for v in self.verdicts if v.cause)
         out.update({f"cause_{cause}": causes.get(cause, 0) for cause in CAUSES})
+        out["unscored"] = sum(1 for v in self.verdicts if v.unscored)
+        out["usable"] = len(self.verdicts) - out["unscored"]
         out["held"] = sum(1 for v in self.verdicts if v.held)
         out.update({f"held_{reason}": n for reason, n in sorted(held.items())})
         return out
@@ -167,7 +197,12 @@ class Cause:
         if row.advisory_only:
             return "advisory_only"
         causes = {CAUSE_OF_RULE.get(rule) for rule, form in gaps if form == PACKAGE_FORM}
-        if gaps and len(causes) == 1 and None not in causes and all(form == PACKAGE_FORM for _, form in gaps):
+        if (
+            gaps
+            and len(causes) == 1
+            and None not in causes
+            and all(form == PACKAGE_FORM for _, form in gaps)
+        ):
             return next(iter(causes))
         return ""
 
@@ -204,7 +239,14 @@ class Cost:
             }
             for gap, n in value.items()
         ]
-        out.sort(key=lambda e: (e["value_per_cpu_second"] is None, -(e["value_per_cpu_second"] or 0.0), -e["misses"], e["gap"]))
+        out.sort(
+            key=lambda e: (
+                e["value_per_cpu_second"] is None,
+                -(e["value_per_cpu_second"] or 0.0),
+                -e["misses"],
+                e["gap"],
+            )
+        )
         return out
 
 
@@ -223,14 +265,20 @@ class Signature:
 
 class TermSets:
     @staticmethod
-    def legit_rates(term_sets: Mapping[str, Iterable[Term]], legit: Iterable[Mapping[str, Any]]) -> dict[str, float]:
+    def legit_rates(
+        term_sets: Mapping[str, Iterable[Term]], legit: Iterable[Mapping[str, Any]]
+    ) -> dict[str, float]:
         """For each named term set, the share of the established legit releases that hold every term of it. A generator is given
         these before it searches: a set most legit releases hold cannot be a rule."""
         signatures = [Signature.of(f) for f in legit]
         rates: dict[str, float] = {}
         for name, terms in term_sets.items():
             wanted = frozenset(terms)
-            rates[name] = sum(1 for sig in signatures if wanted <= sig) / len(signatures) if signatures else 0.0
+            rates[name] = (
+                sum(1 for sig in signatures if wanted <= sig) / len(signatures)
+                if signatures
+                else 0.0
+            )
         return rates
 
 
@@ -252,6 +300,7 @@ class Census:
         train_classes: Iterable[str] | None = None,
         candidate_terms: Iterable[Term] | None = None,
         refused_families: Iterable[str] = (),
+        previously_blocked: Iterable[str] | None = None,
     ) -> Report:
         """Classify and route every miss of a window against the established legit releases' facts (same version).
 
@@ -262,7 +311,12 @@ class Census:
         legit_signatures = [
             Signature.of(f) for f in legit if f.get("facts_version") == facts_version
         ]
-        report = Report(window)
+        report = Report(
+            window,
+            previously_blocked=None
+            if previously_blocked is None
+            else frozenset(previously_blocked),
+        )
         known = None if train_classes is None else frozenset(train_classes)
         refused = frozenset(refused_families)
         candidate = None if candidate_terms is None else frozenset(candidate_terms)
@@ -270,7 +324,9 @@ class Census:
             if row.facts.get("facts_version") != facts_version:
                 report.stale += 1
                 continue
-            report.verdicts.append(Census.one(row, legit_signatures, known, candidate, refused_families=refused))
+            report.verdicts.append(
+                Census.one(row, legit_signatures, known, candidate, refused_families=refused)
+            )
         report.verdicts.sort(key=lambda v: v.key)
         return report
 
@@ -293,14 +349,19 @@ class Census:
             klass = NOT_DETECTION
         elif gaps:
             klass = READING_GAP
-        elif known_classes is not None and row.attack_class and row.attack_class not in known_classes:
+        elif (
+            known_classes is not None and row.attack_class and row.attack_class not in known_classes
+        ):
             klass = NEW_CLASS
         else:
             signature = Signature.of(row.facts)
             distance = Signature.distance(signature, legit)
             if distance == 0:
                 klass = NO_SEPARATING_FACT
-            elif candidate_terms is not None and Signature.distance(signature & candidate_terms, legit) == 0:
+            elif (
+                candidate_terms is not None
+                and Signature.distance(signature & candidate_terms, legit) == 0
+            ):
                 klass = DO_NOT_SEPARATE
             else:
                 klass = FACTS_EXIST
@@ -308,4 +369,7 @@ class Census:
         # (a reader built from a held unit's shape is as much a leak as a rule built from it).
         route = ROUTES[klass] if eligible else COUNTED_ONLY
         cost = Cost.klass(row) if klass == READING_GAP else ""
-        return Verdict(row.key, row.family, klass, gaps, distance, eligible, held, route, cause, cost)
+        unscored = row.facts.get("complete") is False
+        return Verdict(
+            row.key, row.family, klass, gaps, distance, eligible, held, route, cause, cost, unscored
+        )

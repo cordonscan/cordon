@@ -117,6 +117,37 @@ class Gate:
         return row.get("exit") not in (0, 1) or row.get("content_complete") is False
 
     @staticmethod
+    def lines(rows: list[dict[str, Any]], *, legit: bool) -> dict[str, Any]:
+        """One side's units on their lines: `usable` (read to the end, so a content result) and `UNSCORED` (not read to
+        the end: a block by a gap, as the product treats it, never a content catch or a content clear). Every rate is
+        over ALL the units, so a gap never leaves the denominator: for malware the content recall and the blocked-overall
+        rate (content and gap blocks); for legitimate units the block rate, content blocks plus gap blocks."""
+        n = len(rows)
+        unscored = sum(1 for r in rows if Gate.incomplete(r))
+        content = sum(
+            1
+            for r in rows
+            if (Gate.malware_class_block(r) if legit else Gate.blocked(r))
+            and not Gate.incomplete(r)
+        )
+
+        def rate(k: int) -> list[Any]:
+            lo, hi = Gate.wilson(k, n)
+            return [k, n, round(lo, 4), round(hi, 4)]
+
+        out: dict[str, Any] = {
+            "usable": n - unscored,
+            "UNSCORED": unscored,
+            "content_blocks": content,
+        }
+        if legit:
+            out["blocked"] = rate(content + unscored)
+        else:
+            out["content_recall"] = rate(content)
+            out["blocked_overall"] = rate(content + unscored)
+        return out
+
+    @staticmethod
     def malware_class_block(row: dict[str, Any] | None) -> bool:
         """A benign unit blocked for malware, not only for a leaked secret or a policy finding (SECRET.*
         and policy-only blocks are reported apart)."""
@@ -279,10 +310,16 @@ class Gate:
             return "fail", f"a filter added {added} blocks: gate it as a detector"
         work = [s for s in spec["sets"] if s["kind"] == "malware" and s.get("split") in WORK_SPLITS]
         if not work:
-            return "fail", "no malware work half measures this filter, so nothing proves it loses no malware unit"
+            return (
+                "fail",
+                "no malware work half measures this filter, so nothing proves it loses no malware unit",
+            )
         if lost:
             return "fail", f"a filter lost {lost} malware unit{'' if lost == 1 else 's'}"
-        return "pass", f"holds back {held_back} blocks and loses no malware unit over {len(work)} work set(s)"
+        return (
+            "pass",
+            f"holds back {held_back} blocks and loses no malware unit over {len(work)} work set(s)",
+        )
 
     @staticmethod
     def evaluate(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -329,6 +366,11 @@ class Gate:
                     gained=len(b_on - b_off),
                     recall_on=[len(b_on), len(common), round(lo, 4), round(hi, 4)],
                 )
+                entry["lines"] = {
+                    side: Gate.lines([rows[f] for f in common], legit=False)
+                    for side, rows in (("off", off), ("on", on))
+                }
+                entry["lines"]["LOST"] = len(set_lost)
             else:
                 m_off = {f for f in common if Gate.malware_class_block(off[f])}
                 m_on = {f for f in common if Gate.malware_class_block(on[f])}
@@ -352,6 +394,10 @@ class Gate:
                     incomplete_on=len(i_on),
                     new_incomplete=len(i_on - i_off),
                 )
+                entry["lines"] = {
+                    side: Gate.lines([rows[f] for f in common], legit=True)
+                    for side, rows in (("off", off), ("on", on))
+                }
             entry.update(
                 p99_off=Gate.p99({f: off[f] for f in common}),
                 p99_on=Gate.p99({f: on[f] for f in common}),
