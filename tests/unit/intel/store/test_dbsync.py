@@ -219,6 +219,57 @@ class TestBuildBundle(DbsyncFixtures):
         monkeypatch.setattr(time, "time", lambda: later)
         assert dbsync.AdvisoryBundle.build_bundle(tmp_path) == first
 
+    def test_the_bundle_carries_the_indexes_the_feed_folds_its_deltas_into(self, tmp_path) -> None:
+        """The feed builds its full bundle from this one, folding what its deltas sent into the campaign and code-reuse
+        indexes; an index left out here is one a scanner that takes a full bundle loses."""
+        for name, payload in DbsyncHelpers._signed_advisory_bundle().items():
+            (tmp_path / name).write_bytes(payload)
+        (tmp_path / "campaign-fingerprints.json.gz").write_bytes(b"campaign")
+        (tmp_path / "reuse-index.bin").write_bytes(b"CRIX")
+        archive = dbsync.AdvisoryBundle.build_bundle(tmp_path)
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+            assert {"campaign-fingerprints.json.gz", "reuse-index.bin"} <= set(tar.getnames())
+
+    def test_an_installed_bundle_s_indexes_are_read_not_reported_as_planted(
+        self, keypair, tmp_path, monkeypatch
+    ) -> None:
+        """Every file the bundle carries is in its manifest, so the install that verified it reads its indexes; one
+        missing from the manifest is refused and every scan says the cache directory was tampered with."""
+        from cordon_scanner.intel.advisories.advisories import AdvisoryFiles
+
+        public, private = keypair
+        data = tmp_path / "data"
+        data.mkdir()
+        for name, payload in DbsyncHelpers._signed_advisory_bundle().items():
+            (data / name).write_bytes(payload)
+        (data / "campaign-fingerprints.json.gz").write_bytes(b"campaign")
+        (data / "reuse-index.bin").write_bytes(b"CRIX")
+        monkeypatch.setenv("CORDON_CACHE_DIR", str(tmp_path / "cache"))
+        archive = dbsync.AdvisoryBundle.build_bundle(data)
+        dbsync.AdvisoryBundle.install_bundle(
+            archive,
+            DbsyncHelpers._sign(private, archive),
+            AdvisoryFiles.user_sync_dir(),
+            public_key=public,
+        )
+        for name in ("campaign-fingerprints.json.gz", "reuse-index.bin"):
+            assert AdvisoryFiles.trusted_user_file(name) is not None, name
+        assert AdvisoryFiles.refused_synced_files() == ()
+
+    def test_a_listed_file_that_does_not_match_still_fails_the_install(
+        self, keypair, tmp_path
+    ) -> None:
+        public, private = keypair
+        files = DbsyncHelpers._signed_advisory_bundle()
+        files["advisories-npm.json"] = b"[1]"
+        for name, payload in files.items():
+            (tmp_path / name).write_bytes(payload)
+        archive = dbsync.AdvisoryBundle.build_bundle(tmp_path)
+        with pytest.raises(dbsync.BundleError, match="digest manifest"):
+            dbsync.AdvisoryBundle.install_bundle(
+                archive, DbsyncHelpers._sign(private, archive), tmp_path / "out", public_key=public
+            )
+
     def test_an_empty_dir_is_an_error_not_an_empty_bundle(self, tmp_path) -> None:
         with pytest.raises(dbsync.BundleError, match="no advisory data"):
             dbsync.AdvisoryBundle.build_bundle(tmp_path)
