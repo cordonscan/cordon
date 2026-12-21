@@ -4,6 +4,7 @@ not depend on the shipped file: what it checks is the plumbing, the reach rule a
 
 from __future__ import annotations
 
+import builtins
 import gzip
 import io
 import json
@@ -17,14 +18,12 @@ import pytest
 
 from cordon_scanner import Scanner
 from cordon_scanner.analysis.javascript.code_model import (
-    CodeFeatures,
-    CodeModelUnavailable,
-    CodeModelWeights,
-    FileScoreRecord,
-)
+    CodeFeatures, CodeModelUnavailable, CodeModelWeights, FileScoreRecord)
 from cordon_scanner.decide.code_model import CodeModelPass, CodePackageStep
 from cordon_scanner.detect.base import FileUnit
-from cordon_scanner.detect.code.code_model_scores import MODEL_RULE, UNAVAILABLE, CodeModelScores
+from cordon_scanner.detect.code.code_model_scores import (MODEL_RULE,
+                                                          UNAVAILABLE,
+                                                          CodeModelScores)
 from cordon_scanner.foundation.config.settings import Config
 from cordon_scanner.foundation.content import FileContent
 from cordon_scanner.report.base import ReportOptions
@@ -241,6 +240,37 @@ class TestWeights:
         second = CodeModelKit.scanner(tmp_path / "absent.json.gz").scan(target)
         assert MODEL_RULE in CodeModelKit.rules(first)
         assert MODEL_RULE not in CodeModelKit.rules(second)
+
+
+class TestTheWeightsAreReadOncePerProcess:
+    def test_three_scans_in_one_process_read_the_weights_file_once_and_keep_what_was_read(
+        self, tmp_path, worker_patch, worker_start, monkeypatch
+    ) -> None:
+        """The file's bytes are opened once, at the first scan that reaches JavaScript; the weights kept are the ones
+        read (and checked) then. The count is taken where the bytes are read, whatever loader reads them."""
+        weights = CodeModelKit.weights(tmp_path)
+        worker_patch(CodeModelKit.PATH, path=weights)
+        scanner = CodeModelKit.scanner(weights)
+        reads: list[str] = []
+        opened = io.open
+
+        def counted(file, mode="r", *args, **kwargs):
+            if isinstance(file, (str, Path)) and Path(file) == weights and not set(mode) & set("wax+"):
+                reads.append(str(file))
+            return opened(file, mode, *args, **kwargs)
+
+        monkeypatch.setattr(io, "open", counted)
+        monkeypatch.setattr(builtins, "open", counted)
+        target = CodeModelKit.package(tmp_path / "p")
+        first = scanner.scan(target)
+        second = scanner.scan(target)
+        # Damaged now: a later scan that read the file again would say so and score nothing.
+        weights.write_bytes(b"not a model")
+        third = scanner.scan(target)
+        assert len(reads) == 1
+        for result in (first, second, third):
+            assert MODEL_RULE in CodeModelKit.rules(result)
+            assert UNAVAILABLE not in CodeModelKit.rules(result)
 
 
 class TestTheRecordsNeverReachAReport:
