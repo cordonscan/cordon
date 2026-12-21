@@ -135,6 +135,7 @@ class ScanCommand:
         result = ScanSuppression.apply_baseline(args, result)
         result = ScanSuppression.apply_vex(args, result)
         result = cls._mark_loosened(config, result)
+        result = OrganisationPolicy.apply_holds(result, cloud_bundle, quiet=args.quiet)
         cls._queue_facts(config, result, cloud_bundle)
         return cls._finish(args, target, result, config, audit, notify, cloud_bundle)
 

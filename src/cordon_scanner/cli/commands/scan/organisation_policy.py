@@ -85,5 +85,32 @@ class OrganisationPolicy:
             )
         return config.with_overrides(suppressions=(*config.suppressions, *suppressions))
 
+    @staticmethod
+    def apply_holds(result: ScanResult, bundle: Any, *, quiet: bool) -> ScanResult:
+        """The learned detectors the organisation's bundle holds, lowered to the hold's mode; each hold the scanner refuses
+        is named, and its rule keeps blocking (`cloud.policy.LearnedHolds`)."""
+        if bundle is None:
+            return result
+        from dataclasses import replace
+
+        from cordon_scanner.cloud.policy import LearnedHolds
+
+        holds, refused = LearnedHolds.of_bundle(bundle)
+        if not quiet:
+            for why in refused:
+                print(
+                    f"{PROGRAM}: a learned-detector hold was refused, the rule keeps blocking: {why}",
+                    file=sys.stderr,
+                )
+        if not holds:
+            return result
+        held = LearnedHolds.applied(result.findings, holds)
+        if not quiet:
+            for rule_id, sentence in sorted(
+                {h.rule_id: LearnedHolds.said(h) for h in held if LearnedHolds.said(h)}.items()
+            ):
+                print(f"{PROGRAM}: {rule_id} {sentence}", file=sys.stderr)
+        return replace(result, findings=held)
+
 
 __all__ = ["OrganisationPolicy"]
