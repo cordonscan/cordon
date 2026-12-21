@@ -25,6 +25,10 @@ tiers, `bench.cdi.leakage.Leakage`), a legitimate one whose package is `establis
 other train row is left out and counted by reason. No family weighs more than `FAMILY_SHARE` of its label's fitted rows:
 its rows share that weight, so one large campaign cannot set the model alone.
 
+An ecosystem gets trees of its own only where there is enough malware to separate it: with fewer than
+`MIN_MALWARE` trusted malicious train rows (the verdict trainer's `RECALL_LINE_MIN`, the fewest it places a line on) it
+is not retrained, keeps the shared model, and stays add-only; `skipped.json` says so.
+
 Per ecosystem, when it is due (`SCHEDULE` days since its last accepted run, read from `<models>/<ecosystem>/run.json`;
 an ecosystem never run is due):
   1. folds: StratifiedGroupKFold-like, by family, so no family is on both sides of a fold; the out-of-fold scores give
@@ -148,6 +152,8 @@ class RetrainJob:
     SEED: ClassVar[int] = 20261214
     Z: ClassVar[float] = 1.959963984540054
     NEVER_TRAIN: ClassVar[frozenset[str]] = frozenset({"heldout", "sealed"})
+    #: The fewest trusted malicious train rows an ecosystem needs for trees of its own (`VerdictTrain.RECALL_LINE_MIN`).
+    MIN_MALWARE: ClassVar[int] = 30
     #: The most of its label's fitted weight one family may carry.
     FAMILY_SHARE: ClassVar[float] = 0.05
 
@@ -226,6 +232,15 @@ class RetrainJob:
         cap = {label: max(1.0, cls.FAMILY_SHARE * n) for label, n in per_label.items()}
         capped = sum(1 for (label, _), n in sizes.items() if n > cap[label])
         return [min(1.0, cap[r.label] / sizes[(r.label, r.family)]) for r in rows], capped
+
+    TOO_LITTLE_MALWARE: ClassVar[str] = (
+        "too little malware to separate the area: no trees of its own; it keeps the shared model, add-only"
+    )
+
+    @classmethod
+    def separable(cls, train: Sequence[Row]) -> bool:
+        """Whether the ecosystem has enough trusted malicious train rows for trees of its own."""
+        return sum(r.label for r in train) >= cls.MIN_MALWARE
 
     @classmethod
     def shortfall(cls, fresh: Sequence[Row], left_out: Mapping[str, int]) -> str:
@@ -337,6 +352,10 @@ class RetrainJob:
         }
         if len(fresh) < self.MIN_FRESH or not train or len({r.label for r in train}) < 2:
             result = {**summary, "outcome": "not_retrained", "reason": self.shortfall(fresh, left_out)}
+            self.skipped(ecosystem, result)
+            return result
+        if not self.separable(train):
+            result = {**summary, "outcome": "not_retrained", "reason": self.TOO_LITTLE_MALWARE}
             self.skipped(ecosystem, result)
             return result
         weights, capped = self.weights(train)

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -315,6 +316,39 @@ class TestARetrainStartsInShadowAndIsWatchedForDrift:
         assert second["line"] == first["line"]
         assert second["accepted_share"] == first["share"]
         assert second["share"] == 1.0 and second["state"] == "drift"
+
+
+class TestAnAreaWithTooLittleMalwareHasNoTreesOfItsOwn:
+    def test_below_the_minimum_no_model_is_written_and_the_skip_says_why(self, tmp_path: Path) -> None:
+        rows = [
+            r
+            for r in Kit.rows("npm")
+            if r["label"] == 0 or int(r["id"].split("-m")[1]) < RetrainJob.MIN_MALWARE - 1
+        ]
+        trainer = StubTrainer()
+        results = Kit.job(tmp_path, trainer).run({"npm": Kit.write(tmp_path, rows)})
+        npm = next(r for r in results if r["ecosystem"] == "npm")
+        assert npm["outcome"] == "not_retrained" and npm["train_malicious"] == RetrainJob.MIN_MALWARE - 1
+        assert npm["reason"] == RetrainJob.TOO_LITTLE_MALWARE
+        assert trainer.fits == 0
+        folder = tmp_path / "models" / "npm"
+        assert {p.name for p in folder.iterdir()} == {"skipped.json"}
+        assert json.loads((folder / "skipped.json").read_text(encoding="utf-8"))["reason"] == npm["reason"]
+
+    def test_at_the_minimum_the_area_gets_its_own_trees(self, tmp_path: Path) -> None:
+        rows = [
+            r
+            for r in Kit.rows("npm")
+            if r["label"] == 0 or int(r["id"].split("-m")[1]) < RetrainJob.MIN_MALWARE
+        ]
+        results = Kit.job(tmp_path).run({"npm": Kit.write(tmp_path, rows)})
+        assert next(r for r in results if r["ecosystem"] == "npm")["outcome"] == "accepted"
+
+    def test_the_minimum_is_the_verdict_trainers_own(self) -> None:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "bench" / "model"))
+        from verdict_train import VerdictTrain
+
+        assert RetrainJob.MIN_MALWARE == VerdictTrain.RECALL_LINE_MIN
 
 
 class TestWhatIsNeverTrainedOn:
