@@ -41,6 +41,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from bench.cdi.canary import BadCanary, Canaries
 from bench.cdi.discover import Discovery, UnitText
 from bench.cdi.feedback import Feedback
 from bench.cdi.gate import Gate
@@ -168,6 +169,34 @@ class CdiLoop:
                 side.result()
 
     @staticmethod
+    def canaried(sides: dict[str, Path], expected: dict[str, str]) -> dict[str, Any]:
+        """Each side of a set's paired rescan as a batch checked by its canaries (`Canaries.check`): a canary row is blocked
+        when the gate would block it, clear when the scan finished clean, and anything else (a failed or unfinished scan)
+        is neither, so it deviates. The canary rows are then taken out of each side's file, so no measurement counts them."""
+        verdicts: dict[str, Any] = {}
+        for side, path in sides.items():
+            rows = [
+                json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line
+            ]
+            outcomes = []
+            for row in rows:
+                if row.get("file") not in expected:
+                    continue
+                if Gate.blocked(row):
+                    outcome = "blocked"
+                elif row.get("exit") == 0 and not Gate.incomplete(row):
+                    outcome = "clear"
+                else:
+                    outcome = "unfinished"
+                outcomes.append({"unit": row["file"], "outcome": outcome})
+            verdicts[side] = Canaries.check(outcomes, expected)
+            path.write_text(
+                "".join(json.dumps(row) + "\n" for row in rows if row.get("file") not in expected),
+                encoding="utf-8",
+            )
+        return verdicts
+
+    @staticmethod
     def merged(off: Path, rescanned: Path, out: Path, prefix: str = "") -> None:
         fresh = {}
         for line in rescanned.read_text(encoding="utf-8").splitlines():
@@ -210,13 +239,22 @@ class CdiLoop:
 
         store = json.loads(Path(config["phrase_store"]).read_text(encoding="utf-8"))
         legit = json.loads(Path(config["phrase_legit"]).read_text(encoding="utf-8"))
-        report: dict[str, Any] = {"kind": "PhraseFamilyReport", "families": len(store), "legit_texts": len(legit)}
+        report: dict[str, Any] = {
+            "kind": "PhraseFamilyReport",
+            "families": len(store),
+            "legit_texts": len(legit),
+        }
         try:
             found = PreTest.phrase_family(store, legit, int(config.get("phrase_budget", 0)))
         except ValueError as refusal:
             return None, {**report, "rules": 0, "refused": str(refusal)}
-        report.update({"rules": 1, "family_count": len(found["families"]), "legit_hits": found["legit_hits"]})
-        negative = next((t for t in legit if not re.search(found["pattern"], t, re.IGNORECASE)), "an ordinary instruction")
+        report.update(
+            {"rules": 1, "family_count": len(found["families"]), "legit_hits": found["legit_hits"]}
+        )
+        negative = next(
+            (t for t in legit if not re.search(found["pattern"], t, re.IGNORECASE)),
+            "an ordinary instruction",
+        )
         rule = {
             "id": f"CDI.PHRASE.{hashlib.sha256(found['phrase'].encode()).hexdigest()[:12].upper()}.001",
             "version": "1.0.0",
@@ -411,9 +449,16 @@ class CdiLoop:
         from bench.cdi.pretest import PreTest
 
         candidate = f"rulepack:{config['pack_id']}"
-        lacking = [key for key in ("misses", "families", "own_family", "pretest_budget_ms") if not config.get(key)]
+        lacking = [
+            key
+            for key in ("misses", "families", "own_family", "pretest_budget_ms")
+            if not config.get(key)
+        ]
         if lacking:
-            return {"records": [], "refusal": "the pre-test needs " + ", ".join(lacking) + " in the config"}
+            return {
+                "records": [],
+                "refusal": "the pre-test needs " + ", ".join(lacking) + " in the config",
+            }
         if not reach:
             # No benign listing was searched at all: the gate refuses the run for that (`requires_reach`), by name.
             return {"records": [], "refusal": None}
@@ -428,7 +473,10 @@ class CdiLoop:
             if unit in known:
                 by_ecosystem[known[unit]["ecosystem"]].add(known[unit]["family"])
         if not by_ecosystem:
-            return {"records": [], "refusal": "no miss unit has a family and an ecosystem in the families file"}
+            return {
+                "records": [],
+                "refusal": "no miss unit has a family and an ecosystem in the families file",
+            }
         served: dict[str, Any] = {}
         if config.get("facts"):
             try:
@@ -441,7 +489,8 @@ class CdiLoop:
             slowest = [
                 float(timings[s["name"]]["record"]["candidate"]["p99"]) * 1000.0
                 for s in sets
-                if s.get("area") == ecosystem and timings.get(s["name"], {}).get("record", {}).get("candidate")
+                if s.get("area") == ecosystem
+                and timings.get(s["name"], {}).get("record", {}).get("candidate")
             ]
             record = PreTest.decide(
                 candidate,
@@ -463,11 +512,19 @@ class CdiLoop:
                     "milliseconds": None,
                 }
             records.append(record)
-        dropped = [f"{r['ecosystem']}: {'; '.join(r['reasons'])}" for r in records if r["decision"] != "proceed"]
+        dropped = [
+            f"{r['ecosystem']}: {'; '.join(r['reasons'])}"
+            for r in records
+            if r["decision"] != "proceed"
+        ]
         out: dict[str, Any] = {"records": records, "refusal": " | ".join(dropped) or None}
         if served:
             store = served["store"]
-            out["facts"] = {"head": store.head, "term_version": store.term_version, "unread": len(store.unread)}
+            out["facts"] = {
+                "head": store.head,
+                "term_version": store.term_version,
+                "unread": len(store.unread),
+            }
         return out
 
     @staticmethod
@@ -479,10 +536,15 @@ class CdiLoop:
 
         try:
             record = json.loads(Path(facts["store"]).read_text(encoding="utf-8"))
-            readers = [Reader(str(name), str(version), CdiLoop._unread) for name, version in record["readers"].items()]
+            readers = [
+                Reader(str(name), str(version), CdiLoop._unread)
+                for name, version in record["readers"].items()
+            ]
             store = FactStore(readers, str(record["term_version"]), {}, str(record["head"]))
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-            raise ValueError(f"the fact store's record cannot be read ({type(error).__name__}); rebuild the store") from error
+            raise ValueError(
+                f"the fact store's record cannot be read ({type(error).__name__}); rebuild the store"
+            ) from error
         store.unread = tuple(record.get("unread") or ())
         served = {
             "store": store,
@@ -510,7 +572,10 @@ class CdiLoop:
         kept_path = Path(facts["kept"])
         kept = json.loads(kept_path.read_text(encoding="utf-8")) if kept_path.is_file() else {}
         raw = json.loads(Path(facts["units"]).read_text(encoding="utf-8"))
-        units = {str(d): (None if c is None else json.dumps(c, sort_keys=True).encode("utf-8")) for d, c in raw.items()}
+        units = {
+            str(d): (None if c is None else json.dumps(c, sort_keys=True).encode("utf-8"))
+            for d, c in raw.items()
+        }
         readers = FactReaders.readers(tree)
         store, rebuilt = FactStore(readers, "", kept).rebuild(
             units, readers, FactReaders.term_version(tree), str(facts["head"])
@@ -529,7 +594,9 @@ class CdiLoop:
             "made_by_reader": made,
             "unread": list(rebuilt.unread),
         }
-        (work / "fact_store_record.json").write_text(json.dumps(record, indent=1, sort_keys=True), encoding="utf-8")
+        (work / "fact_store_record.json").write_text(
+            json.dumps(record, indent=1, sort_keys=True), encoding="utf-8"
+        )
         return record
 
     @staticmethod
@@ -588,6 +655,16 @@ class CdiLoop:
                 "feedback_written": 0,
             }
 
+        try:
+            canaries = Canaries.declare(config["canaries"]) if config.get("canaries") else {}
+        except BadCanary as refusal:
+            return {
+                "outcome": "refused",
+                "reason": str(refusal),
+                "acquisition": acquisition,
+                "feedback_written": 0,
+            }
+        canary_record: dict[str, Any] = {}
         sets, rescanned, timings = [], {}, {}
         for entry in config["sets"]:
             units = [
@@ -605,7 +682,20 @@ class CdiLoop:
             tools, workers = Path(config["tools"]), config.get("workers", 4)
             before = work / f"{entry['name']}.before.jsonl"
             after = work / f"{entry['name']}.after.jsonl"
-            CdiLoop.paired(tools, root, listed_units, pack, before, after, workers)
+            CdiLoop.paired(tools, root, [*listed_units, *canaries], pack, before, after, workers)
+            if canaries:
+                canary_record[entry["name"]] = CdiLoop.canaried(
+                    {"base": before, "candidate": after}, canaries
+                )
+                if not all(v["valid"] for v in canary_record[entry["name"]].values()):
+                    # A batch whose canary deviated is thrown away whole: nothing measured in it is gated on.
+                    return {
+                        "outcome": "refused",
+                        "reason": "a canary deviated: the batch is invalid",
+                        "canaries": canary_record,
+                        "acquisition": acquisition,
+                        "feedback_written": 0,
+                    }
             timings[entry["name"]] = CdiLoop.timing(before, after, config, workers)
             off = work / f"{entry['name']}.off.jsonl"
             on = work / f"{entry['name']}.on.jsonl"
@@ -651,6 +741,7 @@ class CdiLoop:
             }
         )
         run["rescanned"] = rescanned
+        run["canaries"] = canary_record or "none declared"
         if sign_key is not None:
             decision = Gate.sign(decision, sign_key.read_text(encoding="utf-8"))
         (work / "evaluation_run.json").write_text(
@@ -689,6 +780,7 @@ class CdiLoop:
             "rescanned": rescanned,
             "acquisition": acquisition,
             "feedback_written": written,
+            "canaries": canary_record or "none declared",
             **({"facts_rebuilt": rebuilt} if rebuilt is not None else {}),
         }
 
