@@ -6,11 +6,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from cordon_scanner.engine.engine import Engine
+from cordon_scanner.engine.assembly import ScanAssembly
 from cordon_scanner.foundation.config.settings import Config
 from cordon_scanner.foundation.errors import RulePackError
 from cordon_scanner.rules.learned import LearnedBlock
-from cordon_scanner.rules.loader import RuleLoader, RuleSet
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 BASE = {"families": 4, "legit_rate": 0.001, "interval": [0.0, 0.004], "batch": "b1"}
@@ -52,12 +51,19 @@ rules:
 
     @classmethod
     def scan(cls, tmp_path, extra: str):
-        pack = RuleLoader().load_text(cls.text(extra), source="learned.yaml")
-        (tmp_path / "x.py").write_text("dangerous_call()\n", encoding="utf-8")
-        scanner = Engine(
-            Config.default().with_overrides(use_cache=False, offline=True), rules=RuleSet([pack])
+        """The pack is given as an operator's pack file, as a scan is given one: every worker loads it from the
+        configuration. A rule set handed to the engine in memory reaches only workers forked from it, so on Windows,
+        where every worker is spawned, the scan ran without it."""
+        pack = tmp_path / "pack" / "learned.yaml"
+        pack.parent.mkdir()
+        pack.write_text(cls.text(extra), encoding="utf-8")
+        project = tmp_path / "project"
+        project.mkdir()
+        (project / "x.py").write_text("dangerous_call()\n", encoding="utf-8")
+        config = Config.default().with_overrides(
+            use_cache=False, offline=True, extra_rule_paths=(str(pack),)
         )
-        return scanner.scan(tmp_path).to_dict()
+        return ScanAssembly.engine(config).scan(project).to_dict()
 
     @staticmethod
     def why(result: dict) -> str:
@@ -113,7 +119,8 @@ class TestTheScanSaysSo:
         assert result["intel"]["learned_review"]["status"] == "alarm"
         assert "LEARNED.EDGE.001" in str(result["findings"]), Pack.why(result)
 
-    def test_a_rule_not_yet_due_raises_no_alarm(self, tmp_path) -> None:
+    def test_a_rule_not_yet_due_raises_no_alarm(self, tmp_path, worker_start) -> None:
+        """Under each way a worker can start, spawned included: the learned rule reaches every one."""
         result = Pack.scan(tmp_path, "      review_due: 2099-01-01")
         assert result["intel"]["learned_review"]["status"] == "ok"
         assert "LEARNED.EDGE.001" in str(result["findings"]), Pack.why(result)
