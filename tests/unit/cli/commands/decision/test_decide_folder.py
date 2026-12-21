@@ -429,14 +429,32 @@ class TestAWorkerThatStaysRunning(NoBundle):
     def test_each_line_is_answered_in_order_as_a_fresh_process_would(self, tmp_path: Path) -> None:
         blocked = Fixture.package(tmp_path / "bad", FIXTURES["a dropper"])
         clean = Fixture.package(tmp_path / "clean", FIXTURES["clean"])
+        # One clock for every question: without it each answer takes the time it was asked, and a clock bucket that
+        # turns between the served answer and the fresh one changes the digest (seen on the slower Windows runners).
+        clock = "2026-12-19T10:00:00Z"
         questions = [
-            {"folder": str(folder), "extension": "acme.tool", "policy": Ask.permissive()}
+            {
+                "folder": str(folder),
+                "extension": "acme.tool",
+                "policy": Ask.permissive(),
+                "clock": clock,
+            }
             for folder in (clean, blocked, clean)
         ]
         served = self._serve([json.dumps(q) for q in questions])
-        alone = [Ask.run(Path(q["folder"]), policy=Ask.permissive()) for q in questions]
+        alone = [
+            Ask.run(Path(q["folder"]), policy=Ask.permissive(), clock=clock) for q in questions
+        ]
         assert [a["state"] for a in served] == [a["state"] for a in alone]
-        assert [a["inputs_digest"] for a in served] == [a["inputs_digest"] for a in alone]
+        differing = {
+            k: sorted(f for f in set(s) | set(a) if s.get(f) != a.get(f))
+            for k, (s, a) in enumerate(zip(served, alone, strict=True))
+            if s["inputs_digest"] != a["inputs_digest"]
+        }
+        # Says which fields of which answer a served worker gave otherwise, so a run that differs names what carried over.
+        assert not differing, (
+            f"served answers differ from a fresh process's in {differing}: {served} != {alone}"
+        )
 
     def test_a_line_that_cannot_be_read_is_answered_with_an_error_and_the_next_one_still_is(
         self, tmp_path: Path
