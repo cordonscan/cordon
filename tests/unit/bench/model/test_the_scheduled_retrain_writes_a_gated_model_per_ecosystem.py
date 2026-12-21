@@ -345,7 +345,9 @@ class TestAnAreaWithTooLittleMalwareHasNoTreesOfItsOwn:
         assert next(r for r in results if r["ecosystem"] == "npm")["outcome"] == "accepted"
 
     def test_the_minimum_is_the_verdict_trainers_own(self) -> None:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "bench" / "model"))
+        from support import ROOT
+
+        sys.path.insert(0, str(ROOT / "bench" / "model"))
         from verdict_train import VerdictTrain
 
         assert RetrainJob.MIN_MALWARE == VerdictTrain.RECALL_LINE_MIN
