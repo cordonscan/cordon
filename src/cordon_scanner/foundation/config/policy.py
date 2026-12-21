@@ -357,8 +357,8 @@ class PolicyComparisons:
             )
         return None
 
-    #: The failure gate's fields a SIGNED organisation policy may set looser than Cordon's default (lead ruling,
-    #: 2026-12-17). Nothing else can be lowered by anyone: the failing categories (malicious, suspicious), the
+    #: The failure gate's fields a SIGNED organisation policy may set looser than Cordon's default.
+    #: Nothing else can be lowered by anyone: the failing categories (malicious, suspicious), the
     #: content-block rules and every other field keep the default as their floor.
     GATE_FIELDS: tuple[str, ...] = (
         "fail_on_severity",
@@ -408,7 +408,7 @@ class PolicyComparisons:
     @classmethod
     def fail_on_flag(cls, asked: Severity, current: Severity | None, *, signed: bool) -> Severity:
         """The severity `scan --fail-on` sets. Under a signed organisation policy it may only tighten the gate in
-        force: a looser level is refused with the reason, never applied (lead ruling, 2026-12-17). Without one it
+        force: a looser level is refused with the reason, never applied. Without one it
         sets the level as it always has."""
         if signed and cls._stricter_severity(asked, current) != asked:
             raise ConfigError(
