@@ -71,27 +71,39 @@ class TimeSplit:
         ).stdout
 
     @classmethod
-    def fetch(cls, into: Path) -> list[str]:
-        """Clone history without contents, then fetch only the samples added after FROZEN."""
+    def fetch(cls, into: Path, source: str = DATASET, frozen: str = FROZEN) -> list[str]:
+        """Clone history without contents, then fetch only the samples added after `frozen`.
+
+        A tree that has the samples but not their history (`.git` removed to save space) gets the history again: a
+        history-only clone made beside it, its `.git` moved in. The samples already there are not rewritten, and git
+        never walks up to a repository the tree happens to sit in."""
         clone = into / "dd"
         if not clone.exists():
             subprocess.run(
-                ["git", "clone", "-q", "--filter=blob:none", "--no-checkout", DATASET, str(clone)],
+                ["git", "clone", "-q", "--filter=blob:none", "--no-checkout", source, str(clone)],
                 check=True,
             )
+        elif not (clone / ".git").exists():
+            with tempfile.TemporaryDirectory(dir=into) as staging:
+                history = Path(staging) / "history"
+                subprocess.run(
+                    ["git", "clone", "-q", "--filter=blob:none", "--no-checkout", source, str(history)],
+                    check=True,
+                )
+                (history / ".git").rename(clone / ".git")
         cls.git("fetch", "-q", "origin", cwd=clone)
         head = cls.git("rev-parse", "origin/main", cwd=clone).strip()
         added = [
             line
             for line in cls.git(
-                "diff", "--name-only", "--diff-filter=A", FROZEN, head, "--", "samples", cwd=clone
+                "diff", "--name-only", "--diff-filter=A", frozen, head, "--", "samples", cwd=clone
             ).splitlines()
             if line.endswith((".zip", ".vsix"))
         ]
         if added:
             cls.git("checkout", head, "--", *added, cwd=clone)
         (into / "added.json").write_text(
-            json.dumps({"frozen": FROZEN, "head": head, "added": added}, indent=1), encoding="utf-8"
+            json.dumps({"frozen": frozen, "head": head, "added": added}, indent=1), encoding="utf-8"
         )
         return added
 
