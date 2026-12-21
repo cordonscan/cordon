@@ -147,7 +147,7 @@ class TestARunProducesTheModelTheMetricsAndTheListDigest:
             r["ecosystem"]: r for r in Kit.job(tmp_path).run({"npm": Kit.write(tmp_path, rows)})
         }
         assert results["npm"]["outcome"] == "not_retrained"
-        assert not (tmp_path / "models" / "npm").exists()
+        assert {p.name for p in (tmp_path / "models" / "npm").iterdir()} == {"skipped.json"}
 
 
 class TestTheSchedule:

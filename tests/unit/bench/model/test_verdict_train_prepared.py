@@ -15,7 +15,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from support import ROOT as REPO
 
 sys.path.insert(0, str(REPO / "bench" / "model"))

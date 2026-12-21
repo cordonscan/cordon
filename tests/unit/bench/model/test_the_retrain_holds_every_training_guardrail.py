@@ -86,6 +86,22 @@ class TestOneFamilyCannotSetTheModel:
         assert npm["reason"] == "kept last model: labels not tiered"
         assert npm["train_left_out"] == {"label_tier_none": 60, "legit_not_established": 120}
 
+    def test_the_skip_is_kept_beside_the_model_and_the_clock_is_unchanged(self, tmp_path: Path) -> None:
+        Kit.job(tmp_path).run({"npm": Kit.write(tmp_path, Kit.rows("npm"))})
+        folder = tmp_path / "models" / "npm"
+        run_before = (folder / "run.json").read_bytes()
+        later = NOW + timedelta(days=8)
+        rows = [{k: v for k, v in r.items() if k not in ("label_tier", "established")} for r in Kit.rows("npm")]
+        Kit.job(tmp_path, now=later).run({"npm": Kit.write(tmp_path, rows)})
+        skipped = json.loads((folder / "skipped.json").read_text(encoding="utf-8"))
+        assert skipped == {
+            "at": later.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "reason": "kept last model: labels not tiered",
+            "train_left_out": {"label_tier_none": 60, "legit_not_established": 120},
+        }
+        assert (folder / "run.json").read_bytes() == run_before
+        assert Kit.job(tmp_path, now=later).due("npm")
+
 
 class TestBenignTrainingOnlyFromEstablishedPackages:
     def test_a_legitimate_row_not_established_never_reaches_the_fit(self, tmp_path: Path) -> None:

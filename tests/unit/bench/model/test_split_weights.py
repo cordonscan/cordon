@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+
 from bench.model.split_weights import SplitWeights
 from bench.model.verdict_train import VerdictTrain
 

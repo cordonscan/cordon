@@ -228,6 +228,23 @@ class RetrainJob:
             return "kept last model: labels not tiered"
         return "too few fresh benign or train rows of each label"
 
+    def skipped(self, ecosystem: str, result: Mapping[str, Any]) -> None:
+        """Keep why an ecosystem was not retrained in `skipped.json` beside its model: the reason, the left-out counts
+        and the time. It is never `run.json`, which the schedule reads, so a skip leaves the clock where it was."""
+        folder = self.models / ecosystem
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "skipped.json").write_text(
+            json.dumps(
+                {
+                    "at": self.now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "reason": result["reason"],
+                    "train_left_out": result.get("train_left_out", {}),
+                },
+                sort_keys=True,
+            ),
+            encoding="utf-8",
+        )
+
     @staticmethod
     def largest_share(rows: Sequence[Row]) -> float:
         """The largest share of its label's rows one family holds, before the cap."""
@@ -312,7 +329,9 @@ class RetrainJob:
             "fresh_benign": len(fresh),
         }
         if len(fresh) < self.MIN_FRESH or not train or len({r.label for r in train}) < 2:
-            return {**summary, "outcome": "not_retrained", "reason": self.shortfall(fresh, left_out)}
+            result = {**summary, "outcome": "not_retrained", "reason": self.shortfall(fresh, left_out)}
+            self.skipped(ecosystem, result)
+            return result
         weights, capped = self.weights(train)
         oof: dict[int, float] = {}
         per_fold = []
