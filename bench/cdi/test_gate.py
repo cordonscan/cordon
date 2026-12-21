@@ -117,24 +117,29 @@ class TestTheGates:
 class TestTheSignature:
     SEED = "11" * 32
 
-    def test_a_signed_decision_verifies_and_any_edit_breaks_it(self, tmp_path: Path) -> None:
-        # The signing library is the release job's own toolchain (ci/release-signing-requirements.txt), not the test one.
-        pytest.importorskip("cryptography")
-        from cryptography.exceptions import InvalidSignature
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    #: A gate decision signed once with `SEED`, kept as a fixed vector, so the check runs with the verifier the
+    #: scanner ships and no signing library.
+    SIGNED = Path(__file__).with_name("test_gate_signed_decision.json")
 
-        _, decision = Gate.evaluate(
-            GateKit.spec(tmp_path, {"m1": (1, MAL, 1.0), "m2": (1, MAL, 1.0)}, BEN_CLEAN)
-        )
-        signed = Gate.sign(decision, self.SEED)
-        key = Ed25519PublicKey.from_public_bytes(bytes.fromhex(signed["signature"]["public"]))
-        key.verify(bytes.fromhex(signed["signature"]["sig"]), Gate.canonical(signed))
-        forged = {**signed, "outcome": "block"}
-        try:
-            key.verify(bytes.fromhex(signed["signature"]["sig"]), Gate.canonical(forged))
-        except InvalidSignature:
-            return
-        raise AssertionError("an edited decision still verified")
+    def test_a_signed_decision_verifies_and_any_edit_breaks_it(self) -> None:
+        from cordon_scanner.intel.provenance import _ed25519
+
+        signed = json.loads(self.SIGNED.read_text(encoding="utf-8"))
+        public = signed["signature"]["public"]
+        sig = bytes.fromhex(signed["signature"]["sig"])
+        assert Ed25519Signer(bytes.fromhex(self.SEED)).public.hex() == public
+        assert signed["signature"]["keyid"] == hashlib.sha256(bytes.fromhex(public)).hexdigest()[:16]
+        assert _ed25519.Ed25519.verify(bytes.fromhex(public), Gate.canonical(signed), sig)
+        assert Gate.trusted_decision(signed, [public])
+        for edit in ({"outcome": "block"}, {"candidate_id": "cand:2"}, {"gates": {}}):
+            forged = {**signed, **edit}
+            assert not _ed25519.Ed25519.verify(bytes.fromhex(public), Gate.canonical(forged), sig), edit
+            assert not Gate.trusted_decision(forged, [public]), edit
+
+    def test_a_signature_by_a_key_not_trusted_is_refused(self) -> None:
+        signed = json.loads(self.SIGNED.read_text(encoding="utf-8"))
+        other = Ed25519Signer(b"\x22" * 32).public.hex()
+        assert not Gate.trusted_decision(signed, [other])
 
     def test_the_decision_names_the_run_it_came_from(self, tmp_path: Path) -> None:
         import hashlib
