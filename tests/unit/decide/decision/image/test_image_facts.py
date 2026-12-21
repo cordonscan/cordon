@@ -8,7 +8,7 @@ and in the exports. An image whose facts are not known, under a policy that read
 from __future__ import annotations
 
 import pytest
-from test_decider import CLOCK, F  # type: ignore[import-not-found]
+from unit.decide.decision.test_decider import CLOCK, F
 
 from cordon_scanner.contracts.reason_codes import ReasonCodes
 from cordon_scanner.contracts.reason_templates import ReasonTemplates
