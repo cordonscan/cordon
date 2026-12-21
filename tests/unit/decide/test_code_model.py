@@ -18,12 +18,14 @@ import pytest
 
 from cordon_scanner import Scanner
 from cordon_scanner.analysis.javascript.code_model import (
-    CodeFeatures, CodeModelUnavailable, CodeModelWeights, FileScoreRecord)
+    CodeFeatures,
+    CodeModelUnavailable,
+    CodeModelWeights,
+    FileScoreRecord,
+)
 from cordon_scanner.decide.code_model import CodeModelPass, CodePackageStep
 from cordon_scanner.detect.base import FileUnit
-from cordon_scanner.detect.code.code_model_scores import (MODEL_RULE,
-                                                          UNAVAILABLE,
-                                                          CodeModelScores)
+from cordon_scanner.detect.code.code_model_scores import MODEL_RULE, UNAVAILABLE, CodeModelScores
 from cordon_scanner.foundation.config.settings import Config
 from cordon_scanner.foundation.content import FileContent
 from cordon_scanner.report.base import ReportOptions
@@ -255,7 +257,11 @@ class TestTheWeightsAreReadOncePerProcess:
         opened = io.open
 
         def counted(file, mode="r", *args, **kwargs):
-            if isinstance(file, (str, Path)) and Path(file) == weights and not set(mode) & set("wax+"):
+            if (
+                isinstance(file, (str, Path))
+                and Path(file) == weights
+                and not set(mode) & set("wax+")
+            ):
                 reads.append(str(file))
             return opened(file, mode, *args, **kwargs)
 

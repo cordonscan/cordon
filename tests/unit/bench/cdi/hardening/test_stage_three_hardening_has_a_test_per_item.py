@@ -12,6 +12,7 @@ import ast
 from typing import ClassVar
 
 import pytest
+
 from support import ROOT as REPO
 
 
@@ -50,9 +51,7 @@ class TestEachHardeningItemNamesATestThatExists:
         return any(
             isinstance(node, ast.ClassDef)
             and node.name == cls
-            and any(
-                isinstance(item, ast.FunctionDef) and item.name == name for item in node.body
-            )
+            and any(isinstance(item, ast.FunctionDef) and item.name == name for item in node.body)
             for node in tree.body
         )
 

@@ -22,7 +22,11 @@ class ImageFacts(JsonRecord):
     reported has no record (`ArtifactRef.image` is `None`), never one that says "not root, no ports"; a policy that reads
     these facts says so for it (R208)."""
 
-    FIELDS: ClassVar[tuple[str, ...]] = ("image.runs_as_root", "image.exposed_ports", "image.setuid_files")
+    FIELDS: ClassVar[tuple[str, ...]] = (
+        "image.runs_as_root",
+        "image.exposed_ports",
+        "image.setuid_files",
+    )
 
     runs_as_root: bool
     exposed_ports: tuple[str, ...] = ()
@@ -81,7 +85,9 @@ class ArtifactRef(JsonRecord):
         if self.registry is not None:
             Checks.text("ArtifactRef", "registry", self.registry)
         if self.image is not None and self.kind != SubjectKind.CONTAINER_IMAGE.value:
-            raise DecisionError(f"ArtifactRef.image: only a container image has image facts, not a {self.kind}")
+            raise DecisionError(
+                f"ArtifactRef.image: only a container image has image facts, not a {self.kind}"
+            )
 
     def age_days(self, clock: datetime) -> int | None:
         """Whole days since the release at `clock`, or `None` when the release time is not known."""

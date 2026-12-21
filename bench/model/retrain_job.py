@@ -70,8 +70,8 @@ if str(ROOT) not in sys.path:
 
 from bench.cdi.drift import DriftSeries  # noqa: E402
 from bench.cdi.leakage import Leakage  # noqa: E402
-from bench.model.retrain_entry import RetrainEntry  # noqa: E402
-from bench.model.retrain_entry import RetrainRefused
+from bench.model.retrain_entry import RetrainEntry, RetrainRefused  # noqa: E402
+
 from cordon_scanner.ecosystems.registry import EcosystemRegistry  # noqa: E402
 
 

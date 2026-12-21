@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
-
 from bench.model.area import Contract
 from bench.model.retrain_job import RetrainJob, Row
 
@@ -42,7 +41,9 @@ class StubTrainer:
         self.xs = [f.get("x", 0.0) for f in features]
 
         def mean(label: int) -> float:
-            pairs = [(x, w) for x, w, y in zip(self.xs, self.weights, labels, strict=True) if y == label]
+            pairs = [
+                (x, w) for x, w, y in zip(self.xs, self.weights, labels, strict=True) if y == label
+            ]
             return sum(x * w for x, w in pairs) / sum(w for _, w in pairs)
 
         mid = (mean(1) + mean(0)) / 2
@@ -286,7 +287,8 @@ class Drift:
     def near_the_line(ecosystem: str = "npm") -> list[dict[str, Any]]:
         """The kit's rows with every fresh benign release scoring close to the first model's line."""
         return [
-            {**r, "features": {"x": 3.85}} if r["split"] == "fresh" else r for r in Kit.rows(ecosystem)
+            {**r, "features": {"x": 3.85}} if r["split"] == "fresh" else r
+            for r in Kit.rows(ecosystem)
         ]
 
 
@@ -319,7 +321,9 @@ class TestARetrainStartsInShadowAndIsWatchedForDrift:
 
 
 class TestAnAreaWithTooLittleMalwareHasNoTreesOfItsOwn:
-    def test_below_the_minimum_no_model_is_written_and_the_skip_says_why(self, tmp_path: Path) -> None:
+    def test_below_the_minimum_no_model_is_written_and_the_skip_says_why(
+        self, tmp_path: Path
+    ) -> None:
         rows = [
             r
             for r in Kit.rows("npm")
@@ -328,12 +332,18 @@ class TestAnAreaWithTooLittleMalwareHasNoTreesOfItsOwn:
         trainer = StubTrainer()
         results = Kit.job(tmp_path, trainer).run({"npm": Kit.write(tmp_path, rows)})
         npm = next(r for r in results if r["ecosystem"] == "npm")
-        assert npm["outcome"] == "not_retrained" and npm["train_malicious"] == RetrainJob.MIN_MALWARE - 1
+        assert (
+            npm["outcome"] == "not_retrained"
+            and npm["train_malicious"] == RetrainJob.MIN_MALWARE - 1
+        )
         assert npm["reason"] == RetrainJob.TOO_LITTLE_MALWARE
         assert trainer.fits == 0
         folder = tmp_path / "models" / "npm"
         assert {p.name for p in folder.iterdir()} == {"skipped.json"}
-        assert json.loads((folder / "skipped.json").read_text(encoding="utf-8"))["reason"] == npm["reason"]
+        assert (
+            json.loads((folder / "skipped.json").read_text(encoding="utf-8"))["reason"]
+            == npm["reason"]
+        )
 
     def test_at_the_minimum_the_area_gets_its_own_trees(self, tmp_path: Path) -> None:
         rows = [

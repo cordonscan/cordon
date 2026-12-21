@@ -144,7 +144,7 @@ class DecideCommand:
                 text = answer.getvalue().strip()
             except ConfigError as problem:
                 text = json.dumps({"error": str(problem)}, sort_keys=True)
-            except Exception as problem:  # a question must never end the worker
+            except Exception as problem:  # noqa: BLE001 -- a question must never end the worker
                 text = json.dumps({"error": f"{type(problem).__name__}: {problem}"}, sort_keys=True)
             out.write(text.replace("\n", " ") + "\n")
             out.flush()

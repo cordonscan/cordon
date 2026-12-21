@@ -6,6 +6,7 @@ The ELF, PE and Mach-O files are built here, byte by byte; nothing is executed.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import math
 import struct
@@ -257,7 +258,7 @@ class TestWhetherItWasReadWhole:
         data = b"\x7fELF" + URL_FIXTURE * 4 + "wide text run".encode("utf-16-le") + b"\xff"
         cuts = ExecutableRecord.windows(data)
         assert cuts[0][0] == 0 and cuts[-1][1] == len(data)
-        assert all(a[1] == b[0] for a, b in zip(cuts, cuts[1:]))
+        assert all(a[1] == b[0] for a, b in itertools.pairwise(cuts))
         for _, end in cuts[:-1]:
             before = data[end - 1]
             assert (before < 0x20 or before > 0x7E) and (before != 0 or data[end - 2] == 0)

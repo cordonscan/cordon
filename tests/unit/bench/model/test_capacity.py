@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 
 import pytest
-
 from bench.model.capacity import Capacity
 
 FAMILIES = [f"family-{n}" for n in range(40)]

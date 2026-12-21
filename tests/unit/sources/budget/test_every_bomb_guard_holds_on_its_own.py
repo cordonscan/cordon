@@ -20,11 +20,12 @@ import struct
 import sys
 import zlib
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
-from cordon_scanner.foundation.limits import DEFAULT_LIMITS
 from cordon_scanner.foundation.files import spill as spill_module
+from cordon_scanner.foundation.limits import DEFAULT_LIMITS
 from cordon_scanner.sources.archive import ArchiveReader, ExtractionResult
 from cordon_scanner.sources.base import Rejection
 from unit.decide.decision.test_hostile_artifacts_fail_closed import Hostile
@@ -65,7 +66,23 @@ class Bombs:
         )
         central = struct.pack(
             "<IHHHHHHIIIHHHHHII",
-            0x02014B50, 20, 20, 0, 8, 0, 0, crc, len(raw), size, len(name), 0, 0, 0, 0, 0, 0,
+            0x02014B50,
+            20,
+            20,
+            0,
+            8,
+            0,
+            0,
+            crc,
+            len(raw),
+            size,
+            len(name),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
         )
         body = local + name + raw
         directory = central + name
@@ -90,9 +107,11 @@ class Process:
 class TestEachGuardHoldsAlone:
     LIMITS = DEFAULT_LIMITS.merged(max_member_bytes=1024 * 1024, max_archive_ratio=10)
     #: Bytes with no run of identical blocks, so every one is charged to the expansion cap.
-    NOISE = random.Random(20261221).randbytes(16 * 1024 * 1024)
+    NOISE = random.Random(20261221).randbytes(16 * 1024 * 1024)  # noqa: S311 -- reproducible test bytes, no secret
 
-    def test_the_member_read_stops_at_the_expansion_cap_on_a_stream_nothing_else_meters(self) -> None:
+    def test_the_member_read_stops_at_the_expansion_cap_on_a_stream_nothing_else_meters(
+        self,
+    ) -> None:
         result = ExtractionResult(expansion_cap=4 * 1024 * 1024)
         unmetered = io.BytesIO(self.NOISE)
         assert ArchiveReader._read_bounded(unmetered, self.LIMITS, 1024, result, "m") is None
@@ -100,7 +119,9 @@ class TestEachGuardHoldsAlone:
         assert [r.reason for r in result.rejected] == [Rejection.PADDED]
         assert unmetered.tell() < len(self.NOISE)
 
-    def test_the_member_read_stops_at_the_total_budget_on_a_stream_nothing_else_meters(self) -> None:
+    def test_the_member_read_stops_at_the_total_budget_on_a_stream_nothing_else_meters(
+        self,
+    ) -> None:
         limits = self.LIMITS.merged(max_uncompressed_bytes=4 * 1024 * 1024, max_elided_bytes=0)
         result = ExtractionResult(expansion_cap=0)
         unmetered = io.BytesIO(self.NOISE)
@@ -115,7 +136,9 @@ class TestEachGuardHoldsAlone:
         """The disk a spilled member takes is bounded by the read budgets, not by a budget of its own: the
         spill stops where the read stops, and a refused member's file is removed."""
         limits = self.LIMITS.merged(
-            max_file_bytes=2 * 1024 * 1024, max_uncompressed_bytes=6 * 1024 * 1024, max_elided_bytes=0
+            max_file_bytes=2 * 1024 * 1024,
+            max_uncompressed_bytes=6 * 1024 * 1024,
+            max_elided_bytes=0,
         )
         opened: list[str] = []
         writer = spill_module.Spill.writer
@@ -127,7 +150,9 @@ class TestEachGuardHoldsAlone:
 
         monkeypatch.setattr(spill_module.Spill, "writer", staticmethod(recorded))
         result = ExtractionResult(expansion_cap=0)
-        assert ArchiveReader._read_bounded(io.BytesIO(self.NOISE), limits, 1024, result, "m") is None
+        assert (
+            ArchiveReader._read_bounded(io.BytesIO(self.NOISE), limits, 1024, result, "m") is None
+        )
         assert len(opened) == 1
         assert not Path(opened[0]).exists()
         assert [r.reason for r in result.rejected] == [Rejection.SIZE]
@@ -140,7 +165,9 @@ class TestEachGuardHoldsAlone:
         assert result.rejected[-1].detail == "archive exceeds the total uncompressed budget"
         assert not ArchiveReader._spilled_instead(result, "m")
 
-    def test_a_declared_size_far_past_its_stored_bytes_is_refused_as_padding_before_inflating(self) -> None:
+    def test_a_declared_size_far_past_its_stored_bytes_is_refused_as_padding_before_inflating(
+        self,
+    ) -> None:
         limits = self.LIMITS.merged(max_elided_member_bytes=1024 * 1024)
         result = ExtractionResult()
         declared = 64 * 1024 * 1024
@@ -153,7 +180,7 @@ class TestABombInEveryFormatFailsClosed:
     #: A guard refuses each bomb in seconds; a scan that reaches this budget was not stopped by one.
     LIMITS = Hostile.BOMB_LIMITS.merged(total_timeout=120.0)
     #: What each format's guard says when it refuses the bomb.
-    REFUSED = {
+    REFUSED: ClassVar[dict[str, str]] = {
         "zip": "archive exceeds the total uncompressed budget (declared 2147483648 bytes)",
         "lone gzip": "expanded past",
         "zip that declares a few bytes": "Bad CRC-32",
@@ -181,7 +208,8 @@ class TestABombInEveryFormatFailsClosed:
         refusals = [
             f.message
             for f in result.findings
-            if f.rule_id == "OPERATIONAL.ARCHIVE.MEMBER_REJECTED" and self.REFUSED[kind] in (f.message or "")
+            if f.rule_id == "OPERATIONAL.ARCHIVE.MEMBER_REJECTED"
+            and self.REFUSED[kind] in (f.message or "")
         ]
         assert refusals, rules
         lost = [

@@ -32,24 +32,44 @@ class Publisher:
     @staticmethod
     def flow(tmp_path: Path) -> Flow:
         flow = Flow(tmp_path)
-        flow.policy = Kit.compiled(1, flow.expires, on_incomplete={"*": "warn"}, rules=NEW_PUBLISHER)
+        flow.policy = Kit.compiled(
+            1, flow.expires, on_incomplete={"*": "warn"}, rules=NEW_PUBLISHER
+        )
         return flow
 
     @staticmethod
     def platform_answer(flow: Flow, first_seen_days_ago: int | None) -> tuple[int, dict[str, Any]]:
         """What `POST /v1/decide` answers: the platform's decision with the publisher first seen from its registry facts."""
-        call = AgentCalls.of({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": ADD}})
+        call = AgentCalls.of(
+            {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": ADD}}
+        )
         assert call is not None
         artifact = flow.resolve(call.reference).artifact()
-        seen = None if first_seen_days_ago is None else (NOW - timedelta(days=first_seen_days_ago)).isoformat()
+        seen = (
+            None
+            if first_seen_days_ago is None
+            else (NOW - timedelta(days=first_seen_days_ago)).isoformat()
+        )
         evidence = EvidenceSet(
-            findings=(FindingFact(rule_id="POLICY.X.001", severity="low", confidence="high", category="policy"),),
+            findings=(
+                FindingFact(
+                    rule_id="POLICY.X.001", severity="low", confidence="high", category="policy"
+                ),
+            ),
             provenance=Provenance(publisher_first_seen=seen),
         )
         decision: Decision = PointRuntime.ask(
-            "agent_hook", artifact, evidence, flow.policy, NOW, actor="agent", environment="production"
+            "agent_hook",
+            artifact,
+            evidence,
+            flow.policy,
+            NOW,
+            actor="agent",
+            environment="production",
         )
-        envelope = flow.signed(decision, DECIDER, artifact.subject_id, str(artifact.digest), (), False)
+        envelope = flow.signed(
+            decision, DECIDER, artifact.subject_id, str(artifact.digest), (), False
+        )
         answer = {
             "index": 0,
             "subject": artifact.subject_id,
@@ -59,7 +79,11 @@ class Publisher:
             "decision_id": "dec-1",
             "envelope": envelope,
         }
-        return 200, {"status": True, "message": "", "data": {"decisions": [answer], "incomplete": []}}
+        return 200, {
+            "status": True,
+            "message": "",
+            "data": {"decisions": [answer], "incomplete": []},
+        }
 
 
 class TestTheHookAsksThePlatformWhenThePolicyReadsThePublisher:
@@ -67,7 +91,9 @@ class TestTheHookAsksThePlatformWhenThePolicyReadsThePublisher:
     def flow(self, tmp_path: Path) -> Flow:
         return Publisher.flow(tmp_path)
 
-    def test_a_publisher_the_platform_first_saw_days_ago_is_denied_with_r502(self, flow: Flow) -> None:
+    def test_a_publisher_the_platform_first_saw_days_ago_is_denied_with_r502(
+        self, flow: Flow
+    ) -> None:
         flow.answer = Publisher.platform_answer(flow, first_seen_days_ago=5)
         permission, reason = flow.hook(retry_online=True)
         assert len(flow.asked) == 1, "the platform holds the registry facts, so it is asked"
@@ -82,18 +108,30 @@ class TestTheHookAsksThePlatformWhenThePolicyReadsThePublisher:
 
 
 class TestOfflineThePublishersAgeIsMissingNeverEstablished:
-    def test_without_the_platform_the_local_decision_names_the_publishers_age_as_missing(self, tmp_path: Path) -> None:
+    def test_without_the_platform_the_local_decision_names_the_publishers_age_as_missing(
+        self, tmp_path: Path
+    ) -> None:
         flow = Publisher.flow(tmp_path)
-        call = AgentCalls.of({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": ADD}})
+        call = AgentCalls.of(
+            {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": ADD}}
+        )
         assert call is not None
         outcome = flow.runtime().run(
-            call.resolver, call.reference, "agent_hook", NOW, environment="production", online=False, actor="agent"
+            call.resolver,
+            call.reference,
+            "agent_hook",
+            NOW,
+            environment="production",
+            online=False,
+            actor="agent",
         )
         assert "R502" not in outcome.decision.reason_codes
         missing = [r for r in outcome.decision.explanation.reasons if r.code == "R200"]
         assert any("provenance" in r.text for r in missing), outcome.decision.explanation
 
-    def test_a_policy_that_does_not_read_the_publisher_still_never_asks_for_an_allowed_call(self, tmp_path: Path) -> None:
+    def test_a_policy_that_does_not_read_the_publisher_still_never_asks_for_an_allowed_call(
+        self, tmp_path: Path
+    ) -> None:
         flow = Flow(tmp_path)
         flow.policy = Kit.compiled(1, flow.expires, on_incomplete={"*": "warn"}, rules=[])
         flow.answer = Publisher.platform_answer(flow, first_seen_days_ago=5)

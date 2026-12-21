@@ -16,9 +16,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import ClassVar
 
+from cordon_scanner.contracts.subjects import SubjectKind
 from cordon_scanner.decide.decision.bounds import Bounds
 from cordon_scanner.decide.decision.compiler import PolicyCompiler
-from cordon_scanner.contracts.subjects import SubjectKind
 from cordon_scanner.decide.decision.evidence import Approval, ArtifactRef, FindingFact, ImageFacts
 from cordon_scanner.decide.decision.facts import Facts, Matcher
 from cordon_scanner.decide.decision.outcome import Reason, Relaxation, States

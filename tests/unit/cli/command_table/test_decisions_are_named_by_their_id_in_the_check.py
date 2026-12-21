@@ -73,10 +73,11 @@ class TestTheCommentNamesEachDecision:
         ]
         assert Gate.id_of(0) in rows[0] and Gate.id_of(1) not in rows[0]
 
-
     def test_an_id_that_is_not_a_decision_id_is_not_echoed(self) -> None:
         document = Gate.document(States.BLOCK)
-        document["decisions"][0]["decision"]["inputs_digest"] = "sha256:x`) [evil](https://evil.example"
+        document["decisions"][0]["decision"]["inputs_digest"] = (
+            "sha256:x`) [evil](https://evil.example"
+        )
         (row,) = [line for line in Gate.run(document).splitlines() if line.startswith("- **npm:")]
         assert row.endswith("decision `not known`") and "evil" not in row
 

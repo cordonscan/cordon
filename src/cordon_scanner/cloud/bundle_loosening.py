@@ -81,7 +81,13 @@ class Loosening:
     #: loosens when it grows and tightens when it shrinks. Their names carry no permissive word, and a looser word could
     #: also match a list a customer names; a customer's lists stay under the word rule.
     ALLOW_LISTS: ClassVar[frozenset[str]] = frozenset(
-        {"registry_models", "registry_skills", "policy_frameworks", "policy_providers", "policy_owned"}
+        {
+            "registry_models",
+            "registry_skills",
+            "policy_frameworks",
+            "policy_providers",
+            "policy_owned",
+        }
     )
     #: What the platform writes in an allow list that allows no one (no actor is ever named `agent:-`): an empty list.
     NO_ONE: ClassVar[frozenset[str]] = frozenset({'"agent:-"'})
@@ -155,7 +161,9 @@ class Loosening:
         out: set[str] = set()
         for product, names in before.items():
             now = after.get(product)
-            kept = set(now) if isinstance(now, list) and all(isinstance(n, str) for n in now) else None
+            kept = (
+                set(now) if isinstance(now, list) and all(isinstance(n, str) for n in now) else None
+            )
             wanted = {n for n in names if isinstance(n, str)} if isinstance(names, list) else set()
             if kept is None or wanted - kept:
                 out.add(f"agents:{product}")

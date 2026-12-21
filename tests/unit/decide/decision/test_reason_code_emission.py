@@ -175,8 +175,16 @@ class Stage:
 
     @staticmethod
     def R208() -> Decision:
-        rule = {"id": "no-root", "tier": "deny", "then": "block", "reason": "R700", "when": {"image.runs_as_root": True}}
-        image = ArtifactRef(kind="container_image", subject_id="pkg:oci/library/redis", digest=ARTIFACT.digest)
+        rule = {
+            "id": "no-root",
+            "tier": "deny",
+            "then": "block",
+            "reason": "R700",
+            "when": {"image.runs_as_root": True},
+        }
+        image = ArtifactRef(
+            kind="container_image", subject_id="pkg:oci/library/redis", digest=ARTIFACT.digest
+        )
         return Make.ask(Make.policy([rule]), artifact=image)
 
     @staticmethod

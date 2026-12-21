@@ -192,23 +192,35 @@ class TestTheKillListIsReadAsWhatItIs:
 
     def test_removing_a_kill_entry_needs_a_signed_loosening(self) -> None:
         platform, runtime = Make.held(lists={"deny": [], "kill": ["pkg:npm/left-pad"]})
-        with pytest.raises(BundleRefused, match="list:bundle.kill"):
+        with pytest.raises(BundleRefused, match=r"list:bundle\.kill"):
             Make.offer(platform, runtime, Make.policy(2), lists={"deny": [], "kill": []})
         grant = Make.grant(platform, ["list:bundle.kill"])
         offered = {"deny": [], "kill": []}
-        assert Make.offer(platform, runtime, Make.policy(2), loosenings=[grant], lists=offered) == "new"
+        assert (
+            Make.offer(platform, runtime, Make.policy(2), loosenings=[grant], lists=offered)
+            == "new"
+        )
 
 
 class TestThePlatformsAllowListsAreReadAsAllowLists:
     """The platform's allow lists (`Loosening.ALLOW_LISTS`): a rule requires a subject to be in one, so taking an entry
     away tightens and is taken, and adding one loosens and needs a signed loosening."""
 
-    LISTS = ("registry_models", "registry_skills", "policy_frameworks", "policy_providers", "policy_owned")
+    LISTS = (
+        "registry_models",
+        "registry_skills",
+        "policy_frameworks",
+        "policy_providers",
+        "policy_owned",
+    )
 
     @pytest.mark.parametrize("name", LISTS)
     def test_a_shrink_is_taken(self, name: str) -> None:
         platform, runtime = Make.held(lists={"deny": [], name: ["agent:a", "agent:b"]})
-        assert Make.offer(platform, runtime, Make.policy(2), lists={"deny": [], name: ["agent:a"]}) == "new"
+        assert (
+            Make.offer(platform, runtime, Make.policy(2), lists={"deny": [], name: ["agent:a"]})
+            == "new"
+        )
 
     @pytest.mark.parametrize("name", LISTS)
     def test_growth_is_refused_without_a_loosening_and_taken_with_one(self, name: str) -> None:
@@ -217,7 +229,9 @@ class TestThePlatformsAllowListsAreReadAsAllowLists:
         with pytest.raises(BundleRefused, match=f"list:bundle.{name}"):
             Make.offer(platform, runtime, Make.policy(2), lists=grown)
         grant = Make.grant(platform, [f"list:bundle.{name}"])
-        assert Make.offer(platform, runtime, Make.policy(2), loosenings=[grant], lists=grown) == "new"
+        assert (
+            Make.offer(platform, runtime, Make.policy(2), loosenings=[grant], lists=grown) == "new"
+        )
 
     def test_no_one_left_on_the_ownership_list_is_a_shrink(self) -> None:
         platform, runtime = Make.held(lists={"deny": [], "policy_owned": ["agent:a"]})
@@ -226,7 +240,7 @@ class TestThePlatformsAllowListsAreReadAsAllowLists:
 
     def test_a_customer_list_with_a_similar_name_is_still_read_by_the_word_rule(self) -> None:
         platform, runtime = Make.held(lists={"deny": [], "my_models": ["a", "b"]})
-        with pytest.raises(BundleRefused, match="list:bundle.my_models"):
+        with pytest.raises(BundleRefused, match=r"list:bundle\.my_models"):
             Make.offer(platform, runtime, Make.policy(2), lists={"deny": [], "my_models": ["a"]})
 
 

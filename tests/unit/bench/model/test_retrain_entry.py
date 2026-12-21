@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from bench.model.area import Contract
 from bench.model.retrain_entry import RetrainEntry, RetrainRefused
 
