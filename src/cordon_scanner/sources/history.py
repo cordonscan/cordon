@@ -205,6 +205,13 @@ class GitHistory:
                 process.wait(timeout=5)
             process.stdout.close()
 
+    def commits_with(self, object_id: str) -> list[str]:
+        """Every commit on any ref that added or removed this blob, by full sha, newest first."""
+        log = self.repository.run(
+            ["log", "--all", "--format=%H", f"--find-object={object_id}"], check=False
+        )
+        return [line.strip() for line in log.splitlines() if line.strip()]
+
     def introduced_by(self, object_id: str) -> tuple[str, str] | None:
         """`(commit, ISO date)` of the oldest commit that added this blob, or None."""
         log = self.repository.run(

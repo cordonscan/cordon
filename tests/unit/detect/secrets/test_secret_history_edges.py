@@ -91,14 +91,14 @@ class TestPlacingAFinding:
         )
         placed = HistorySecretScan._place(history, Made.finding(), "obj")
         assert "introduced in commit abcdef012345 (2026-01-02)" in placed.message
-        assert placed.location.symbol == "history:abcdef012345"
+        assert placed.location.symbol == "history:obj"
         assert placed.fingerprint != Made.finding().fingerprint
 
     def test_a_blob_no_commit_claims_is_unknown_and_has_no_date(self) -> None:
         history = SimpleNamespace(introduced_by=lambda object_id: None)
         placed = HistorySecretScan._place(history, Made.finding(), "obj")
         assert "introduced in commit unknown." in placed.message
-        assert placed.location.symbol == "history:unknown"
+        assert placed.location.symbol == "history:obj"
 
     def test_a_commit_with_no_date_names_no_date(self) -> None:
         history = SimpleNamespace(introduced_by=lambda object_id: ("abcdef0123456789", ""))
@@ -149,7 +149,7 @@ class FakeBlob:
 class FakeHistory:
     BLOBS: ClassVar[list[FakeBlob]] = []
 
-    def __init__(self, repository: Any) -> None:
+    def __init__(self, repository: Any, time_budget: float | None = None) -> None:
         self.coverage = SimpleNamespace(complete=True)
 
     def blobs(self) -> list[FakeBlob]:
