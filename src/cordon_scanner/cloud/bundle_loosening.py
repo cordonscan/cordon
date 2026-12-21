@@ -77,6 +77,14 @@ class Loosening:
         "quarantine",
         "kill",
     )
+    #: The platform's own allow lists, matched by exact name: a policy rule requires a subject to be in one, so it
+    #: loosens when it grows and tightens when it shrinks. Their names carry no permissive word, and a looser word could
+    #: also match a list a customer names; a customer's lists stay under the word rule.
+    ALLOW_LISTS: ClassVar[frozenset[str]] = frozenset(
+        {"registry_models", "registry_skills", "policy_frameworks", "policy_providers", "policy_owned"}
+    )
+    #: What the platform writes in an allow list that allows no one (no actor is ever named `agent:-`): an empty list.
+    NO_ONE: ClassVar[frozenset[str]] = frozenset({'"agent:-"'})
     #: How strict a rule's outcome is: a larger number is stricter.
     OUTCOME: ClassVar[dict[str, int]] = {
         "allow": 0,
@@ -123,7 +131,9 @@ class Loosening:
         for name in sorted(set(before) | set(after)):
             old, new = cls._items(before.get(name)), cls._items(after.get(name))
             lowered = name.lower()
-            if any(word in lowered for word in cls.PERMISSIVE):
+            if name in cls.ALLOW_LISTS:
+                loosens = bool((new - cls.NO_ONE) - (old - cls.NO_ONE))
+            elif any(word in lowered for word in cls.PERMISSIVE):
                 loosens = bool(new - old)
             elif any(word in lowered for word in cls.RESTRICTIVE):
                 loosens = bool(old - new)
