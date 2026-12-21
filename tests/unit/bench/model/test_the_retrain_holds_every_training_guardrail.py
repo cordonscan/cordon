@@ -68,11 +68,23 @@ class TestOneFamilyCannotSetTheModel:
         assert abs(sum(weights) - RetrainJob.FAMILY_SHARE * malicious) < 1e-9
         metrics = json.loads((tmp_path / "models" / "npm" / "metrics.json").read_text(encoding="utf-8"))
         assert metrics["families_capped"] == 1
+        assert metrics["largest_family_share"] == 40 / malicious
+        others = [w for w, x, y in zip(trainer.weights, trainer.xs, trainer.labels, strict=True) if y == 1 and x != 50.0]
+        assert set(others) == {1.0}
 
     def test_small_families_keep_their_full_weight(self, tmp_path: Path) -> None:
         rows, _ = RetrainJob.load(Kit.write(tmp_path, Kit.rows("npm")))
         weights, capped = RetrainJob.weights([r for r in rows if r.split == "train"])
         assert capped == 0 and set(weights) == {1.0}
+
+
+    def test_a_run_short_of_trusted_rows_says_the_labels_are_not_tiered(self, tmp_path: Path) -> None:
+        rows = [{k: v for k, v in r.items() if k not in ("label_tier", "established")} for r in Kit.rows("npm")]
+        results = Kit.job(tmp_path).run({"npm": Kit.write(tmp_path, rows)})
+        npm = next(r for r in results if r["ecosystem"] == "npm")
+        assert npm["outcome"] == "not_retrained"
+        assert npm["reason"] == "kept last model: labels not tiered"
+        assert npm["train_left_out"] == {"label_tier_none": 60, "legit_not_established": 120}
 
 
 class TestBenignTrainingOnlyFromEstablishedPackages:

@@ -59,8 +59,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from bench.cdi.leakage import Leakage  # noqa: E402
-from bench.model.retrain_entry import (RetrainEntry,  # noqa: E402
-                                       RetrainRefused)
+from bench.model.retrain_entry import RetrainEntry  # noqa: E402
+from bench.model.retrain_entry import RetrainRefused
 from cordon_scanner.ecosystems.registry import EcosystemRegistry  # noqa: E402
 
 
@@ -209,7 +209,8 @@ class RetrainJob:
     @classmethod
     def weights(cls, rows: Sequence[Row]) -> tuple[list[float], int]:
         """Each row's fit weight, and how many families were capped: a family's rows together weigh at most
-        `FAMILY_SHARE` of its label's rows (never less than one row's weight), shared equally among them."""
+        `FAMILY_SHARE` of its label's rows (never less than one row's weight), shared equally among them. The weight
+        a cap trims goes to no one: every other family keeps exactly its own."""
         sizes: dict[tuple[int, str], int] = defaultdict(int)
         per_label: dict[int, int] = defaultdict(int)
         for row in rows:
@@ -218,6 +219,24 @@ class RetrainJob:
         cap = {label: max(1.0, cls.FAMILY_SHARE * n) for label, n in per_label.items()}
         capped = sum(1 for (label, _), n in sizes.items() if n > cap[label])
         return [min(1.0, cap[r.label] / sizes[(r.label, r.family)]) for r in rows], capped
+
+    @classmethod
+    def shortfall(cls, fresh: Sequence[Row], left_out: Mapping[str, int]) -> str:
+        """Why an ecosystem was not retrained. Train rows short because their labels were left out untrusted are not a
+        shortage of data: the run says the last model is kept for that reason."""
+        if len(fresh) >= cls.MIN_FRESH and left_out:
+            return "kept last model: labels not tiered"
+        return "too few fresh benign or train rows of each label"
+
+    @staticmethod
+    def largest_share(rows: Sequence[Row]) -> float:
+        """The largest share of its label's rows one family holds, before the cap."""
+        sizes: dict[tuple[int, str], int] = defaultdict(int)
+        per_label: dict[int, int] = defaultdict(int)
+        for row in rows:
+            sizes[(row.label, row.family)] += 1
+            per_label[row.label] += 1
+        return max((n / per_label[label] for (label, _), n in sizes.items()), default=0.0)
 
     # -- the schedule -----------------------------------------------------------------------------
 
@@ -293,11 +312,7 @@ class RetrainJob:
             "fresh_benign": len(fresh),
         }
         if len(fresh) < self.MIN_FRESH or not train or len({r.label for r in train}) < 2:
-            return {
-                **summary,
-                "outcome": "not_retrained",
-                "reason": "too few fresh benign or train rows of each label",
-            }
+            return {**summary, "outcome": "not_retrained", "reason": self.shortfall(fresh, left_out)}
         weights, capped = self.weights(train)
         oof: dict[int, float] = {}
         per_fold = []
@@ -332,6 +347,7 @@ class RetrainJob:
             "fold_sizes": per_fold,
             "families": len({r.family for r in train}),
             "families_capped": capped,
+            "largest_family_share": self.largest_share(train),
             "family_share": self.FAMILY_SHARE,
             "train_left_out": left_out,
             "recall_oof": [caught, len(mal), *self.wilson(caught, len(mal))],
