@@ -75,6 +75,7 @@ class Loosening:
         "revoke",
         "malicious",
         "quarantine",
+        "kill",
     )
     #: How strict a rule's outcome is: a larger number is stricter.
     OUTCOME: ClassVar[dict[str, int]] = {

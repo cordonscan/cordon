@@ -176,6 +176,29 @@ class TestATighteningNeedsNothing:
         )
 
 
+class TestTheKillListIsReadAsWhatItIs:
+    """The organisation's kill list rides in every policy bundle (`lists.kill`): an entry added blocks more, so it is
+    taken; an entry removed blocks less, so it needs a signed loosening like any deny list."""
+
+    def test_a_device_holding_no_kill_entries_takes_a_bundle_that_adds_one(self) -> None:
+        platform, runtime = Make.held(lists={"deny": [], "kill": []})
+        offered = {"deny": [], "kill": ["sha256:" + "a" * 64]}
+        assert Make.offer(platform, runtime, Make.policy(2), lists=offered) == "new"
+
+    def test_a_device_holding_a_bundle_with_no_kill_list_takes_one_that_has_it(self) -> None:
+        platform, runtime = Make.held(lists={"deny": []})
+        offered = {"deny": [], "kill": ["pkg:npm/left-pad"]}
+        assert Make.offer(platform, runtime, Make.policy(2), lists=offered) == "new"
+
+    def test_removing_a_kill_entry_needs_a_signed_loosening(self) -> None:
+        platform, runtime = Make.held(lists={"deny": [], "kill": ["pkg:npm/left-pad"]})
+        with pytest.raises(BundleRefused, match="list:bundle.kill"):
+            Make.offer(platform, runtime, Make.policy(2), lists={"deny": [], "kill": []})
+        grant = Make.grant(platform, ["list:bundle.kill"])
+        offered = {"deny": [], "kill": []}
+        assert Make.offer(platform, runtime, Make.policy(2), loosenings=[grant], lists=offered) == "new"
+
+
 class TestALoweringNeedsALoosening:
     @pytest.mark.parametrize(("what", "change", "key"), LOWERINGS, ids=[x[0] for x in LOWERINGS])
     def test_each_lowering_of_a_default_is_refused_by_name_and_says_what(
