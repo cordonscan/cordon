@@ -4,6 +4,7 @@ that cannot be had at its hash refuses the rerun before a scan runs."""
 from __future__ import annotations
 
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -180,7 +181,9 @@ class TestTheRealInputs(Stored):
             encoding="utf-8",
         )
         monkeypatch.setattr(Local, "image", lambda self, digest: digest)
-        command = f"{sys.executable} -I {scan} {{tree}} {{manifest}}"
+        # The command is a POSIX command line (it is split with shlex): a Windows path is quoted, or its
+        # backslashes are read as escapes and the program is not found.
+        command = shlex.join([sys.executable, "-I", str(scan)]) + " {tree} {manifest}"
         manifest = next(store.iterdir())
         expected = b'{"unit":"u1","rule":"first"}\n{"unit":"u2","rule":"first"}\n'
         record = tmp_path / "record.json"
