@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from support import ROOT as REPO
 
 sys.path.insert(0, str(REPO / "bench" / "tools"))
@@ -96,6 +98,31 @@ class TestFetchOnATreeWithoutHistory:
             "samples/npm/cordon-fixture-new.zip"
         ]
         assert Dataset.git("rev-parse", "--show-toplevel", cwd=dd) == str(dd.resolve())
+
+    def test_every_git_it_runs_names_the_trees_own_repository(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Found by walking up, the repository a git child (the on-demand blob fetch at checkout) works in can be one
+        the tree sits in; named, it is the tree's own."""
+        source, frozen = Dataset.made(tmp_path)
+        outer = tmp_path / "outer"
+        outer.mkdir()
+        Dataset.git("init", "-q", cwd=outer)
+        into = outer / "f"
+        dd = Dataset.tree_without_history(into, source)
+        seen: list[tuple[str, str | None]] = []
+        run = subprocess.run
+
+        def recorded(command, *args, **kwargs):
+            if command[:1] == ["git"] and kwargs.get("cwd") == dd:
+                env = kwargs.get("env") or {}
+                seen.append((command[3], env.get("GIT_DIR")))
+            return run(command, *args, **kwargs)
+
+        monkeypatch.setattr(subprocess, "run", recorded)
+        TimeSplit.fetch(into, source=source.as_uri(), frozen=frozen)
+        assert [verb for verb, _ in seen] == ["fetch", "rev-parse", "diff", "checkout"]
+        assert {repository for _, repository in seen} == {str(dd / ".git")}
 
     def test_a_tree_that_has_its_history_is_fetched_as_before(self, tmp_path: Path) -> None:
         source, frozen = Dataset.made(tmp_path)
