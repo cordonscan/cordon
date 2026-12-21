@@ -19,6 +19,7 @@ import pytest
 
 from cordon_scanner.cli.main import CommandLine
 from cordon_scanner.cloud import CloudEndpoint, CloudError, auth, policy, results
+from cordon_scanner.foundation.config.policy import PolicyComparisons
 from kits.feedkit import FeedKit
 from support import Support
 
@@ -651,13 +652,13 @@ class TestRepositoryGateModes(CloudFixtures):
                 "mode: the verdict is recorded, the build is not failed" in capsys.readouterr().err
             )
 
-    @pytest.mark.parametrize("floor", ["high", "confirmed"])
-    def test_a_bundle_cannot_loosen_the_confidence_floor_to_hold_a_finding(
-        self, cloud, tmp_path, monkeypatch, floor
+    @pytest.mark.parametrize(("floor", "expected"), [("high", 1), ("confirmed", 0)])
+    def test_a_signed_bundle_may_raise_the_confidence_floor_and_the_scan_names_it(
+        self, cloud, tmp_path, monkeypatch, capsys, floor, expected
     ) -> None:
-        """The organisation policy merges as the stricter of the two: a floor above the default
-        (medium) would hold findings at warn, so the bundle's floor is refused as a way to relax.
-        The way to hold an organisation's repository at warn is the bundle's `gates`."""
+        """The signed organisation policy is the one source that may set the gate looser than
+        Cordon's default, the confidence floor among it: a floor above this high-confidence finding
+        holds it, a floor at its confidence does not, and a loosened floor is never silent."""
         monkeypatch.setattr("time.time", lambda: NOW)
         CloudHelpers.signed_in(cloud)
         cloud.bundle = CloudHelpers.bundle(
@@ -665,7 +666,21 @@ class TestRepositoryGateModes(CloudFixtures):
             gates={"p": "block"},
         )
         project = self._failing_project(tmp_path)
-        assert CommandLine.main(["scan", str(project), "--cloud-policy", "--cloud-url", API]) == 1
+        code = CommandLine.main(["scan", str(project), "--cloud-policy", "--cloud-url", API])
+        assert code == expected
+        said = capsys.readouterr().err
+        assert f"min_confidence_to_fail = {floor}: {PolicyComparisons.LOOSER_WORDS}" in said
+
+    def test_the_same_floor_in_an_unsigned_policy_file_cannot_hold_the_finding(
+        self, tmp_path
+    ) -> None:
+        policy = tmp_path / "org.yml"
+        policy.write_text(
+            "version: 1\nname: acme\npolicy:\n  min_confidence_to_fail: confirmed\n",
+            encoding="utf-8",
+        )
+        project = self._failing_project(tmp_path)
+        assert CommandLine.main(["scan", str(project), "--policy", str(policy)]) == 1
 
     def test_the_bundles_gate_mode_is_how_a_repository_is_held_at_warn(
         self, cloud, tmp_path, monkeypatch
