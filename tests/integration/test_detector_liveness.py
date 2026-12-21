@@ -17,7 +17,13 @@ directory it was asked to scan.
 
 from __future__ import annotations
 
+import json
+import os
+import re
+import subprocess
+import sys
 from collections import Counter
+from pathlib import Path
 
 import pytest
 
@@ -27,6 +33,99 @@ from cordon_scanner.foundation.config.settings import Config
 from support import ROOT, requires_malicious_corpus
 
 CORPUS = ROOT / "corpus"
+
+#: One share of the cases, scanned in a process of its own: `sys.argv` is the tree, this share's index and the number
+#: of shares. On stderr it says only how many cases its share holds and how many it has finished.
+CHILD = """
+import json, sys
+from collections import Counter
+from pathlib import Path
+from cordon_scanner import Scanner
+from cordon_scanner.foundation.config.settings import Config
+
+root, share, shares = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+config = Config.default()
+scanner = Scanner(config.with_overrides(limits=config.limits.merged(max_workers=1)))
+cases = [c for g in sorted(root.iterdir()) if g.is_dir() for c in sorted(g.iterdir()) if c.is_dir()]
+cases = cases[share::shares]
+print(f"cases {len(cases)}", file=sys.stderr, flush=True)
+seen = Counter()
+for done, case in enumerate(cases, 1):
+    for finding in scanner.scan(case).findings:
+        seen[finding.detector] += 1
+    print(f"done {done}", file=sys.stderr, flush=True)
+print(json.dumps(seen))
+"""
+
+
+class ChildScan:
+    """Every case of a corpus-shaped tree scanned in child processes, a share each, at once; findings counted per
+    detector. CI ends a test still running after ten minutes by ending its whole worker, which reports nothing but
+    "crashed": each share has its own deadline below that, and a share that fails or runs out says how far it got."""
+
+    #: Below CI's ten-minute limit for one test (`faulthandler_timeout=600`), so this test says why first.
+    DEADLINE = 540.0
+
+    #: An exception's class as a traceback's line names it; its message is never read (it can quote a case).
+    EXCEPTION = re.compile(r"^([A-Za-z_][\w.]*(?:Error|Exception|Exit|Interrupt))\b")
+
+    @staticmethod
+    def shares() -> int:
+        return max(1, min(4, os.cpu_count() or 1))
+
+    @staticmethod
+    def run(root: Path, code: str = CHILD, deadline: float = DEADLINE) -> Counter[str]:
+        # The inherited PYTHONPATH first: the suite puts its site hooks there, so a child judges intel as the test does.
+        inherited = [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]
+        env = {
+            **os.environ,
+            "PYTHONPATH": os.pathsep.join([*inherited, *(p for p in sys.path if p)]),
+        }
+        count = ChildScan.shares()
+        children = [
+            subprocess.Popen(
+                [sys.executable, "-c", code, str(root), str(share), str(count)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=env,
+            )
+            for share in range(count)
+        ]
+        seen: Counter[str] = Counter()
+        problems: list[str] = []
+        for share, child in enumerate(children):
+            try:
+                out, err = child.communicate(timeout=deadline)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                out, err = child.communicate()
+                problems.append(f"share {share}: " + ChildScan.why(None, err))
+                continue
+            if child.returncode != 0:
+                problems.append(f"share {share}: " + ChildScan.why(child.returncode, err))
+                continue
+            seen.update(json.loads(out.strip().splitlines()[-1]))
+        if problems:
+            raise AssertionError("; ".join(problems))
+        return seen
+
+    @staticmethod
+    def why(code: int | None, stderr: str) -> str:
+        """How a share's process ended, in counts and names only: its exit code (and the Windows status it stands for)
+        or that it ran out of time, how many cases it finished of how many, and the class of the last exception it
+        raised."""
+        total = re.findall(r"^cases (\d+)$", stderr, re.MULTILINE)
+        finished = re.findall(r"^done (\d+)$", stderr, re.MULTILINE)
+        classes = [
+            m.group(1) for line in stderr.splitlines() if (m := ChildScan.EXCEPTION.match(line))
+        ]
+        ended = "ran out of time" if code is None else f"exited {code} (0x{code & 0xFFFFFFFF:08X})"
+        return (
+            f"the scan process {ended} after {finished[-1] if finished else 0} of "
+            f"{total[-1] if total else '?'} cases; last exception class: {classes[-1] if classes else 'none'}"
+        )
+
 
 NEEDS_INPUT_THE_CORPUS_CANNOT_HOLD = {
     # Fires only on a file whose fingerprint the shipped reuse index holds: a code file, or an install
@@ -76,21 +175,11 @@ class DetectorLivenessFixtures:
 
     @pytest.fixture(scope="module")
     def findings_by_detector(self) -> Counter[str]:
-        seen: Counter[str] = Counter()
-        # One worker a scan: this asks whether each detector fires, not how a scan spreads over workers, and a scan
-        # starts its pool afresh. Where workers cannot be forked from a template (Windows), a full pool started for each
-        # of the corpus's cases took the module past the ten minutes a test may run.
-        config = Config.default()
-        scanner = Scanner(config.with_overrides(limits=config.limits.merged(max_workers=1)))
-        for group in sorted(CORPUS.iterdir()):
-            if not group.is_dir():
-                continue
-            for case in sorted(group.iterdir()):
-                if not case.is_dir():
-                    continue
-                for finding in scanner.scan(case).findings:
-                    seen[finding.detector] += 1
-        return seen
+        # One worker a scan (in `CHILD`): this asks whether each detector fires, not how a scan spreads over workers, and
+        # a scan starts its pool afresh. Where workers cannot be forked from a template (Windows), a full pool started
+        # for each of the corpus's cases took the module past the ten minutes a test may run; the cases are now shared
+        # among a few processes at once, each with a deadline that reports how far it got.
+        return ChildScan.run(CORPUS)
 
 
 @requires_malicious_corpus
@@ -158,3 +247,53 @@ class TestFindingsStayInsideTheScanTarget(DetectorLivenessFixtures):
             if f.location.path and not (target / f.location.path).exists()
         ]
         assert not outside, f"findings about files outside the scan target: {outside}"
+
+
+class Shares:
+    """A small tree of cases this file builds itself, and children that end the way a share can."""
+
+    @staticmethod
+    def tree(root: Path) -> Path:
+        for group, case, name, body in (
+            ("a", "one", "setup.py", "import os\nos.system('echo hi')\n"),
+            ("a", "two", "index.js", "require('child_process').exec('ls')\n"),
+            ("b", "three", "app.py", "print('hello')\n"),
+            ("b", "four", "package.json", '{"name": "x", "version": "1.0.0"}\n'),
+        ):
+            (root / group / case).mkdir(parents=True)
+            (root / group / case / name).write_text(body, encoding="utf-8")
+        return root
+
+    #: Finishes its first case, then ends with exit code 3.
+    EXITS = "import sys\nprint('cases 2', file=sys.stderr)\nprint('done 1', file=sys.stderr)\nsys.exit(3)\n"
+    #: Raises with a message that must never be shown.
+    RAISES = "import sys\nprint('cases 2', file=sys.stderr, flush=True)\nraise ValueError('text of a case')\n"
+    #: Never finishes.
+    HANGS = "import sys, time\nprint('cases 2', file=sys.stderr, flush=True)\ntime.sleep(60)\n"
+
+
+class TestTheSharedScanSaysHowItEnded:
+    def test_the_shares_count_what_one_scan_of_every_case_counts(self, tmp_path: Path) -> None:
+        root = Shares.tree(tmp_path)
+        config = Config.default()
+        scanner = Scanner(config.with_overrides(limits=config.limits.merged(max_workers=1)))
+        alone: Counter[str] = Counter()
+        for case in sorted(c for g in sorted(root.iterdir()) for c in sorted(g.iterdir())):
+            alone.update(f.detector for f in scanner.scan(case).findings)
+        assert ChildScan.run(root) == alone
+
+    def test_a_share_that_exits_says_its_code_and_how_far_it_got(self, tmp_path: Path) -> None:
+        with pytest.raises(AssertionError, match=r"exited 3 \(0x00000003\) after 1 of 2 cases"):
+            ChildScan.run(tmp_path, code=Shares.EXITS)
+
+    def test_a_share_that_raises_names_the_class_and_never_the_message(
+        self, tmp_path: Path
+    ) -> None:
+        with pytest.raises(AssertionError) as raised:
+            ChildScan.run(tmp_path, code=Shares.RAISES)
+        assert "last exception class: ValueError" in str(raised.value)
+        assert "text of a case" not in str(raised.value)
+
+    def test_a_share_past_its_deadline_says_it_ran_out_of_time(self, tmp_path: Path) -> None:
+        with pytest.raises(AssertionError, match=r"ran out of time after 0 of 2 cases"):
+            ChildScan.run(tmp_path, code=Shares.HANGS, deadline=2.0)
