@@ -35,8 +35,12 @@ an ecosystem never run is due):
   4. the gate (`RetrainEntry`, `bench.cdi.retrain.RetrainCheck`): every malicious train row the last model blocked must
      stay blocked, and the line may not block more of the established legitimate rows than the last one did. A refused
      model writes nothing and the last model stays;
-  5. written to `<models>/<ecosystem>/`: model.json, metrics.json, training_list.sha256, and run.json (when it ran,
-     the line, and the rows file's sha256).
+  5. written to `<models>/<ecosystem>/`: model.json, metrics.json, training_list.sha256, run.json (when it ran,
+     the line, the rows file's sha256 and the share of fresh benign near the line at acceptance), and shadow.json: a
+     retrained model starts in shadow and blocks nothing; promotion is a separate decision;
+  6. the drift watch (`bench.cdi.drift`): each run that scores the fresh benign rows adds one point to
+     `<models>/drift-<ecosystem>.jsonl` (kept beside the model folder, which an accepted run replaces): the share near
+     the line of the model in force after the run, against its share at acceptance.
 
 It prints counts only: per ecosystem, due or not, rows by split and label, the pooled recall and legit rate, the line's
 fresh flag rate, accepted or refused and why. Never a row, an id or a feature value.
@@ -60,6 +64,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from bench.cdi.drift import DriftSeries  # noqa: E402
 from bench.cdi.leakage import Leakage  # noqa: E402
 from bench.model.retrain_entry import RetrainEntry  # noqa: E402
 from bench.model.retrain_entry import RetrainRefused
@@ -427,20 +432,67 @@ class RetrainJob:
             )
         except RetrainRefused as refused:
             self.clear(staged)
+            if old is not None:
+                old_fresh = self.trainer.score(old[0], [r.features for r in fresh])
+                self.drift(ecosystem, old_fresh, old_line, self.accepted_share(ecosystem))
             return {**summary, "outcome": "refused", "reason": str(refused), **self.counts(metrics)}
+        near_share = DriftSeries(line).near(fresh_scores)
         (staged / "run.json").write_text(
             json.dumps(
                 {
                     "ran_at": self.now.strftime("%Y-%m-%dT%H:%M:%SZ"),
                     "line": line,
                     "rows_sha256": rows_sha,
+                    "accepted_near_share": near_share[0] / near_share[1],
                 }
             ),
             encoding="utf-8",
         )
+        self.shadow(staged, line)
         self.clear(out)
         staged.rename(out)
+        self.drift(ecosystem, fresh_scores, line, near_share[0] / near_share[1])
         return {**summary, "outcome": "accepted", **self.counts(metrics)}
+
+    def shadow(self, folder: Path, line: float) -> None:
+        """A retrained model starts in shadow: it scores beside the scanner and blocks nothing until it is promoted."""
+        (folder / "shadow.json").write_text(
+            json.dumps(
+                {
+                    "enforcement": "shadow",
+                    "since": self.now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "line": line,
+                    "promotion": "a separate decision",
+                },
+                sort_keys=True,
+            ),
+            encoding="utf-8",
+        )
+
+    def accepted_share(self, ecosystem: str) -> float | None:
+        """The share of fresh benign near the line when the model in force was accepted, if it was recorded."""
+        last = self.last_run(ecosystem) or {}
+        share = last.get("accepted_near_share")
+        return float(share) if share is not None else None
+
+    def drift(
+        self, ecosystem: str, scores: Sequence[float], line: float, accepted: float | None
+    ) -> dict[str, Any]:
+        """Add this run's point to the ecosystem's drift series: the share of fresh benign scores near the line of the
+        model in force, against its share at acceptance. A window already recorded is refused by the series."""
+        path = self.models / f"drift-{ecosystem}.jsonl"
+        earlier = (
+            [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+            if path.is_file()
+            else []
+        )
+        series = DriftSeries(line, accepted={ecosystem: accepted} if accepted is not None else None)
+        series.last_window = str(earlier[-1]["window"]) if earlier else ""
+        (point,) = series.add(self.now.strftime("%Y-%m-%dT%H:%M:%SZ"), {ecosystem: scores})
+        self.models.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as out:
+            out.write(json.dumps({**point, "line": line}, sort_keys=True) + "\n")
+        return point
 
     def previous(self, ecosystem: str) -> tuple[dict[str, Any], float] | None:
         path = self.models / ecosystem / "model.json"

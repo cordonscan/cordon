@@ -124,6 +124,7 @@ class TestARunProducesTheModelTheMetricsAndTheListDigest:
                 "metrics.json",
                 "training_list.sha256",
                 "run.json",
+                "shadow.json",
             }
             train_ids = [
                 r["id"] for r in rows if r["ecosystem"] == ecosystem and r["split"] == "train"
@@ -272,6 +273,48 @@ class TestTheGate:
         assert loose["npm"]["outcome"] == "refused" and "never-lose" in loose["npm"]["reason"]
         assert (tmp_path / "models" / "npm" / "model.json").read_bytes() == kept
         assert not (tmp_path / "models" / ".npm.staged").exists()
+
+
+class Drift:
+    @staticmethod
+    def points(tmp_path: Path) -> list[dict[str, Any]]:
+        path = tmp_path / "models" / "drift-npm.jsonl"
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
+
+    @staticmethod
+    def near_the_line(ecosystem: str = "npm") -> list[dict[str, Any]]:
+        """The kit's rows with every fresh benign release scoring close to the first model's line."""
+        return [
+            {**r, "features": {"x": 3.85}} if r["split"] == "fresh" else r for r in Kit.rows(ecosystem)
+        ]
+
+
+class TestARetrainStartsInShadowAndIsWatchedForDrift:
+    def test_an_accepted_model_is_in_shadow_and_the_first_drift_point_is_its_own_share(
+        self, tmp_path: Path
+    ) -> None:
+        Kit.job(tmp_path).run({"npm": Kit.write(tmp_path, Kit.rows("npm"))})
+        folder = tmp_path / "models" / "npm"
+        shadow = json.loads((folder / "shadow.json").read_text(encoding="utf-8"))
+        assert shadow["enforcement"] == "shadow" and shadow["promotion"] == "a separate decision"
+        run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+        (point,) = Drift.points(tmp_path)
+        assert point["area"] == "npm" and point["scored"] == Kit.FRESH
+        assert point["share"] == run["accepted_near_share"] == point["accepted_share"]
+        assert point["state"] == "ok"
+
+    def test_a_refused_retrain_still_adds_a_point_measured_on_the_model_in_force(
+        self, tmp_path: Path
+    ) -> None:
+        Kit.job(tmp_path).run({"npm": Kit.write(tmp_path, Kit.rows("npm"))})
+        later = Kit.job(tmp_path, StubTrainer(backwards=True), NOW + timedelta(days=8))
+        results = later.run({"npm": Kit.write(tmp_path, Drift.near_the_line())})
+        assert next(r for r in results if r["ecosystem"] == "npm")["outcome"] == "refused"
+        first, second = Drift.points(tmp_path)
+        assert second["window"] > first["window"]
+        assert second["line"] == first["line"]
+        assert second["accepted_share"] == first["share"]
+        assert second["share"] == 1.0 and second["state"] == "drift"
 
 
 class TestWhatIsNeverTrainedOn:
