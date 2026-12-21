@@ -145,7 +145,7 @@ class AgentHookCommand:
             answer = AgentHook.answer("allow")
         else:
             try:
-                cloud = cloud or cls._cloud()
+                cloud = cloud or cls._cloud(agent)
                 runtime = runtime or cls._device(store_dir, clock, archive, cloud)
                 if runtime is None:
                     answer = AgentHook.answer("deny", cls.NO_RUNTIME)
@@ -157,6 +157,7 @@ class AgentHookCommand:
                         clock,
                         environment=cls.ENVIRONMENT,
                         retry_online=cloud is not None,
+                        product=agent,
                     )
             except Exception as problem:  # noqa: BLE001 -- fail closed: no decision is never an allow
                 # An escaped exception exits 1, which an agent reads as a hook error and runs the call anyway.
@@ -208,15 +209,15 @@ class AgentHookCommand:
         }
 
     @classmethod
-    def _cloud(cls) -> Any:
+    def _cloud(cls, product: str = "claude-code") -> Any:
         """How this device asks the platform for a decision after a local denial: with the device token the MDM profile supplies,
-        or not at all (a device with no token decides locally)."""
+        or not at all (a device with no token decides locally). It asks as the agent product the hook speaks for."""
         import os
 
         from cordon_scanner.cloud.agent.cloud_decisions import CloudAsk
 
         token = os.environ.get("CORDON_DEVICE_TOKEN", "")
-        return CloudAsk(token, cls.ENVIRONMENT) if token else None
+        return CloudAsk(token, cls.ENVIRONMENT, product=product) if token else None
 
     @staticmethod
     def _device(

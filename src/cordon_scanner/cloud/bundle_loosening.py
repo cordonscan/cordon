@@ -99,6 +99,7 @@ class Loosening:
     def differences(cls, held: Mapping[str, Any], offered: Mapping[str, Any]) -> set[str]:
         """The names of what `offered` loosens against `held`; empty when it only tightens or changes nothing that matters."""
         found = cls._lists(held.get("lists"), offered.get("lists"), "bundle")
+        found |= cls._agents(held.get("agents"), offered.get("agents"))
         before, after = cls._policy(held), cls._policy(offered)
         if before is None or after is None:
             return found
@@ -141,6 +142,23 @@ class Loosening:
                 loosens = old != new
             if loosens:
                 out.add(f"list:{owner}.{name}")
+        return out
+
+    @staticmethod
+    def _agents(held: object, offered: object) -> set[str]:
+        """`agents:<product>` for each agent product whose declared capabilities the offer shrinks: a capability gone,
+        or the product gone (known becomes unknown). A rule on a capability stops firing for it, so that loosens; a
+        product or capability added only tightens. An offer whose declarations are not a mapping of lists is read as
+        having none."""
+        before = held if isinstance(held, dict) else {}
+        after = offered if isinstance(offered, dict) else {}
+        out: set[str] = set()
+        for product, names in before.items():
+            now = after.get(product)
+            kept = set(now) if isinstance(now, list) and all(isinstance(n, str) for n in now) else None
+            wanted = {n for n in names if isinstance(n, str)} if isinstance(names, list) else set()
+            if kept is None or wanted - kept:
+                out.add(f"agents:{product}")
         return out
 
     @staticmethod

@@ -205,6 +205,7 @@
     "cli/parser": "cli/parser",
     "cli/progress": "cli/progress",
     "cloud/_p256": "cloud/_p256",
+    "cloud/agent/agent_declarations": "cloud/agent/agent_declarations",
     "cloud/agent/agent_hook": "cloud/agent/agent_hook",
     "cloud/agent/canary_counts": "cloud/agent/canary_counts",
     "cloud/agent/canary_settings": "cloud/agent/canary_settings",
@@ -1135,6 +1136,7 @@
     "version": "version"
   },
   "tests": {
+    "test_a_capability_rule_fires_from_the_agent_hook_on_what_its_agent_declares.py": "cloud/agent",
     "test_abuse_tooling.py": "analysis/python/flows",
     "test_accept_no_feed.py": "foundation/config",
     "test_accumulator_edges.py": "engine/pipeline/accumulator",

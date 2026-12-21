@@ -114,6 +114,7 @@ class Platform:
         previous_sha: str | None = None,
         loosenings: list[dict[str, Any]] | None = None,
         lists: dict[str, Any] | None = None,
+        agents: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         version = len(self.chain) + 1
         prev = previous_sha
@@ -131,6 +132,8 @@ class Platform:
         }
         if loosenings:
             document["loosenings"] = loosenings
+        if agents is not None:
+            document["agents"] = agents
         if carry_policy:
             document["compiled_table"] = policy.to_json()
         envelope = self.sign("application/vnd.cordon.policy-bundle+json", document, self.policy_key)

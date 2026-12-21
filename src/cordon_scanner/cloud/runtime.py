@@ -200,6 +200,11 @@ class CordonRuntime:
         return self._local.policy
 
     @property
+    def held(self) -> dict[str, Any] | None:
+        """The held, verified policy bundle (`LocalRuntime.held`), or None before one is taken."""
+        return self._local.held
+
+    @property
     def cloud(self) -> Callable[[ArtifactRef], Decision | None] | None:
         """The cloud source this runtime asks (`Sources.cloud`), or None."""
         return self._gatherer.cloud
@@ -216,7 +221,10 @@ class CordonRuntime:
         relation: str = "direct",
         online: bool = False,
         actor: str = "human",
+        capabilities: tuple[str, ...] | None = None,
     ) -> Outcome:
+        """Decide one call. `capabilities` are what the calling agent declares (`agent.capabilities`), set on the
+        artifact both the local runtime and the cloud are asked about; `None` leaves them unknown."""
         resolver = self._resolvers.get(kind)
         resolution = (
             resolver(reference)
@@ -224,6 +232,8 @@ class CordonRuntime:
             else Resolution.failed(kind, Resolution.stand_in(kind, reference), "unparseable")
         )
         artifact = resolution.artifact()
+        if capabilities is not None:
+            artifact = replace(artifact, capabilities=capabilities)
         gathered = self._gatherer.gather(artifact, online=online and resolution.resolved)
         if gathered.cloud_decision is not None:
             decision, source = gathered.cloud_decision, "cloud"

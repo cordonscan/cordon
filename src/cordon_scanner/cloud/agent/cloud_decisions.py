@@ -95,15 +95,18 @@ class CloudDecisions:
         cls, artifact: ArtifactRef, ask: CloudAsk, ages: dict[str, int] | None = None
     ) -> dict[str, Any]:
         """The question for `POST /v1/decide`; `ages` are the device's bundle and intel ages, sent on every call so the
-        platform's `feed_freshness{client}` has its input."""
+        platform's `feed_freshness{client}` has its input. The capabilities the agent declares go with the artifact
+        when they are known, so a policy on them is judged by the platform too; unknown ones are left out, never sent
+        as an empty list (which would say the agent declares nothing)."""
+        asked: dict[str, Any] = {
+            "subject": artifact.subject_id,
+            "version": artifact.version or "",
+            "digest": artifact.digest,
+        }
+        if artifact.capabilities is not None:
+            asked["capabilities"] = list(artifact.capabilities)
         return {
-            "artifacts": [
-                {
-                    "subject": artifact.subject_id,
-                    "version": artifact.version or "",
-                    "digest": artifact.digest,
-                }
-            ],
+            "artifacts": [asked],
             "context": {
                 "point": cls.POINT,
                 "environment": ask.environment,
