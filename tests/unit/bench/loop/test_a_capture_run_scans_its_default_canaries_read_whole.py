@@ -167,6 +167,7 @@ class TestACaptureRunScansItsDefaultCanariesReadWhole:
         assert not (tmp_path / "work" / "loop" / "promotion_decision.json").exists()
 
 
-@pytest.mark.parametrize("half", ["dev", "sealed"])
-def test_the_export_has_a_release_in_each_half(half: str) -> None:
-    assert any(CaptureIntake.half(f"{i:064x}") == half for i in range(64))
+class TestTheExportFixture:
+    @pytest.mark.parametrize("half", ["dev", "sealed"])
+    def test_the_export_has_a_release_in_each_half(self, half: str) -> None:
+        assert any(CaptureIntake.half(f"{i:064x}") == half for i in range(64))

@@ -2466,6 +2466,8 @@
     "test_improvement_report.py": "bench/loop",
     "test_family_leakage.py": "bench/loop",
     "test_age_strata.py": "bench/loop",
+    "test_a_capture_run_scans_its_default_canaries_read_whole.py": "bench/loop",
+    "test_the_loops_default_canaries_block_and_clear_read_whole.py": "bench/loop",
     "test_loop_run.py": "bench/loop",
     "test_sample_naming.py": "bench/loop",
     "test_miss_batch.py": "bench/loop",
