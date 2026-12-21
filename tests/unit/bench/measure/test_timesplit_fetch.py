@@ -97,7 +97,7 @@ class TestFetchOnATreeWithoutHistory:
         assert TimeSplit.fetch(into, source=source.as_uri(), frozen=frozen) == [
             "samples/npm/cordon-fixture-new.zip"
         ]
-        assert Dataset.git("rev-parse", "--show-toplevel", cwd=dd) == str(dd.resolve())
+        assert Path(Dataset.git("rev-parse", "--show-toplevel", cwd=dd)).resolve() == dd.resolve()
 
     def test_every_git_it_runs_names_the_trees_own_repository(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
