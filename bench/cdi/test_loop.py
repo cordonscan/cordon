@@ -904,3 +904,61 @@ class TestTheLoopMeasuresACandidateOnlyOnAFactStoreThatServesIt:
         _, stages = StagedKit.run(refused, drill=StagedKit.drill(refused), facts=reading_more)
         assert stages["stopped_at"] == "pretest" and stages["passed"] == []
         assert "reads facts this store does not have: strings" in stages["reason"]
+
+
+class TestTheLegitimateStoreIsRebuiltPerHeadOnlyWhereAReaderChanged:
+    """The loop rebuilds the legitimate fact store at the candidate's head with the verdict model's own readers: a head
+    that changes one reader's function makes only that reader's facts again; an unreadable unit is named, not read."""
+
+    FEATURES = Path(__file__).resolve().parents[2] / "src" / "cordon_scanner" / "decide" / "verdict_features.py"
+
+    @classmethod
+    def tree(cls, root: Path, *, layout_changed: bool = False) -> Path:
+        text = cls.FEATURES.read_text(encoding="utf-8")
+        if layout_changed:
+            old = 'names = [p.rsplit("!", 1)[-1] for p, _ in paths_sizes]'
+            assert old in text
+            text = text.replace(old, 'names = list(p.rsplit("!", 1)[-1] for p, _ in paths_sizes)')
+        (root / "decide").mkdir(parents=True)
+        (root / "decide" / "verdict_features.py").write_text(text, encoding="utf-8")
+        return root
+
+    @staticmethod
+    def units(path: Path) -> Path:
+        def unit(n: int) -> dict:
+            return {
+                "files": [["package.json", 120], [f"index{n}.js", 300 + n]],
+                "manifests": {"package.json": json.dumps({"name": f"cordon-fixture-{n}", "dependencies": {"left-pad": "1"}})},
+                "sources": [[f"index{n}.js", "const pad = require('left-pad');\n"]],
+                "findings": [["SUSPECT.CODE.EVAL.001", 2, 2, "code", f"index{n}.js"]],
+            }
+
+        path.write_text(json.dumps({"u1": unit(1), "u2": unit(2), "u3": unit(3), "u4": None}), encoding="utf-8")
+        return path
+
+    def run(self, root: Path, tree: Path, head: str, units: Path, kept: Path) -> dict:
+        root.mkdir()
+        facts = {"units": str(units), "kept": str(kept), "tree": str(tree), "head": head}
+        result, stages = StagedKit.run(root, drill=StagedKit.drill(root), facts=facts)
+        assert stages["passed"][0] == "pretest", stages
+        return result["facts_rebuilt"]
+
+    def test_a_head_changing_one_reader_makes_only_that_readers_facts_again(self, tmp_path: Path) -> None:
+        units, kept = self.units(tmp_path / "units.json"), tmp_path / "kept.json"
+        first = self.run(tmp_path / "a", self.tree(tmp_path / "tree-a"), "a" * 40, units, kept)
+        assert first["made_by_reader"] == {"layout": 3, "manifest": 3, "source": 3, "rules": 3}
+        assert first["unread"] == ["u4"] and first["units"] == 4
+        tree_b = self.tree(tmp_path / "tree-b", layout_changed=True)
+        second = self.run(tmp_path / "b", tree_b, "b" * 40, units, kept)
+        assert second["made_by_reader"] == {"layout": 3, "manifest": 0, "source": 0, "rules": 0}
+        assert second["readers"]["layout"] != first["readers"]["layout"]
+        assert {k: v for k, v in second["readers"].items() if k != "layout"} == {
+            k: v for k, v in first["readers"].items() if k != "layout"
+        }
+        assert (second["made"], second["kept"]) == (3, 9)
+
+    def test_the_same_head_again_makes_nothing(self, tmp_path: Path) -> None:
+        units, kept = self.units(tmp_path / "units.json"), tmp_path / "kept.json"
+        self.run(tmp_path / "a", self.tree(tmp_path / "tree-a"), "a" * 40, units, kept)
+        again = self.run(tmp_path / "b", self.tree(tmp_path / "tree-b"), "a" * 40, units, kept)
+        assert again["made_by_reader"] == {"layout": 0, "manifest": 0, "source": 0, "rules": 0}

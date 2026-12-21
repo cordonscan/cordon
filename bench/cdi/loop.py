@@ -447,6 +447,42 @@ class CdiLoop:
         raise RuntimeError("the loop measures against a kept store; it reads no unit")
 
     @staticmethod
+    def facts_rebuilt(facts: dict[str, Any], work: Path) -> dict[str, Any]:
+        """The legitimate fact store rebuilt at the candidate's head: every unit of `units` (a JSON object, unit digest
+        to its content document, null where it could not be read) read by the verdict model's readers as the head's
+        tree (`tree`) has them, a fact made again only where its reader's version or the term version moved. The kept
+        facts (`kept`, a JSON object) are read and written back; the record goes to the work folder and is the store
+        the pre-test measures the candidate against."""
+        from bench.cdi.fact_readers import FactReaders
+        from bench.cdi.factstore import FactStore
+
+        tree = Path(facts["tree"])
+        kept_path = Path(facts["kept"])
+        kept = json.loads(kept_path.read_text(encoding="utf-8")) if kept_path.is_file() else {}
+        raw = json.loads(Path(facts["units"]).read_text(encoding="utf-8"))
+        units = {str(d): (None if c is None else json.dumps(c, sort_keys=True).encode("utf-8")) for d, c in raw.items()}
+        readers = FactReaders.readers(tree)
+        store, rebuilt = FactStore(readers, "", kept).rebuild(
+            units, readers, FactReaders.term_version(tree), str(facts["head"])
+        )
+        made = {reader.name: 0 for reader in readers}
+        for _, name in store.made:
+            made[name] += 1
+        kept_path.write_text(json.dumps(store.kept, sort_keys=True), encoding="utf-8")
+        record = {
+            "head": rebuilt.head,
+            "term_version": rebuilt.term_version,
+            "readers": rebuilt.readers,
+            "units": rebuilt.units,
+            "made": rebuilt.made,
+            "kept": rebuilt.kept,
+            "made_by_reader": made,
+            "unread": list(rebuilt.unread),
+        }
+        (work / "fact_store_record.json").write_text(json.dumps(record, indent=1, sort_keys=True), encoding="utf-8")
+        return record
+
+    @staticmethod
     def stages(
         config: dict[str, Any], reach: dict[str, Any], pretest: dict[str, Any] | None = None
     ) -> dict[str, Any]:
@@ -534,6 +570,20 @@ class CdiLoop:
                 }
             )
 
+        rebuilt = None
+        if (config.get("facts") or {}).get("units"):
+            # The legitimate facts are made again at this head, only where a reader changed; the candidate is of
+            # this head and is measured against that store.
+            rebuilt = CdiLoop.facts_rebuilt(config["facts"], work)
+            config = {
+                **config,
+                "facts": {
+                    "term_version": rebuilt["term_version"],
+                    "head": rebuilt["head"],
+                    **config["facts"],
+                    "store": str(work / "fact_store_record.json"),
+                },
+            }
         reach = PackMatch.reach(pack, config.get("reach", []), config.get("workers", 4))
         run, decision = Gate.evaluate(
             {
@@ -589,6 +639,7 @@ class CdiLoop:
             "rescanned": rescanned,
             "acquisition": acquisition,
             "feedback_written": written,
+            **({"facts_rebuilt": rebuilt} if rebuilt is not None else {}),
         }
 
     @staticmethod
