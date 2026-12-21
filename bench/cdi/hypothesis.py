@@ -24,6 +24,7 @@ HYPOTHESIS_FIELDS: Final = (
     "limits",
     "validation_plan",
 )
+SUGGESTIVE_EDGES: Final = frozenset({"shared_fragment", "name"})
 
 
 class HypothesisRefused(ValueError):
@@ -62,6 +63,48 @@ class Hypotheses:
         if empty:
             raise ValueError(f"a hypothesis needs every part: missing {', '.join(empty)}")
         return record
+
+    @staticmethod
+    def from_cluster(
+        cluster: dict[str, Any],
+        featuresets: dict[str, dict[str, Any]],
+        benign: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """The hypothesis a NEW cluster yields: one nobody has labelled (`label` null; a labelled cluster is not new and is
+        refused). Its supporting samples are the members. Its counterexamples are the nearest benign FeatureSet of each
+        member that has one, or `["none found"]`. Its limits name the edges that only suggest (shared fragments, names),
+        the members with no FeatureSet, and the missing label. It stays a hypothesis: `candidate_blockers` still
+        applies."""
+        if cluster.get("label") is not None:
+            raise ValueError("a labelled cluster is not new: it gives no hypothesis")
+        members = list(cluster["members"])
+        kinds = sorted({e["kind"] for e in cluster["edges"]})
+        nearest = {
+            str(found["artifact_id"])
+            for m in members
+            if m in featuresets
+            for found in [Distance.nearest_benign(featuresets[m], benign)]
+            if found is not None and found["distance"] < 1
+        }
+        unread = [m for m in members if m not in featuresets]
+        suggestive = [k for k in kinds if k in SUGGESTIVE_EDGES]
+        limits = ["no member has a confirmed or corroborated label"]
+        if suggestive:
+            limits.append(f"joined partly by {', '.join(suggestive)}, which suggest and never prove")
+        if unread:
+            limits.append(f"{len(unread)} of {len(members)} members have no FeatureSet to compare")
+        return Hypotheses.build(
+            hypothesis_id=f"hyp-{cluster['cluster_id']}",
+            statement=f"{len(members)} releases joined by {', '.join(kinds)} act as one group",
+            supporting_samples=members,
+            counterexamples=sorted(nearest) or ["none found"],
+            expected_coverage=f"the {len(members)} members, and later releases that share their {kinds[0]} edges",
+            limits="; ".join(limits),
+            validation_plan=(
+                "label two members with two readers; compare each with its nearest benign FeatureSet; "
+                "a candidate only with a confirmed label and independent evidence"
+            ),
+        )
 
     @staticmethod
     def candidate_blockers(
