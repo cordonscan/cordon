@@ -156,7 +156,9 @@ class TestTheRun:
         )
         rows = [
             json.loads(line)
-            for line in (out / "ghostaction-ci" / "rows.jsonl").read_text().splitlines()
+            for line in (out / "ghostaction-ci" / "rows.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
         ]
         assert manifest["units"] == 3 and len(rows) == 3
         printed = capsys.readouterr().out
