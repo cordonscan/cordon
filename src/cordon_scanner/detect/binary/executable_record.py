@@ -27,7 +27,7 @@ class ExecutableRecord:
     #: Sections measured at most, and the bytes of each that are measured.
     MAX_SECTIONS: ClassVar[int] = 96
     SECTION_BYTES: ClassVar[int] = 1 << 20
-    #: The bytes read for strings and packer marks; a larger file is recorded with `read_whole` false.
+    #: The window the strings are read in: the whole file is read, a window at a time, each cut where no string can cross.
     STRING_BYTES: ClassVar[int] = 8 << 20
     FUNCTIONS: ClassVar[int] = 32
     GROUPS: ClassVar[tuple[str, ...]] = (
@@ -107,16 +107,14 @@ class ExecutableRecord:
         if fmt == "macho" and data[:4] == b"\xca\xfe\xba\xbe" and not cls._fat(data):
             return None
         arch, ranges, signed = cls._structure(data, fmt)
-        limited = len(data) > cls.STRING_BYTES
-        head = data[: cls.STRING_BYTES]
         return {
             "sha256": hashlib.sha256(data).hexdigest(),
             "size": len(data),
             "format": fmt,
             "architecture": arch,
             "imports": cls._imports(data),
-            "strings": cls._strings(head),
-            "packer": cls._packer(head),
+            "strings": cls._strings(data),
+            "packer": cls._packer(data),
             "entropy": cls._entropy(data, ranges),
             "signature": {
                 "present": signed,
@@ -124,8 +122,8 @@ class ExecutableRecord:
                 "signer": None,
                 "unchecked": "needs the vendor's trust roots; not decided from the bytes",
             },
-            "read_whole": whole and not limited,
-            "unread_reason": None if whole and not limited else (reason or "over_the_read_limit"),
+            "read_whole": whole,
+            "unread_reason": None if whole else (reason or "truncated"),
         }
 
     # -- what the file is -----------------------------------------------------------------
@@ -274,21 +272,45 @@ class ExecutableRecord:
         }
 
     @classmethod
-    def _strings(cls, head: bytes) -> dict[str, int]:
-        """Counts of the shapes the strings take, and of the distinct hosts the URLs name; never the strings."""
-        text = BinaryFeatures.strings(head)
-        out = {name: len(BinaryFeatures.SHAPES[name].findall(text)) for name in cls._SHAPE_NAMES}
-        hosts = {
-            m.group(1).lower()
-            for found in BinaryFeatures.SHAPES["url"].findall(text)
-            if (m := cls._HOST.match(found))
-        }
+    def _strings(cls, data: bytes) -> dict[str, int]:
+        """Counts of the shapes the strings of the whole file take, and of the distinct hosts the URLs name; never the
+        strings. Read a window at a time, so the text made from it stays bounded whatever the file's size."""
+        out = dict.fromkeys(cls._SHAPE_NAMES, 0)
+        hosts: set[bytes] = set()
+        for start, end in cls.windows(data):
+            text = BinaryFeatures.strings(data[start:end])
+            for name in cls._SHAPE_NAMES:
+                out[name] += len(BinaryFeatures.SHAPES[name].findall(text))
+            hosts.update(
+                m.group(1).lower()
+                for found in BinaryFeatures.SHAPES["url"].findall(text)
+                if (m := cls._HOST.match(found))
+            )
         out["url_hosts"] = len(hosts)
         return out
 
     @classmethod
-    def _packer(cls, head: bytes) -> str | None:
-        found = BinaryFeatures.PACKERS.search(head)
+    def windows(cls, data: bytes) -> list[tuple[int, int]]:
+        """`data` cut into windows of about `STRING_BYTES`, each cut just after a byte no string can cross: one that is
+        neither printable nor zero (it ends an ASCII run and a UTF-16 one), or a second zero in a row (a UTF-16 run never
+        holds two). A stretch with no such byte stays in the window it starts in, so no string is ever split or counted
+        twice."""
+        out: list[tuple[int, int]] = []
+        start = 0
+        while start < len(data):
+            cut = start + cls.STRING_BYTES
+            while cut < len(data):
+                byte = data[cut - 1]
+                if (byte < 0x20 or byte > 0x7E) and (byte != 0 or data[cut - 2] == 0):
+                    break
+                cut += 1
+            out.append((start, min(cut, len(data))))
+            start = cut
+        return out
+
+    @classmethod
+    def _packer(cls, data: bytes) -> str | None:
+        found = BinaryFeatures.PACKERS.search(data)
         if found is None:
             return None
         return next((name for mark, name in cls.PACKER_NAMES if mark in found.group(0)), "other")

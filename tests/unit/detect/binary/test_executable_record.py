@@ -222,16 +222,45 @@ class TestWhetherItWasReadWhole:
             and record["unread_reason"] == "truncated"
         )
 
-    def test_a_file_past_the_string_limit_is_recorded_as_not_read_whole(
+    def test_a_file_larger_than_the_string_window_is_still_read_whole(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(ExecutableRecord, "STRING_BYTES", 64)
-        record = ExecutableRecord.of(Build.elf(["connect"], ["libc.so.6"]))
+        data = Build.elf(["connect"], ["libc.so.6"]) + URL_FIXTURE
+        record = ExecutableRecord.of(data)
         assert (
             record is not None
-            and record["read_whole"] is False
-            and record["unread_reason"] == "over_the_read_limit"
+            and record["read_whole"] is True
+            and record["unread_reason"] is None
+            and record["strings"]["url"] == 3
         )
+
+    @pytest.mark.parametrize("window", [8, 16, 37, 64, 1000])
+    def test_the_windows_count_what_one_read_of_the_whole_file_counts(
+        self, monkeypatch: pytest.MonkeyPatch, window: int
+    ) -> None:
+        data = (
+            Build.elf(["connect"], ["libc.so.6"])
+            + URL_FIXTURE * 3
+            + "https://wide.example.org/w ".encode("utf-16-le")
+            + b"\x01"
+            + URL_FIXTURE
+        )
+        whole = ExecutableRecord.of(data)
+        monkeypatch.setattr(ExecutableRecord, "STRING_BYTES", window)
+        assert ExecutableRecord.of(data) == whole
+
+    def test_the_windows_cover_the_file_end_to_end_and_never_cut_inside_a_string(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(ExecutableRecord, "STRING_BYTES", 10)
+        data = b"\x7fELF" + URL_FIXTURE * 4 + "wide text run".encode("utf-16-le") + b"\xff"
+        cuts = ExecutableRecord.windows(data)
+        assert cuts[0][0] == 0 and cuts[-1][1] == len(data)
+        assert all(a[1] == b[0] for a, b in zip(cuts, cuts[1:]))
+        for _, end in cuts[:-1]:
+            before = data[end - 1]
+            assert (before < 0x20 or before > 0x7E) and (before != 0 or data[end - 2] == 0)
 
     def test_the_record_is_json_and_stable(self) -> None:
         data = Build.elf(["connect", "system"], ["libc.so.6"])
@@ -665,19 +694,18 @@ class TestTheCaps:
             Bits.of(mixed[: 1 << 20]), 2
         )
 
-    def test_strings_are_read_from_the_first_eight_mebibytes_and_a_larger_file_says_so(
-        self,
-    ) -> None:
+    def test_a_string_past_the_first_eight_mebibytes_is_read(self) -> None:
         url = b" https://inside.example.net/x \x00"
         late = Make.elf(sections=((1, b"\x00" * (8 << 20)),)) + url
         found = record(late)
         assert (
-            found["strings"]["url"] == 0
-            and found["read_whole"] is False
-            and found["unread_reason"] == "over_the_read_limit"
+            found["strings"]["url"] == 1
+            and found["strings"]["url_hosts"] == 1
+            and found["read_whole"] is True
+            and found["unread_reason"] is None
         )
-        early = record(Make.elf(sections=((1, url + b"\x00" * ((8 << 20) - 400)),)))
-        assert early["strings"]["url"] == 1 and early["read_whole"] is True
+        packed = record(Make.elf(sections=((1, b"\x00" * (8 << 20)),)) + b"UPX!")
+        assert packed["packer"] is not None
 
     def test_at_most_32_functions_are_named_in_a_group(
         self, monkeypatch: pytest.MonkeyPatch
