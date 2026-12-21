@@ -25,6 +25,20 @@ class Parsed:
 
 
 class TestEcmaScript:
+    @staticmethod
+    def grouping(text: str) -> str:
+        def show(node: Node) -> str:
+            if node.type == "BinaryExpression":
+                return f"({show(node['left'])} {node['operator']} {show(node['right'])})"
+            return text[node.start : node.end]
+
+        return show(Parser(text, jsx=False).program()["body"][0]["expression"])
+
+    def test_exponentiation_groups_to_the_right_and_subtraction_to_the_left(self) -> None:
+        assert self.grouping("2 ** 3 ** 2;") == "(2 ** (3 ** 2))"
+        assert self.grouping("a - b - c;") == "((a - b) - c)"
+        assert self.grouping("a + b * c ** d;") == "(a + (b * (c ** d)))"
+
     @pytest.mark.parametrize(
         "source",
         [
