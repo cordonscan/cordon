@@ -555,6 +555,55 @@ class TestStartStacks:
         finally:
             StartStacks.disarm(armed)
 
+    @pytest.mark.parametrize(
+        "moved", [-(10.0**8), -3600.0, 10.0**8], ids=["years back", "an hour back", "ahead"]
+    )
+    def test_a_supervisor_clock_moved_from_the_workers_dumps_only_at_the_planned_delay(
+        self, tmp_path, monkeypatch, moved
+    ) -> None:
+        """A supervisor whose `time.time` a host or a test moved (a frozen clock) and a worker spawned fresh on the real
+        clock: the deadline is meaningless to the worker, so it dumps at the planned delay from its own arming. Never at
+        once: on Windows the dump runs in a watchdog thread beside the still-starting main thread, and a dump 0.1 s in
+        ended the worker with an access violation, so no worker could start."""
+        from cordon_scanner.engine.isolation.supervisor import StartStacks, Worker
+
+        asked = []
+        monkeypatch.setattr(
+            StartStacks,
+            "_dump_after",
+            classmethod(lambda cls, seconds, handle: asked.append(seconds)),
+        )
+        monkeypatch.setattr(StartStacks, "_cancel", classmethod(lambda cls, previous: None))
+        real = time.time
+        with monkeypatch.context() as clock:
+            clock.setattr(time, "time", lambda: real() + moved)
+            stacks = Worker.stacks_at(str(tmp_path), 120.0)
+        armed = StartStacks.arm(stacks)
+        try:
+            assert asked == [120.0 - Worker.STACKS_BEFORE]
+        finally:
+            StartStacks.disarm(armed)
+
+    def test_a_worker_that_arms_after_its_deadline_on_the_same_clock_dumps_at_once(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        """The same clock, the worker slower to start than the planned delay: its stacks are written at once."""
+        from cordon_scanner.engine.isolation.supervisor import StartStacks, Worker
+
+        asked = []
+        monkeypatch.setattr(
+            StartStacks,
+            "_dump_after",
+            classmethod(lambda cls, seconds, handle: asked.append(seconds)),
+        )
+        monkeypatch.setattr(StartStacks, "_cancel", classmethod(lambda cls, previous: None))
+        directory, deadline, delay = Worker.stacks_at(str(tmp_path), 120.0)
+        armed = StartStacks.arm((directory, deadline - delay - 1.0, delay))
+        try:
+            assert asked == [0.1]
+        finally:
+            StartStacks.disarm(armed)
+
     def test_where_there_is_no_timer_signal_the_watchdog_thread_dumps_and_is_cancelled(
         self, tmp_path, monkeypatch
     ) -> None:

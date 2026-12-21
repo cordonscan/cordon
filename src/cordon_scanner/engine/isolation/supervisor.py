@@ -188,15 +188,19 @@ class Worker:
         self.user_at_give: int | None = None
 
     @staticmethod
-    def stacks_at(directory: str | None, backstop: float | None = None) -> tuple[str, float] | None:
+    def stacks_at(
+        directory: str | None, backstop: float | None = None
+    ) -> tuple[str, float, float] | None:
         """Where and when a worker not ready writes its stacks: before the backstop, by
         `STACKS_BEFORE` or a quarter of it, whichever is less. The time is a wall-clock deadline
         counted from now, when the supervisor starts the worker, so the seconds the worker takes
-        to start and import before it arms the dump do not push the dump past the backstop."""
+        to start and import before it arms the dump do not push the dump past the backstop; the
+        planned delay goes with it, for a worker whose clock is not the supervisor's."""
         if directory is None:
             return None
         backstop = Worker.START_BACKSTOP if backstop is None else backstop
-        return directory, time.time() + backstop - min(Worker.STACKS_BEFORE, backstop / 4)
+        delay = backstop - min(Worker.STACKS_BEFORE, backstop / 4)
+        return directory, time.time() + delay, delay
 
     def stacks(self, directory: str | None) -> str:
         """The threads' stacks this worker wrote while not ready, or "": read once and removed, so a later worker that
@@ -316,7 +320,7 @@ class WorkerMain:
         setup: tuple[str, tuple[Any, ...]],
         work: str,
         bounds: Bounds,
-        stacks: tuple[str, float] | None = None,
+        stacks: tuple[str, float] | tuple[str, float, float] | None = None,
     ) -> None:
         os.environ[WorkerMain.INSIDE] = "1"
         armed = StartStacks.arm(stacks)
@@ -439,10 +443,13 @@ class StartStacks:
         return quote + body.rsplit("/", 1)[-1]
 
     @classmethod
-    def arm(cls, stacks: tuple[str, float] | None) -> tuple[Any, Path, Any] | None:
+    def arm(
+        cls, stacks: tuple[str, float] | tuple[str, float, float] | None
+    ) -> tuple[Any, Path, Any] | None:
         if stacks is None:
             return None
-        directory, deadline = stacks
+        directory, deadline, *planned = stacks
+        delay = planned[0] if planned else Worker.START_BACKSTOP
         path = Path(directory) / f"{os.getpid()}.stack"
         # A file of this name is a dead worker's whose pid this one was given (a live one holds its pid): it is not
         # this worker's, so it goes before this worker writes its own.
@@ -459,12 +466,16 @@ class StartStacks:
             handle = os.fdopen(os.open(path, flags, 0o600), "w", encoding="utf-8")
         except OSError:
             return None  # no stacks then, and the worker starts as before
-        # Never later than the start backstop from now: the deadline was read on the supervisor's clock, and a worker
-        # spawned fresh (Windows) reads its own, which a test may have moved; Windows also refuses a timeout past about
-        # 49 days. A dump after the backstop could not help: the worker is ended by then.
-        previous = cls._dump_after(
-            min(max(deadline - time.time(), 0.1), Worker.START_BACKSTOP), handle
-        )
+        # The deadline was read on the supervisor's clock, and a worker spawned fresh (Windows) reads its own, which a
+        # host or a test may have moved. On one clock what is left lies within the planned delay either way (a worker
+        # slow to start is at most a quarter of the backstop past it); outside it the clocks disagree, and the delay is
+        # counted from now. Never a dump at once for a moved clock: on Windows the dump runs in a watchdog thread beside
+        # the still-starting main thread, and one 0.1 s in ended the worker with an access violation. Never past the
+        # start backstop either (Windows refuses a timeout past about 49 days, and the worker is ended by then).
+        left = deadline - time.time()
+        if not -delay <= left <= delay:
+            left = delay
+        previous = cls._dump_after(min(max(left, 0.1), Worker.START_BACKSTOP), handle)
         # A worker the system ends with a fatal error (an access violation, a segmentation fault) before it is ready
         # leaves only an exit code; its threads' stacks go to the same file, so the report says where it was.
         cls._crash_was_watched = faulthandler.is_enabled()
