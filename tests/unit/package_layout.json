@@ -2473,6 +2473,7 @@
     "test_measure_features.py": "bench/tools",
     "test_concealment_features.py": "bench/tools",
     "test_the_scheduled_retrain_writes_a_gated_model_per_ecosystem.py": "bench/model",
+    "test_the_retrain_holds_every_training_guardrail.py": "bench/model",
     "test_the_safe_side_run_counts_the_published_verdict.py": "judge",
     "test_a_vulnerable_finding_fails_only_when_the_policy_says_reached_or_exploited.py": "foundation/config",
     "test_only_a_signed_organisation_policy_sets_the_gate_looser_than_the_default.py": "foundation/config",

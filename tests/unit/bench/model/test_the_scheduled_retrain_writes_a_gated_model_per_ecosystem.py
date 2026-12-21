@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+
 from bench.model.area import Contract
 from bench.model.retrain_job import RetrainJob, Row
 
@@ -28,12 +29,22 @@ class StubTrainer:
         self.fits = 0
 
     def fit(
-        self, features: Sequence[Mapping[str, float]], labels: Sequence[int], seed: int
+        self,
+        features: Sequence[Mapping[str, float]],
+        labels: Sequence[int],
+        seed: int,
+        weights: Sequence[float] | None = None,
     ) -> dict[str, Any]:
         self.fits += 1
-        mal = [f.get("x", 0.0) for f, y in zip(features, labels, strict=True) if y == 1]
-        leg = [f.get("x", 0.0) for f, y in zip(features, labels, strict=True) if y == 0]
-        mid = (sum(mal) / len(mal) + sum(leg) / len(leg)) / 2
+        self.weights = list(weights) if weights is not None else [1.0] * len(labels)
+        self.labels = list(labels)
+        self.xs = [f.get("x", 0.0) for f in features]
+
+        def mean(label: int) -> float:
+            pairs = [(x, w) for x, w, y in zip(self.xs, self.weights, labels, strict=True) if y == label]
+            return sum(x * w for x, w in pairs) / sum(w for _, w in pairs)
+
+        mid = (mean(1) + mean(0)) / 2
         return {"kind": "stub", "mid": mid, "sign": -1.0 if self.backwards else 1.0}
 
     def score(
@@ -60,6 +71,7 @@ class Kit:
                     "family": f"mf{i // 3}",
                     "label": 1,
                     "split": "train",
+                    "label_tier": "confirmed",
                     "features": {"x": 6.0 + (i % 5)},
                 }
             )
@@ -71,6 +83,7 @@ class Kit:
                     "family": f"lf{i}",
                     "label": 0,
                     "split": "train",
+                    "established": True,
                     "features": {"x": float(i % 4)},
                 }
             )

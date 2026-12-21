@@ -11,11 +11,17 @@ text or names), each ecosystem's rows volume read-only under /rows and the model
 Each ecosystem's rows are named apart (`--rows ECOSYSTEM=PATH`, once per ecosystem): a scheduled ecosystem whose rows
 are not named is refused, and the run says so; a name the schedule does not hold is refused whole.
 
-A row is `{id, ecosystem, family, label (1 malicious, 0 legitimate), split, features: {name: number}}`. The split says
+A row is `{id, ecosystem, family, label (1 malicious, 0 legitimate), split, features: {name: number}}`, and a train row
+also says where its label came from: `label_tier` for a malicious one, `established` for a legitimate one. The split says
 what a row may be used for, and the job holds to it:
   train     the growing train split: the only rows a model is fitted on
   fresh     benign releases newer than the train split: the line is recalibrated on these, never fitted on
   heldout, sealed and anything else: never read here; a row of those kinds marked train is refused whole
+
+Only a trusted label trains: a malicious train row whose `label_tier` is confirmed or corroborated (the leakage gate's
+tiers, `bench.cdi.leakage.Leakage`), a legitimate one whose package is `established` (`bench.model.established`). Every
+other train row is left out and counted by reason. No family weighs more than `FAMILY_SHARE` of its label's fitted rows:
+its rows share that weight, so one large campaign cannot set the model alone.
 
 Per ecosystem, when it is due (`SCHEDULE` days since its last accepted run, read from `<models>/<ecosystem>/run.json`;
 an ecosystem never run is due):
@@ -52,8 +58,9 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from bench.model.retrain_entry import RetrainEntry, RetrainRefused  # noqa: E402
-
+from bench.cdi.leakage import Leakage  # noqa: E402
+from bench.model.retrain_entry import (RetrainEntry,  # noqa: E402
+                                       RetrainRefused)
 from cordon_scanner.ecosystems.registry import EcosystemRegistry  # noqa: E402
 
 
@@ -65,11 +72,17 @@ class Row:
     label: int
     split: str
     features: dict[str, float] = field(default_factory=dict)
+    label_tier: str = ""
+    established: bool = False
 
 
 class Trainer(Protocol):
     def fit(
-        self, features: Sequence[Mapping[str, float]], labels: Sequence[int], seed: int
+        self,
+        features: Sequence[Mapping[str, float]],
+        labels: Sequence[int],
+        seed: int,
+        weights: Sequence[float] | None = None,
     ) -> dict[str, Any]: ...
 
     def score(
@@ -81,7 +94,11 @@ class LightGbmTrainer:
     """The code model's learner (`train.py`'s parameters), over the rows' named features."""
 
     def fit(
-        self, features: Sequence[Mapping[str, float]], labels: Sequence[int], seed: int
+        self,
+        features: Sequence[Mapping[str, float]],
+        labels: Sequence[int],
+        seed: int,
+        weights: Sequence[float] | None = None,
     ) -> dict[str, Any]:
         import lightgbm as lgb
         import numpy as np
@@ -91,7 +108,11 @@ class LightGbmTrainer:
         from bench.model.train import PARAMS
 
         booster = lgb.train(
-            {**PARAMS, "seed": seed, "verbose": -1}, lgb.Dataset(matrix, label=list(labels)), 300
+            {**PARAMS, "seed": seed, "verbose": -1},
+            lgb.Dataset(
+                matrix, label=list(labels), weight=None if weights is None else list(weights)
+            ),
+            300,
         )
         return {"kind": "lightgbm", "features": names, "text": booster.model_to_string()}
 
@@ -120,6 +141,8 @@ class RetrainJob:
     SEED: ClassVar[int] = 20261214
     Z: ClassVar[float] = 1.959963984540054
     NEVER_TRAIN: ClassVar[frozenset[str]] = frozenset({"heldout", "sealed"})
+    #: The most of its label's fitted weight one family may carry.
+    FAMILY_SHARE: ClassVar[float] = 0.05
 
     def __init__(self, trainer: Trainer, models: Path, now: datetime) -> None:
         self.trainer = trainer
@@ -156,11 +179,45 @@ class RetrainJob:
                     features={
                         str(k): float(v) for k, v in dict(data.get("features") or {}).items()
                     },
+                    label_tier=str(data.get("label_tier") or ""),
+                    established=data.get("established") is True,
                 )
             )
         if len({r.id for r in rows}) != len(rows):
             raise SystemExit("refused: a row id is given twice")
         return rows, hashlib.sha256(raw).hexdigest()
+
+    # -- what may train -------------------------------------------------------------------------
+
+    @staticmethod
+    def trusted(rows: Sequence[Row]) -> tuple[list[Row], dict[str, int]]:
+        """The train rows whose label may train, and the count of each reason the rest were left out."""
+        kept: list[Row] = []
+        left: dict[str, int] = defaultdict(int)
+        for row in rows:
+            if row.label == 1:
+                reasons = Leakage.reasons("train", row.label_tier or "none")
+            else:
+                reasons = () if row.established else ("legit_not_established",)
+            if reasons:
+                for reason in reasons:
+                    left[reason] += 1
+            else:
+                kept.append(row)
+        return kept, dict(sorted(left.items()))
+
+    @classmethod
+    def weights(cls, rows: Sequence[Row]) -> tuple[list[float], int]:
+        """Each row's fit weight, and how many families were capped: a family's rows together weigh at most
+        `FAMILY_SHARE` of its label's rows (never less than one row's weight), shared equally among them."""
+        sizes: dict[tuple[int, str], int] = defaultdict(int)
+        per_label: dict[int, int] = defaultdict(int)
+        for row in rows:
+            sizes[(row.label, row.family)] += 1
+            per_label[row.label] += 1
+        cap = {label: max(1.0, cls.FAMILY_SHARE * n) for label, n in per_label.items()}
+        capped = sum(1 for (label, _), n in sizes.items() if n > cap[label])
+        return [min(1.0, cap[r.label] / sizes[(r.label, r.family)]) for r in rows], capped
 
     # -- the schedule -----------------------------------------------------------------------------
 
@@ -226,11 +283,12 @@ class RetrainJob:
 
     def retrain(self, ecosystem: str, rows: Sequence[Row], rows_sha: str) -> dict[str, Any]:
         mine = [r for r in rows if r.ecosystem == ecosystem]
-        train = [r for r in mine if r.split == "train"]
+        train, left_out = self.trusted([r for r in mine if r.split == "train"])
         fresh = [r for r in mine if r.split == "fresh" and r.label == 0]
         summary: dict[str, Any] = {
             "ecosystem": ecosystem,
             "train": len(train),
+            "train_left_out": left_out,
             "train_malicious": sum(r.label for r in train),
             "fresh_benign": len(fresh),
         }
@@ -240,6 +298,7 @@ class RetrainJob:
                 "outcome": "not_retrained",
                 "reason": "too few fresh benign or train rows of each label",
             }
+        weights, capped = self.weights(train)
         oof: dict[int, float] = {}
         per_fold = []
         for held in self.folds(train, self.FOLDS):
@@ -248,14 +307,19 @@ class RetrainJob:
             if len({r.label for r in fit_rows}) < 2:
                 continue
             model = self.trainer.fit(
-                [r.features for r in fit_rows], [r.label for r in fit_rows], self.SEED
+                [r.features for r in fit_rows],
+                [r.label for r in fit_rows],
+                self.SEED,
+                weights=[w for i, w in enumerate(weights) if i not in held_set],
             )
             for i, s in zip(
                 held, self.trainer.score(model, [train[i].features for i in held]), strict=True
             ):
                 oof[i] = s
             per_fold.append(len(held))
-        model = self.trainer.fit([r.features for r in train], [r.label for r in train], self.SEED)
+        model = self.trainer.fit(
+            [r.features for r in train], [r.label for r in train], self.SEED, weights=weights
+        )
         fresh_scores = self.trainer.score(model, [r.features for r in fresh])
         line = self.line(fresh_scores, self.FPR)
         flagged = sum(1 for s in fresh_scores if s >= line)
@@ -267,6 +331,9 @@ class RetrainJob:
             "folds": len(per_fold),
             "fold_sizes": per_fold,
             "families": len({r.family for r in train}),
+            "families_capped": capped,
+            "family_share": self.FAMILY_SHARE,
+            "train_left_out": left_out,
             "recall_oof": [caught, len(mal), *self.wilson(caught, len(mal))],
             "legit_flag_rate_oof": [false_alarms, len(leg), *self.wilson(false_alarms, len(leg))],
             "line": line,
