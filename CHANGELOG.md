@@ -8,6 +8,7 @@ Versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - **Editor extensions go by one ecosystem id, `vscode`, in release history.** The release-history baseline of an extension is kept under `vscode` (it was `openvsx`), and `History.history_identity` names `vscode`; `openvsx` is still read as an input spelling. A baseline stored under the old name is not found offline and is acquired again online. Subject ids (`ext:openvsx/...`) and the verdict model's area names are unchanged: they name the marketplace and the model's own vocabulary, not the ecosystem.
+- **A `scan --history` secret finding is keyed by the blob that holds the credential, not the commit that introduced it.** The introducing commit depended on which branches a clone held, so deleting a branch turned a baselined credential into a new finding. To keep an existing history baseline, run `python scripts/baseline/rekey_history_baseline.py --root . --baseline <file>` once, in a clone that still holds every branch and tag the baseline was written under. An entry whose commit is no longer in any clone cannot be rekeyed: its finding is reported again, failing closed, and is accepted once more under the new key.
 
 ## [0.7.0] - unreleased
 
