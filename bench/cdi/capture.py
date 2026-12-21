@@ -90,6 +90,7 @@ class CaptureIntake:
         work: Path,
         sign_key: Path | None,
         workers: int = 4,
+        canaries: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         work.mkdir(parents=True, exist_ok=True)
         rows = CaptureIntake.labelled(export / "manifest.jsonl")
@@ -150,6 +151,8 @@ class CaptureIntake:
             "reference": f"Cloud live capture, export manifest {record['export_manifest_sha256'][:12]}",
             "paths": [],
             "sets": [*sets, *benign_sets],
+            # A capture run gates: its batches carry the standing canaries unless others are named.
+            "canaries": canaries if canaries is not None else CdiLoop.CANARIES,
         }
         (work / "loop-config.json").write_text(json.dumps(config, indent=1), encoding="utf-8")
         result = CdiLoop.run(config, work / "loop", sign_key)

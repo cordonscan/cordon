@@ -6,7 +6,7 @@ import json
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pytest
 from bench.cdi.discover import Discovery
@@ -104,7 +104,7 @@ class TestTheLoop:
         }
         config["scanner_tree"] = str(Declared.tree(tmp_path))
         config["harness"] = Declared.of(config, pack)
-        result = CdiLoop.run(config, tmp_path / "work", None)
+        result = CdiLoop.run(StandingCanaries.given(config), tmp_path / "work", None)
         report = json.loads(
             (tmp_path / "work" / "discovery_report.json").read_text(encoding="utf-8")
         )
@@ -274,7 +274,7 @@ class StagedKit:
         with pytest.MonkeyPatch.context() as patch:
             if timed:
                 patch.setattr(CdiLoop, "timing", staticmethod(StagedKit.measured))
-            result = CdiLoop.run(config, tmp_path / "work", None)
+            result = CdiLoop.run(StandingCanaries.given(config), tmp_path / "work", None)
         if not (tmp_path / "work" / "evaluation_run.json").is_file():
             return result, {}
         run = json.loads((tmp_path / "work" / "evaluation_run.json").read_text(encoding="utf-8"))
@@ -394,6 +394,33 @@ class TestTheAdversarialGateIsInTheLoop:
         assert {p.read_text(encoding="utf-8") for p in files} == {SHARED + "\n"}
 
 
+class StandingCanaries:
+    """A run that can gate declares canaries, so each test run that is not about canaries carries one blocked and one
+    clear. Where the test has no rescan tool, a stand-in scans only the canaries: the blocked one blocks, the clear one
+    comes back clear, read to the end."""
+
+    UNITS: ClassVar[dict[str, str]] = {"canary-block-1": "blocked", "canary-clear-1": "clear"}
+    TOOL = (
+        "import json, sys\n"
+        "listing, out = sys.argv[1], sys.argv[2]\n"
+        "blocks = [['MALWARE.X.001', 'high', 'high', 'malicious', 'a.py', None, 'capability']]\n"
+        "rows = [{'file': u, 'exit': int(u.startswith('canary-block')), 'seconds': 1.0,\n"
+        "         'content_complete': True, 'findings': blocks if u.startswith('canary-block') else []}\n"
+        "        for u in open(listing).read().split()]\n"
+        "open(out, 'w').write(''.join(json.dumps(r) + '\\n' for r in rows))\n"
+    )
+
+    @staticmethod
+    def given(config: dict[str, Any]) -> dict[str, Any]:
+        if config.get("canaries") or config.get("exploratory") is True:
+            return config
+        tool = Path(config["tools"]) / "rescan_sample.py"
+        if not tool.exists():
+            tool.parent.mkdir(parents=True, exist_ok=True)
+            tool.write_text(StandingCanaries.TOOL, encoding="utf-8")
+        return {**config, "canaries": StandingCanaries.UNITS}
+
+
 class TimedKit:
     """A paired rescan through `CdiLoop.run` with a stand-in for the rescan tool whose scan times the test sets."""
 
@@ -429,6 +456,9 @@ class TimedKit:
         split: str = "work",
         seal_log: dict | None = None,
         canaries: dict | None = None,
+        standing: bool = True,
+        exploratory: bool = False,
+        limits: dict | None = None,
     ) -> dict:
         monkeypatch.setenv("CANDIDATE_EXIT", str(candidate_exit))
         monkeypatch.setenv("BASE_SECONDS", str(base))
@@ -460,15 +490,20 @@ class TimedKit:
         }
         if stated_load:
             config.update({"memory_mib": 4096, "cpu_limit": 2})
+        config.update(limits or {})
         if feedback is not None:
             config["feedback"] = str(feedback)
         if seal_log is not None:
             config["seal_log"] = seal_log
         if canaries is not None:
             config["canaries"] = canaries
+        if exploratory:
+            config["exploratory"] = True
         config["scanner_tree"] = str(Declared.tree(tmp_path))
         config["harness"] = Declared.of(config, pack)
-        return CdiLoop.run(config, tmp_path / "work", None)
+        return CdiLoop.run(
+            StandingCanaries.given(config) if standing else config, tmp_path / "work", None
+        )
 
 
 class TestTheScanTimeIsInTheLoop:
@@ -708,7 +743,7 @@ class TestThePairIsDeclaredAndCheckedBeforeAnyScan:
     ) -> None:
         config, pack = self.config(tmp_path, self.tree(tmp_path / "scanner"))
         config["harness"] = Declared.of(config, pack)
-        result = CdiLoop.run(config, tmp_path / "work", None)
+        result = CdiLoop.run(StandingCanaries.given(config), tmp_path / "work", None)
         assert result["outcome"] != "refused"
         record = Row.read(
             json.loads((tmp_path / "work" / "pair_record.json").read_text(encoding="utf-8"))
@@ -718,7 +753,7 @@ class TestThePairIsDeclaredAndCheckedBeforeAnyScan:
 
     def test_a_run_that_declared_nothing_is_refused_and_scans_nothing(self, tmp_path: Path) -> None:
         config, _ = self.config(tmp_path, self.tree(tmp_path / "scanner"))
-        result = CdiLoop.run(config, tmp_path / "work", None)
+        result = CdiLoop.run(StandingCanaries.given(config), tmp_path / "work", None)
         assert result["outcome"] == "refused" and "not declared" in result["reason"]
         assert not (tmp_path / "work" / "evaluation_run.json").exists()
 
@@ -729,7 +764,7 @@ class TestThePairIsDeclaredAndCheckedBeforeAnyScan:
         config, pack = self.config(tmp_path, tree)
         config["harness"] = Declared.of(config, pack)
         (tree / "engine.py").write_text("RULES = 2\n", encoding="utf-8")
-        result = CdiLoop.run(config, tmp_path / "work", None)
+        result = CdiLoop.run(StandingCanaries.given(config), tmp_path / "work", None)
         assert result["outcome"] == "refused" and "base tree was edited" in result["reason"]
         assert not (tmp_path / "work" / "evaluation_run.json").exists()
 
@@ -737,7 +772,7 @@ class TestThePairIsDeclaredAndCheckedBeforeAnyScan:
         config, pack = self.config(tmp_path, self.tree(tmp_path / "scanner"))
         config["harness"] = Declared.of(config, pack)
         pack.write_text(pack.read_text(encoding="utf-8") + "# changed\n", encoding="utf-8")
-        result = CdiLoop.run(config, tmp_path / "work", None)
+        result = CdiLoop.run(StandingCanaries.given(config), tmp_path / "work", None)
         assert result["outcome"] == "refused" and "candidate tree was edited" in result["reason"]
 
     def test_one_tree_declared_for_both_sides_is_refused(self, tmp_path: Path) -> None:
@@ -747,13 +782,13 @@ class TestThePairIsDeclaredAndCheckedBeforeAnyScan:
             "candidate", "b" * 40, declared["base"]["tree_digest"]
         )
         config["harness"] = declared
-        result = CdiLoop.run(config, tmp_path / "work", None)
+        result = CdiLoop.run(StandingCanaries.given(config), tmp_path / "work", None)
         assert result["outcome"] == "refused"
 
     def test_the_pair_record_cannot_be_edited_afterwards(self, tmp_path: Path) -> None:
         config, pack = self.config(tmp_path, self.tree(tmp_path / "scanner"))
         config["harness"] = Declared.of(config, pack)
-        CdiLoop.run(config, tmp_path / "work", None)
+        CdiLoop.run(StandingCanaries.given(config), tmp_path / "work", None)
         row = json.loads((tmp_path / "work" / "pair_record.json").read_text(encoding="utf-8"))
         row["run_id"] = "someone-elses-run"
         with pytest.raises(EditedRow):
@@ -1122,10 +1157,23 @@ class TestEachBatchCarriesItsCanaries:
         )
         assert result["outcome"] == "refused" and "canaries" in result["reason"]
 
-    def test_a_run_that_declares_none_says_so(
+    def test_a_run_whose_record_can_gate_and_declares_none_is_refused(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        assert TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0)["canaries"] == "none declared"
+        result = TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0, standing=False)
+        assert result["outcome"] == "refused"
+        assert result["reason"] == "a run whose record can gate declares canaries: none declared"
+        assert not (tmp_path / "work" / "evaluation_run.json").exists()
+
+    def test_an_exploratory_run_that_declares_none_says_so_and_gates_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result = TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0, standing=False, exploratory=True)
+        assert (result["outcome"], result["canaries"]) == ("exploratory", "none declared")
+        run = json.loads((tmp_path / "work" / "evaluation_run.json").read_text(encoding="utf-8"))
+        assert (run["exploratory"], run["canaries"]) == (True, "none declared")
+        for record in ("promotion_decision.json", "pair_record.json", "promotion"):
+            assert not (tmp_path / "work" / record).exists()
 
     def test_a_canary_whose_scan_did_not_finish_deviates_even_where_clear_was_expected(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1134,3 +1182,50 @@ class TestEachBatchCarriesItsCanaries:
         result = TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0, canaries=self.CANARIES)
         assert result["outcome"] == "refused"
         assert result["canaries"]["benign"]["base"]["deviating"] == ["canary-clear-1"]
+
+
+class TestTheRunRecordCarriesWhatTheRunRanUnder:
+    """The worker count, memory, CPU and scan timeout a run was given go on the run's own record, never into what a
+    scan found: two runs that differ only in them give byte-identical scan rows and the same gates."""
+
+    @staticmethod
+    def ran(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **limits: int
+    ) -> tuple[dict, dict, bytes]:
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        TimedKit.run(tmp_path, monkeypatch, 1.0, 1.0, limits=limits)
+        work = tmp_path / "work"
+        run = json.loads((work / "evaluation_run.json").read_text(encoding="utf-8"))
+        decision = json.loads((work / "promotion_decision.json").read_text(encoding="utf-8"))
+        rows = (work / "benign.before.jsonl").read_bytes() + (
+            work / "benign.after.jsonl"
+        ).read_bytes()
+        return run, decision, rows
+
+    def test_the_run_record_carries_the_limits(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        run, _, _ = self.ran(tmp_path, monkeypatch)
+        assert run["limits"] == {
+            "workers": 2,
+            "memory_mib": 4096,
+            "cpu_limit": 2,
+            "timeout_seconds": 300,
+        }
+
+    def test_other_limits_change_the_run_record_and_nothing_a_scan_found(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        first, first_decision, first_rows = self.ran(tmp_path / "a", monkeypatch)
+        second, second_decision, second_rows = self.ran(
+            tmp_path / "b",
+            monkeypatch,
+            workers=4,
+            memory_mib=8192,
+            cpu_limit=4,
+            timeout_seconds=600,
+        )
+        assert first["limits"] != second["limits"]
+        assert first_rows == second_rows
+        assert b"memory_mib" not in first_rows and b"workers" not in first_rows
+        assert first_decision["gates"] == second_decision["gates"]

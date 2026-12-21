@@ -39,7 +39,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from bench.cdi.canary import BadCanary, Canaries
 from bench.cdi.discover import Discovery, UnitText
@@ -113,6 +113,17 @@ class PackMatch:
 
 
 class CdiLoop:
+    #: Where a gating run mounts the scanner repository, read-only, beside the corpus mount `/c`: the rescan tool scans
+    #: a unit at `/c/<name>`, so a repository fixture is named from there.
+    CODE_MOUNT: ClassVar[str] = "/code"
+    CORPUS_MOUNT: ClassVar[str] = "/c"
+    #: The standing canaries: the repository's own constructed fixtures, never corpus units. One must block, one must
+    #: come back clear; named relative to the corpus mount so they resolve under the code mount.
+    CANARIES: ClassVar[dict[str, str]] = {
+        "../code/corpus/malicious/npm-postinstall-local": "blocked",
+        "../code/corpus/benign/scoped-public-deps": "clear",
+    }
+
     @staticmethod
     def rescan(
         tools: Path,
@@ -167,6 +178,17 @@ class CdiLoop:
             ]
             for side in sides:
                 side.result()
+
+    @staticmethod
+    def limits(config: dict[str, Any]) -> dict[str, Any]:
+        """What the run ran under, on the run's own record: the worker count, the memory and CPU each side was given
+        and the scan timeout. Never on a facts record, whose bytes stay the same for the same content on any machine."""
+        return {
+            "workers": config.get("workers", 4),
+            "memory_mib": config.get("memory_mib"),
+            "cpu_limit": config.get("cpu_limit"),
+            "timeout_seconds": config.get("timeout_seconds"),
+        }
 
     @staticmethod
     def canaried(sides: dict[str, Path], expected: dict[str, str]) -> dict[str, Any]:
@@ -665,6 +687,16 @@ class CdiLoop:
                 "feedback_written": 0,
             }
         canary_record: dict[str, Any] = {}
+        exploratory = config.get("exploratory") is True
+        if not canaries and not exploratory:
+            # A run whose record can gate (a ladder, pair, bar or release record) has no batch it can trust without
+            # canaries; only a run marked exploratory, whose record gates nothing, may go without them.
+            return {
+                "outcome": "refused",
+                "reason": "a run whose record can gate declares canaries: none declared",
+                "acquisition": acquisition,
+                "feedback_written": 0,
+            }
         sets, rescanned, timings = [], {}, {}
         for entry in config["sets"]:
             units = [
@@ -742,11 +774,25 @@ class CdiLoop:
         )
         run["rescanned"] = rescanned
         run["canaries"] = canary_record or "none declared"
-        if sign_key is not None:
-            decision = Gate.sign(decision, sign_key.read_text(encoding="utf-8"))
+        run["exploratory"] = exploratory
+        run["limits"] = CdiLoop.limits(config)
         (work / "evaluation_run.json").write_text(
             json.dumps(run, indent=1, sort_keys=True), encoding="utf-8"
         )
+        if exploratory:
+            # An exploratory run is measured and recorded, and gates nothing: no signed decision, no promotion
+            # bundle, no pair record, nothing told to the feedback store.
+            return {
+                "outcome": "exploratory",
+                "gates": decision["gates"],
+                "rescanned": rescanned,
+                "canaries": canary_record or "none declared",
+                "limits": CdiLoop.limits(config),
+                "acquisition": acquisition,
+                "feedback_written": 0,
+            }
+        if sign_key is not None:
+            decision = Gate.sign(decision, sign_key.read_text(encoding="utf-8"))
         (work / "promotion_decision.json").write_text(
             json.dumps(decision, indent=1, sort_keys=True), encoding="utf-8"
         )
@@ -781,6 +827,7 @@ class CdiLoop:
             "acquisition": acquisition,
             "feedback_written": written,
             "canaries": canary_record or "none declared",
+            "limits": CdiLoop.limits(config),
             **({"facts_rebuilt": rebuilt} if rebuilt is not None else {}),
         }
 
