@@ -45,13 +45,14 @@ class PreTest:
         reads: Collection[str] = (),
         term_version: str = "",
         unreplayable: int = 0,
+        head: str | None = None,
     ) -> dict[str, Any]:
         """`{"decision": "proceed" | "drop" | "refused", "reasons": [...], numbers...}` for one candidate in one ecosystem.
 
         With the `store` the numbers were measured on, a candidate that reads a fact the store lacks, or terms of another
         version, is refused before any number is read: it stops here with the reason."""
         out_of_family = sorted(set(families_caught) - {own_family})
-        if store is not None and (why := store.refuses(reads, term_version)) is not None:
+        if store is not None and (why := store.refuses(reads, term_version, head)) is not None:
             return {
                 "candidate": candidate,
                 "ecosystem": ecosystem,

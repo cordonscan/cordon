@@ -6,6 +6,7 @@ import json
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 from bench.cdi.discover import Discovery
@@ -805,3 +806,101 @@ class TestThePreTestsOtherClausesAreInTheLoop:
         (record,) = found["records"]
         assert record["decision"] == "drop" and record["milliseconds"] is None
         assert found["refusal"] == "npm: scan time not measured"
+
+
+class TestTheLoopMeasuresACandidateOnlyOnAFactStoreThatServesIt:
+    """With a fact store named in the config, the loop's pre-test reads the store's rebuild record and refuses a
+    candidate that reads a fact the store does not make, terms of another version, or is of another head, before any
+    number is read. A record that cannot be read refuses the candidate too: it is never taken as no store at all."""
+
+    @staticmethod
+    def pretest(tmp_path: Path, facts: dict | None, record: dict | str | None = None) -> dict:
+        pack = LoopKit.pack(tmp_path)
+        misses = [str(tmp_path / "m" / f"m{i}") for i in range(4)]
+        (tmp_path / "misses.txt").write_text("\n".join(misses) + "\n", encoding="utf-8")
+        known = {u: {"family": f"fam-{i}", "ecosystem": "npm"} for i, u in enumerate(misses)}
+        (tmp_path / "families.json").write_text(json.dumps(known), encoding="utf-8")
+        config = {
+            "pack_id": "cdi.t",
+            "root": str(tmp_path),
+            "misses": str(tmp_path / "misses.txt"),
+            "families": str(tmp_path / "families.json"),
+            "own_family": "own",
+            "pretest_budget_ms": 500,
+            "workers": 1,
+        }
+        if facts is not None:
+            path = tmp_path / "store-record.json"
+            if record is not None:
+                path.write_text(
+                    record if isinstance(record, str) else json.dumps(record), encoding="utf-8"
+                )
+            config["facts"] = {"store": str(path), **facts}
+        reach = {"npm": {"units": 2000, "matched": 0}}
+        sets = [{"name": "npm-dev", "area": "npm", "kind": "malware"}]
+        return CdiLoop.pretest(
+            config, pack, reach, sets, {"npm-dev": {"record": {"candidate": {"p99": 0.2}}}}
+        )
+
+    STORE: ClassVar[dict] = {
+        "head": "a" * 40,
+        "term_version": "terms-3",
+        "readers": {"imports": "1", "calls": "2"},
+        "units": 10,
+        "made": 4,
+        "kept": 16,
+        "unread": ["u9"],
+    }
+    SERVED: ClassVar[dict] = {"reads": ["imports"], "term_version": "terms-3", "head": "a" * 40}
+
+    def test_a_candidate_the_store_serves_proceeds_and_the_unread_units_are_counted(
+        self, tmp_path: Path
+    ) -> None:
+        found = self.pretest(tmp_path, self.SERVED, self.STORE)
+        assert found["refusal"] is None and found["records"][0]["decision"] == "proceed"
+        assert found["facts"] == {"head": "a" * 40, "term_version": "terms-3", "unread": 1}
+
+    def test_a_candidate_reading_a_fact_the_store_does_not_make_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        found = self.pretest(tmp_path, {**self.SERVED, "reads": ["imports", "strings"]}, self.STORE)
+        assert found["records"][0]["decision"] == "refused"
+        assert "reads facts this store does not have: strings" in found["refusal"]
+
+    def test_a_candidate_reading_terms_of_another_version_is_refused(self, tmp_path: Path) -> None:
+        found = self.pretest(tmp_path, {**self.SERVED, "term_version": "terms-4"}, self.STORE)
+        assert "terms of version terms-4" in found["refusal"]
+
+    def test_a_candidate_of_another_head_is_refused(self, tmp_path: Path) -> None:
+        found = self.pretest(tmp_path, {**self.SERVED, "head": "b" * 40}, self.STORE)
+        assert "rebuild the store at the candidate's head" in found["refusal"]
+
+    def test_a_store_record_that_cannot_be_read_refuses_the_candidate(self, tmp_path: Path) -> None:
+        for case, record in enumerate((None, "not json", {"head": "a" * 40})):
+            (tmp_path / str(case)).mkdir()
+            found = self.pretest(tmp_path / str(case), self.SERVED, record)
+            assert found["records"] == [] and "fact store" in found["refusal"], record
+
+    def test_a_config_without_a_fact_store_is_measured_as_before(self, tmp_path: Path) -> None:
+        found = self.pretest(tmp_path, None)
+        assert found["refusal"] is None and "facts" not in found
+
+    def test_the_loops_run_stops_a_candidate_the_store_cannot_serve_at_the_pretest(
+        self, tmp_path: Path
+    ) -> None:
+        record = tmp_path / "store-record.json"
+        record.write_text(json.dumps(self.STORE), encoding="utf-8")
+        served = {"store": str(record), **self.SERVED}
+        _, stages = StagedKit.run(tmp_path, drill=StagedKit.drill(tmp_path), facts=served)
+        assert stages["stopped_at"] is None and stages["passed"][0] == "pretest"
+        refused = tmp_path / "refused"
+        refused.mkdir()
+        (refused / "store-record.json").write_text(json.dumps(self.STORE), encoding="utf-8")
+        reading_more = {
+            **served,
+            "store": str(refused / "store-record.json"),
+            "reads": ["imports", "strings"],
+        }
+        _, stages = StagedKit.run(refused, drill=StagedKit.drill(refused), facts=reading_more)
+        assert stages["stopped_at"] == "pretest" and stages["passed"] == []
+        assert "reads facts this store does not have: strings" in stages["reason"]

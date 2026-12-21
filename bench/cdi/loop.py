@@ -379,6 +379,12 @@ class CdiLoop:
                 by_ecosystem[known[unit]["ecosystem"]].add(known[unit]["family"])
         if not by_ecosystem:
             return {"records": [], "refusal": "no miss unit has a family and an ecosystem in the families file"}
+        served: dict[str, Any] = {}
+        if config.get("facts"):
+            try:
+                store, served = CdiLoop.fact_store(config["facts"])
+            except ValueError as unread:
+                return {"records": [], "refusal": str(unread)}
         records = []
         for ecosystem in sorted(by_ecosystem):
             area = reach.get(ecosystem, {})
@@ -396,6 +402,7 @@ class CdiLoop:
                 legit_units=int(area.get("units", 0)),
                 milliseconds=max(slowest, default=0.0),
                 budget_ms=float(config["pretest_budget_ms"]),
+                **served,
             )
             if not slowest:
                 # No rescan of this ecosystem timed the candidate: an unmeasured time never passes as 0 ms.
@@ -407,7 +414,37 @@ class CdiLoop:
                 }
             records.append(record)
         dropped = [f"{r['ecosystem']}: {'; '.join(r['reasons'])}" for r in records if r["decision"] != "proceed"]
-        return {"records": records, "refusal": " | ".join(dropped) or None}
+        out: dict[str, Any] = {"records": records, "refusal": " | ".join(dropped) or None}
+        if served:
+            store = served["store"]
+            out["facts"] = {"head": store.head, "term_version": store.term_version, "unread": len(store.unread)}
+        return out
+
+    @staticmethod
+    def fact_store(facts: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+        """The legitimate fact store the numbers were measured on, from the record its rebuild wrote (`Rebuilt`: head,
+        term version, readers and the unread units), with what the candidate reads: the keyword arguments of
+        `PreTest.decide`. A record that cannot be read is a refusal, never a store that is not there."""
+        from bench.cdi.factstore import FactStore, Reader
+
+        try:
+            record = json.loads(Path(facts["store"]).read_text(encoding="utf-8"))
+            readers = [Reader(str(name), str(version), CdiLoop._unread) for name, version in record["readers"].items()]
+            store = FactStore(readers, str(record["term_version"]), {}, str(record["head"]))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            raise ValueError(f"the fact store's record cannot be read ({type(error).__name__}); rebuild the store") from error
+        store.unread = tuple(record.get("unread") or ())
+        served = {
+            "store": store,
+            "reads": [str(name) for name in facts.get("reads") or ()],
+            "term_version": str(facts.get("term_version", "")),
+            "head": facts.get("head"),
+        }
+        return store, served
+
+    @staticmethod
+    def _unread(content: bytes) -> Any:
+        raise RuntimeError("the loop measures against a kept store; it reads no unit")
 
     @staticmethod
     def stages(
