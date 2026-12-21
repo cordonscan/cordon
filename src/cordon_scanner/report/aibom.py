@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from cordon_scanner.detect.agents.declared.data_sources import DataSources
 from cordon_scanner.detect.agents.mcp_servers.declarations import McpConfigs
 from cordon_scanner.detect.agents.paths import (
     AGENT_SETTINGS_PATHS,
@@ -85,6 +86,17 @@ AI_SDKS: Final = frozenset(
         "mcp", "@modelcontextprotocol/sdk", "fastmcp", "openai-agents", "@openai/agents",
     }
 )  # fmt: skip
+#: The agent frameworks among the AI SDKs, by package name: the framework an agent is built on, as the registry
+#: names it. A repository's framework and version are read from the dependency it resolves to.
+AGENT_FRAMEWORKS: Final = {
+    "langgraph": "LangGraph", "@langchain/langgraph": "LangGraph",
+    "langchain": "LangChain", "langchain-core": "LangChain", "@langchain/core": "LangChain",
+    "crewai": "CrewAI", "autogen": "AutoGen", "pyautogen": "AutoGen", "ag2": "AG2",
+    "semantic-kernel": "Semantic Kernel", "openai-agents": "OpenAI Agents SDK", "@openai/agents": "OpenAI Agents SDK",
+    "claude-agent-sdk": "Claude Agent SDK", "@anthropic-ai/claude-agent-sdk": "Claude Agent SDK",
+    "llama-index": "LlamaIndex", "llama-index-core": "LlamaIndex", "llamaindex": "LlamaIndex",
+    "haystack-ai": "Haystack", "dspy": "DSPy", "dspy-ai": "DSPy",
+}  # fmt: skip
 _HF_LOAD: Final = re.compile(
     r"""(?:from_pretrained|hf_hub_download|snapshot_download|pipeline)\s*\([^)]{0,200}?["']([A-Za-z0-9][\w.-]{0,95}/[\w.-]{1,95})["']"""
 )
@@ -177,6 +189,25 @@ class AiBom:
         return f"{parsed.scheme}://{host}{port}{parsed.path}"
 
     @staticmethod
+    def _data_source(inventory: AiInventory, kind: str, rel: str) -> None:
+        """One data store the repository's agents reach, by kind alone (`postgres`, `s3`, `google-drive`)."""
+        if not kind:
+            return
+        inventory.add(
+            {
+                "type": "data",
+                "bom-ref": f"data-source:{kind}",
+                "name": kind,
+                "properties": AiBom._props(ai_kind="data-source", ai_referenced_in=rel),
+            }
+        )
+
+    @staticmethod
+    def _data_uris(inventory: AiInventory, rel: str, text: str) -> None:
+        for kind in DataSources.in_text(text):
+            AiBom._data_source(inventory, kind, rel)
+
+    @staticmethod
     def _mcp(inventory: AiInventory, rel: str, raw: bytes) -> None:
         try:
             config = json.loads(raw)
@@ -212,6 +243,8 @@ class AiBom:
             if not isinstance(command, str):
                 continue
             args = [str(a) for a in server.get("args") or () if isinstance(a, (str, int, float))]
+            env = server.get("env") if isinstance(server.get("env"), dict) else {}
+            AiBom._data_uris(inventory, rel, " ".join([*args, *(str(v) for v in env.values())]))
             launched = McpConfigs.launched_package(command, args)
             entry: dict[str, Any] = {
                 "type": "application",
@@ -234,6 +267,7 @@ class AiBom:
                 entry["properties"] += AiBom._props(
                     mcp_package=spec, mcp_pinned=str(pinned).lower()
                 )
+                AiBom._data_source(inventory, DataSources.of_connector(spec), rel)
             inventory.add(entry)
 
     @staticmethod
@@ -360,6 +394,7 @@ class AiBom:
                 AiBom._workflow(found, rel, text)
             if suffix in _CODE_SUFFIXES:
                 AiBom._code(found, rel, text)
+                AiBom._data_uris(found, rel, text)
         for dependency in dependencies:
             if dependency.name.lower() in AI_SDKS:
                 found.add(
@@ -369,7 +404,9 @@ class AiBom:
                         "name": dependency.name,
                         "version": dependency.version or "",
                         "purl": dependency.purl,
-                        "properties": AiBom._props(ai_kind="ai-sdk"),
+                        "properties": AiBom._props(
+                            ai_kind="ai-sdk", ai_framework=AGENT_FRAMEWORKS.get(dependency.name.lower(), "")
+                        ),
                     }
                 )
         for entry_list in (found.components, found.services):
@@ -470,4 +507,4 @@ class AiBom:
         return document
 
 
-__all__ = ["AI_SDKS", "AiBom", "AiInventory"]
+__all__ = ["AGENT_FRAMEWORKS", "AI_SDKS", "AiBom", "AiInventory"]

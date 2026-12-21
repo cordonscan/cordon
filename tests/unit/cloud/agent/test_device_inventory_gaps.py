@@ -166,6 +166,7 @@ class TestMcpServersInEachShape:
             "name": "local",
             "transport": "stdio",
             "command": "server",
+            "data_sources": [],
         }
 
     @pytest.mark.parametrize(
