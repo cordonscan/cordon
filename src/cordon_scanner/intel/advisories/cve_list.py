@@ -30,7 +30,10 @@ from typing import Any, ClassVar, Final
 from cordon_scanner.foundation.network.downloads import Download
 from cordon_scanner.version import USER_AGENT
 
-LATEST: Final = "https://api.github.com/repos/CVEProject/cvelistV5/releases/latest"
+#: The newest releases, newest first. Not `releases/latest`: the day's "end of day" release, published just after
+#: midnight's, carries only that day's delta and no baseline, and GitHub calls it the latest until the next hourly one.
+RELEASES: Final = "https://api.github.com/repos/CVEProject/cvelistV5/releases?per_page=10"
+BASELINE_SUFFIX: Final = "_all_CVEs_at_midnight.zip.zip"
 MAX_BASELINE_BYTES: Final = 2 << 30
 
 
@@ -48,26 +51,40 @@ class CveList:
 
     @staticmethod
     def fetch(directory: Path) -> Path:
-        """The latest baseline (`*_all_CVEs_at_midnight.zip.zip`), downloaded into `directory`
-        and checked against the SHA-256 GitHub records for the asset."""
+        """The newest baseline (`*_all_CVEs_at_midnight.zip.zip`) of the newest release that publishes
+        one with a digest, downloaded into `directory` and checked against the SHA-256 GitHub records
+        for the asset. A draft or pre-release is never read."""
         request = urllib.request.Request(
-            LATEST,
+            RELEASES,
             headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
         )
         with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310
-            release = json.loads(Download.read(response, 1 << 20))
-        asset = next(
+            releases = json.loads(Download.read(response, 4 << 20))
+        if not isinstance(releases, list):
+            raise CveListError("the CVE List release list is not a list")
+        published = sorted(
             (
-                a
-                for a in release.get("assets") or []
-                if str(a.get("name") or "").endswith("_all_CVEs_at_midnight.zip.zip")
+                r
+                for r in releases
+                if isinstance(r, dict) and not r.get("draft") and not r.get("prerelease")
             ),
-            None,
+            key=lambda r: str(r.get("published_at") or ""),
+            reverse=True,
         )
-        digest = str((asset or {}).get("digest") or "")
-        url = str((asset or {}).get("browser_download_url") or "")
-        if not asset or not digest.startswith("sha256:") or not url.startswith("https://"):
-            raise CveListError("the latest CVE List release names no baseline with a digest")
+        asset, digest, url = None, "", ""
+        for release in published:
+            for candidate in release.get("assets") or []:
+                if not str(candidate.get("name") or "").endswith(BASELINE_SUFFIX):
+                    continue
+                digest = str(candidate.get("digest") or "")
+                url = str(candidate.get("browser_download_url") or "")
+                if digest.startswith("sha256:") and url.startswith("https://"):
+                    asset = candidate
+                    break
+            if asset:
+                break
+        if not asset:
+            raise CveListError("no recent CVE List release names a baseline with a digest")
         target = directory / "cve-list-baseline.zip"
         hasher = hashlib.sha256()
         size = 0

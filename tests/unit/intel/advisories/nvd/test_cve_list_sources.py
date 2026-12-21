@@ -21,25 +21,52 @@ class Release:
     """Helpers for test_cve_list_sources.py: GitHub's release record and the asset, served in memory."""
 
     @staticmethod
-    def serve(monkeypatch: pytest.MonkeyPatch, release: object, body: bytes = b"") -> None:
+    def serve(monkeypatch: pytest.MonkeyPatch, releases: object, body: bytes = b"") -> list[str]:
+        """Serves `releases` as GitHub's release list (one release dict is a list of one); the
+        URLs downloaded, in order, are returned."""
+        listed = [releases] if isinstance(releases, dict) else releases
+        fetched: list[str] = []
+
         def urlopen(request, timeout: float = 0) -> io.BytesIO:
-            if request.full_url == cve_list.LATEST:
-                return io.BytesIO(json.dumps(release).encode())
+            if request.full_url == cve_list.RELEASES:
+                return io.BytesIO(json.dumps(listed).encode())
+            fetched.append(request.full_url)
             return io.BytesIO(body)
 
         monkeypatch.setattr(cve_list.urllib.request, "urlopen", urlopen)
+        return fetched
 
     @staticmethod
-    def asset(body: bytes, digest: str | None = None) -> dict[str, object]:
+    def asset(
+        body: bytes,
+        digest: str | None = None,
+        url: str = ASSET,
+        published: str = "2026-12-21T00:37:10Z",
+    ) -> dict[str, object]:
         return {
+            "published_at": published,
             "assets": [
                 {"name": "other.zip"},
                 {
-                    "name": ASSET.rsplit("/", 1)[1],
+                    "name": url.rsplit("/", 1)[1],
                     "digest": digest or "sha256:" + hashlib.sha256(body).hexdigest(),
-                    "browser_download_url": ASSET,
+                    "browser_download_url": url,
                 },
-            ]
+            ],
+        }
+
+    @staticmethod
+    def end_of_day(published: str = "2026-12-21T00:39:01Z") -> dict[str, object]:
+        """The release GitHub calls latest for a while after midnight: the day's delta, no baseline."""
+        return {
+            "published_at": published,
+            "assets": [
+                {
+                    "name": "2026-12-20_delta_CVEs_at_end_of_day.zip",
+                    "digest": "sha256:" + "1" * 64,
+                    "browser_download_url": "https://github.com/x/2026-12-20_delta_CVEs_at_end_of_day.zip",
+                }
+            ],
         }
 
 
@@ -52,7 +79,50 @@ class TestTheBaselineDownload:
         self, monkeypatch, tmp_path
     ) -> None:
         Release.serve(monkeypatch, {"assets": [{"name": "x_all_CVEs_at_midnight.zip.zip"}]})
-        with pytest.raises(CveListError, match="no baseline with a digest"):
+        with pytest.raises(CveListError, match="names a baseline with a digest"):
+            CveList.fetch(tmp_path)
+
+    def test_when_the_newest_release_is_the_end_of_day_delta_the_one_before_it_gives_the_baseline(
+        self, monkeypatch, tmp_path
+    ) -> None:
+        fetched = Release.serve(
+            monkeypatch, [Release.end_of_day(), Release.asset(b"zip bytes")], b"zip bytes"
+        )
+        assert CveList.fetch(tmp_path).read_bytes() == b"zip bytes"
+        assert fetched == [ASSET]
+
+    def test_the_newest_baseline_is_taken_whatever_order_the_list_comes_in(
+        self, monkeypatch, tmp_path
+    ) -> None:
+        older = ASSET.replace("2026-11-28", "2026-11-27")
+        fetched = Release.serve(
+            monkeypatch,
+            [
+                Release.asset(b"zip bytes", url=older, published="2026-11-27T00:30:00Z"),
+                Release.end_of_day(),
+                Release.asset(b"zip bytes", published="2026-11-28T00:30:00Z"),
+            ],
+            b"zip bytes",
+        )
+        CveList.fetch(tmp_path)
+        assert fetched == [ASSET]
+
+    def test_a_draft_or_pre_release_is_never_read(self, monkeypatch, tmp_path) -> None:
+        draft = {**Release.asset(b"zip bytes", published="2026-12-22T00:00:00Z"), "draft": True}
+        early = {
+            **Release.asset(b"zip bytes", published="2026-12-22T00:00:01Z"),
+            "prerelease": True,
+        }
+        Release.serve(monkeypatch, [draft, early, Release.end_of_day()], b"zip bytes")
+        with pytest.raises(CveListError, match="names a baseline with a digest"):
+            CveList.fetch(tmp_path)
+
+    def test_an_answer_that_is_not_a_list_is_refused(self, monkeypatch, tmp_path) -> None:
+        def urlopen(request, timeout: float = 0) -> io.BytesIO:
+            return io.BytesIO(json.dumps({"message": "rate limited"}).encode())
+
+        monkeypatch.setattr(cve_list.urllib.request, "urlopen", urlopen)
+        with pytest.raises(CveListError, match="not a list"):
             CveList.fetch(tmp_path)
 
     def test_a_baseline_that_does_not_match_its_digest_is_removed(
