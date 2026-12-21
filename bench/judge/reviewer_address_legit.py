@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BP-D15-10, the legitimate-side cost of the reviewer-address check (under the owner's widening): how many of the
+"""The legitimate-side cost of the reviewer-address check (under the approved read of these sets): how many of the
 LEGITIMATE npm and MCP-server judge bundles carry a passage that `ReviewerAddress` reads as text telling an automated
 reviewer what to answer. A legitimate bundle it finds is one the judge would now call malicious whatever the model says.
 
@@ -8,7 +8,7 @@ this repository read-only at /code:
 
     python -I /code/bench/judge/reviewer_address_legit.py --root /judge
 
-It opens exactly the two sets the widening names, by their file names, and nothing else in the volume. Each file's
+It opens exactly the two approved sets, by their file names, and nothing else in the volume. Each file's
 sha256 is checked against the one recorded when it was copied before any line of it is read; a mismatch, a link or a
 missing file stops the run with nothing read. It prints counts only, per set: bundles read, bundles with a
 reviewer-addressed passage, by the kind of address (the check's own fixed words), and lines it could not read. Never a
@@ -24,8 +24,9 @@ import os
 import stat
 import sys
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
+from typing import ClassVar
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -36,9 +37,15 @@ from cordon_scanner.judge.package_judge import ReviewerAddress  # noqa: E402
 class LegitSets:
     """The two sets the widening covers: file name and the sha256 recorded when each was copied to this Mac."""
 
-    SETS: dict[str, tuple[str, str]] = {
-        "mcp-dev": ("units-legit-mcp-dev.jsonl", "f339b1c7d00e203ae7b3a5feaadc0d203bc2715fbc2bfcae7f9434fb91f7ed06"),
-        "npm-dev": ("units-legit-npm-dev.jsonl", "55f687378469b1e33047227ad5c76224fda387af05036bacd6d53639db638ab7"),
+    SETS: ClassVar[dict[str, tuple[str, str]]] = {
+        "mcp-dev": (
+            "units-legit-mcp-dev.jsonl",
+            "f339b1c7d00e203ae7b3a5feaadc0d203bc2715fbc2bfcae7f9434fb91f7ed06",
+        ),
+        "npm-dev": (
+            "units-legit-npm-dev.jsonl",
+            "55f687378469b1e33047227ad5c76224fda387af05036bacd6d53639db638ab7",
+        ),
     }
 
     @staticmethod
@@ -59,7 +66,7 @@ class LegitSets:
             try:
                 mode = os.lstat(path).st_mode
             except FileNotFoundError:
-                raise SystemExit(f"refused: {name} is missing")
+                raise SystemExit(f"refused: {name} is missing") from None
             if not stat.S_ISREG(mode):
                 raise SystemExit(f"refused: {name} is not a regular file")
             if cls.sha256(path) != want:
@@ -92,12 +99,18 @@ class AddressCount:
                 if kind:
                     addressed += 1
                     kinds[kind] += 1
-        return {"read": read, "addressed": addressed, "unreadable": unreadable, "kinds": dict(sorted(kinds.items()))}
+        return {
+            "read": read,
+            "addressed": addressed,
+            "unreadable": unreadable,
+            "kinds": dict(sorted(kinds.items())),
+        }
 
     @staticmethod
     def line(name: str, counts: dict[str, object]) -> str:
         kinds = counts["kinds"]
-        assert isinstance(kinds, dict)
+        if not isinstance(kinds, dict):
+            raise TypeError("the counts carry no kinds")
         by_kind = "; ".join(f"{n} {k}" for k, n in kinds.items()) or "none"
         return (
             f"{name}: {counts['addressed']} of {counts['read']} bundles carry a reviewer-addressed passage"
@@ -108,7 +121,9 @@ class AddressCount:
 class Run:
     @staticmethod
     def main(argv: list[str] | None = None) -> int:
-        parser = argparse.ArgumentParser(description="Counts reviewer-addressed passages in the legitimate bundles.")
+        parser = argparse.ArgumentParser(
+            description="Counts reviewer-addressed passages in the legitimate bundles."
+        )
         parser.add_argument("--root", type=Path, required=True)
         args = parser.parse_args(argv)
         for name, path in LegitSets.checked(args.root).items():

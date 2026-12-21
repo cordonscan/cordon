@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""BP-D15-10, the malicious side of the reviewer-address check's pair: how many bundles of the DataDog PyPI DEV side
-(the BP-D15-14 set, pypi-judge's units-dd-dev-side.jsonl; never its HELD side, a sealed set or fresh-1) carry a
+"""The malicious side of the reviewer-address check's pair: how many bundles of the DataDog PyPI DEV side
+(the judge's recorded malicious set, pypi-judge's units-dd-dev-side.jsonl; never its HELD side, a sealed set or fresh-1) carry a
 passage `ReviewerAddress` reads as text telling an automated reviewer what to answer, under the check of the code tree
 given by --src. Run once with the tree before a change to the check and once with the tree after it, the same file
 both times, to show the change does not move this count.
@@ -10,7 +10,7 @@ read-only:
 
     python -I /w/reviewer_address_malicious.py --set /u/pypi-judge/units-dd-dev-side.jsonl --src /before/src
 
-The file's sha256 is checked against the one recorded for BP-D15-14 (prefix and suffix) before any line is read; a
+The file's sha256 is checked against the recorded one (prefix and suffix) before any line is read; a
 mismatch, a link or a missing file stops the run with nothing read. It prints counts only: the file's sha256 and size,
 bundles read, bundles with an address by the check's own kind words, and lines it could not read. Never a unit, an
 id, a name or any text from a bundle; nothing is written anywhere.
@@ -29,7 +29,7 @@ from pathlib import Path
 
 
 class TheSet:
-    #: BP-D15-14's malicious side as recorded (41-VERIFY-c4.tsv): sha256 03ce609e...c76d.
+    #: The recorded malicious side: sha256 03ce609e...c76d.
     PREFIX = "03ce609e"
     SUFFIX = "c76d"
     NAME = "units-dd-dev-side.jsonl"
@@ -88,7 +88,12 @@ class Run:
         sys.path.insert(0, str(args.src))
         from cordon_scanner.judge.package_judge import ReviewerAddress
 
-        print(json.dumps({"set sha256": sha, "bytes": size, **Count.of(args.set, ReviewerAddress.found)}), flush=True)
+        print(
+            json.dumps(
+                {"set sha256": sha, "bytes": size, **Count.of(args.set, ReviewerAddress.found)}
+            ),
+            flush=True,
+        )
         return 0
 
 

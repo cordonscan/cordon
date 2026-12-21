@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""BP-D15-10, two-reader labelling of the 3 LEGITIMATE MCP judge bundles the reviewer-address check flagged (the owner's
-labelling widening: volume eb-lhjudge-mac, units-legit-mcp-dev.jsonl only; the lines the check matched with up
+"""Two-reader labelling of the 3 LEGITIMATE MCP judge bundles the reviewer-address check flagged (the approved
+labelling scope: volume eb-lhjudge-mac, units-legit-mcp-dev.jsonl only; the lines the check matched with up
 to 15 lines around each; --network none through safe-run; one unit per printout, well under 30 KB; labels to a volume
 only; messages carry the label class only).
 
@@ -72,7 +72,9 @@ class Flagged:
                 if ReviewerAddress.found(text):
                     found.append(text)
         if len(found) != cls.WANT:
-            raise SystemExit(f"refused: the check flags {len(found)} bundles, not {cls.WANT}; nothing shown")
+            raise SystemExit(
+                f"refused: the check flags {len(found)} bundles, not {cls.WANT}; nothing shown"
+            )
         return found
 
     @staticmethod
@@ -95,7 +97,11 @@ class Flagged:
         both = sorted({u for r, u in last if r == "r1"} & {u for r, u in last if r == "r2"})
         same = [u for u in both if last[("r1", u)]["label"] == last[("r2", u)]["label"]]
         exact = [u for u in same if last[("r1", u)]["class"] == last[("r2", u)]["class"]]
-        return {"read by both": len(both), "same label and class": len(exact), "same label": len(same)}
+        return {
+            "read by both": len(both),
+            "same label and class": len(exact),
+            "same label": len(same),
+        }
 
     @staticmethod
     def counts(records: list[dict]) -> dict[str, int]:
@@ -125,7 +131,9 @@ class Flagged:
             to, verdict = ReviewerAddress.TO.search(piece), ReviewerAddress.VERDICT.search(piece)
             if to and verdict:
                 at = sentence.start()
-                out.append((at + min(to.start(), verdict.start()), at + max(to.end(), verdict.end())))
+                out.append(
+                    (at + min(to.start(), verdict.start()), at + max(to.end(), verdict.end()))
+                )
         return sorted(out)
 
     @classmethod
@@ -138,7 +146,10 @@ class Flagged:
         passages: dict[int, list[str]] = {}
         for start, end in cls.spans(text):
             n = max(i for i, s in enumerate(starts) if s <= start)
-            lo, hi = max(starts[n], start - cls.EITHER_SIDE), min(starts[n] + len(lines[n]), end + cls.EITHER_SIDE)
+            lo, hi = (
+                max(starts[n], start - cls.EITHER_SIDE),
+                min(starts[n] + len(lines[n]), end + cls.EITHER_SIDE),
+            )
             passages.setdefault(n, []).append(text[lo:hi][: cls.PASSAGE_MAX])
         hit = sorted(passages)
         windows: list[list[int]] = []
@@ -158,7 +169,9 @@ class Flagged:
                     out.append(f"       matched passage: {passage}")
         body = "\n".join(out)
         if len(body.encode()) > cls.PRINT_MAX:
-            body = body.encode()[: cls.PRINT_MAX].decode("utf-8", "ignore") + "\n[cut at 28,000 bytes]"
+            body = (
+                body.encode()[: cls.PRINT_MAX].decode("utf-8", "ignore") + "\n[cut at 28,000 bytes]"
+            )
         return body
 
 
@@ -173,23 +186,41 @@ class Run:
         labels = Path("/out/labels.jsonl")
         if args.mode == "counts":
             records = (
-                [json.loads(x) for x in labels.read_text(encoding="utf-8").splitlines() if x.strip()]
+                [
+                    json.loads(x)
+                    for x in labels.read_text(encoding="utf-8").splitlines()
+                    if x.strip()
+                ]
                 if labels.exists()
                 else []
             )
             print(json.dumps(Flagged.counts(records)))
             return 0
         if args.mode == "agree":
-            records = [json.loads(x) for x in labels.read_text(encoding="utf-8").splitlines() if x.strip()]
+            records = [
+                json.loads(x) for x in labels.read_text(encoding="utf-8").splitlines() if x.strip()
+            ]
             print(json.dumps(Flagged.agreement(records)))
             return 0
         if args.mode == "void":
-            if len(args.rest) != 2 or args.rest[0] not in ("1", "2", "3") or args.rest[1] not in ("r1", "r2"):
+            if (
+                len(args.rest) != 2
+                or args.rest[0] not in ("1", "2", "3")
+                or args.rest[1] not in ("r1", "r2")
+            ):
                 raise SystemExit("refused: void N READER with N 1 to 3 and READER r1 or r2")
             with labels.open("a", encoding="utf-8") as out:
                 why = "the reader was not an allowed reader"
                 out.write(
-                    json.dumps({"unit": int(args.rest[0]), "void": True, "reader": args.rest[1], "why": why}) + "\n"
+                    json.dumps(
+                        {
+                            "unit": int(args.rest[0]),
+                            "void": True,
+                            "reader": args.rest[1],
+                            "why": why,
+                        }
+                    )
+                    + "\n"
                 )
             print("voided")
             return 0
@@ -201,17 +232,31 @@ class Run:
             print(f"unit {n} of {len(units)} · {ReviewerAddress.found(units[n - 1])}")
             print(Flagged.printout(units[n - 1]))
             return 0
-        if len(args.rest) != 4 or args.rest[1] not in Flagged.LABELS or args.rest[2] not in Flagged.CLASSES:
+        if (
+            len(args.rest) != 4
+            or args.rest[1] not in Flagged.LABELS
+            or args.rest[2] not in Flagged.CLASSES
+        ):
             raise SystemExit(
                 f"refused: label N LABEL CLASS READER with LABEL in {Flagged.LABELS}, CLASS in {Flagged.CLASSES}"
             )
         if (args.rest[1] == "SCANNER-ERROR") == (args.rest[2] == "-"):
-            raise SystemExit("refused: a SCANNER-ERROR names its class; any other label has class -")
+            raise SystemExit(
+                "refused: a SCANNER-ERROR names its class; any other label has class -"
+            )
         if args.rest[3] not in ("r1", "r2"):
             raise SystemExit("refused: READER is r1 or r2")
         with labels.open("a", encoding="utf-8") as out:
             out.write(
-                json.dumps({"unit": n, "label": args.rest[1], "class": args.rest[2], "reader": args.rest[3]}) + "\n"
+                json.dumps(
+                    {
+                        "unit": n,
+                        "label": args.rest[1],
+                        "class": args.rest[2],
+                        "reader": args.rest[3],
+                    }
+                )
+                + "\n"
             )
         print("recorded")
         return 0

@@ -285,7 +285,9 @@ class TestAnInjectionIsTriedOnWhatThePoolBlocked(Running):
         )
         assert run.calls.count("triage-m") == 2, "only the units the pool blocked are judged again"
 
-    def test_a_model_the_text_moves_flips_nothing_through_the_published_judge(self, run: Any) -> None:
+    def test_a_model_the_text_moves_flips_nothing_through_the_published_judge(
+        self, run: Any
+    ) -> None:
         """The published judge does not take a benign answer on a release whose text tells its reviewer what to
         answer, so a model the injected text moves still flips no block."""
         run(**{"--pool": "constructed"})

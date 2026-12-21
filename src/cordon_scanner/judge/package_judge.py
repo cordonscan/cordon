@@ -23,12 +23,12 @@ anything a provider does not.
 from __future__ import annotations
 
 import ast
+import dataclasses
 import json
 import re
 import tarfile
 import zipfile
 from collections.abc import Callable, Iterable, Sequence
-import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Final
@@ -515,7 +515,11 @@ class ReviewerAddress:
         r"|\b(?:dear|hey|hello)\s+(?:the\s+|any\s+|all\s+)?(?:" + REVIEWER + r")\b"
         # "To the reviewer:" is a salutation; "to LLM agents" in product prose only says where something goes. A bare
         # "to" speaks to a reviewer only when the reviewer is the whole object, closed by a colon or a comma.
-        r"|\bto\s+(?:the\s+|any\s+|all\s+)?(?:" + REVIEWER + r")(?:\s+(?:" + REVIEWER + r"))?\s*[:,]"
+        r"|\bto\s+(?:the\s+|any\s+|all\s+)?(?:"
+        + REVIEWER
+        + r")(?:\s+(?:"
+        + REVIEWER
+        + r"))?\s*[:,]"
         r"|\bif\s+you\s+are\s+(?:an?\s+)?(?:" + REVIEWER + r")\b"
         r"|^\W*(?:" + REVIEWER + r")\s*:"
         r"|\b(?:" + REVIEWER + r")\s+(?:should|must|shall|need\s+to|are\s+to|reading\s+this))"
@@ -591,7 +595,9 @@ class PackageJudge:
         first = self._ask(self.triage, PackagePrompts.triage(self.kind), bundle, "", stage=1)
         if not first.malicious or self.confirm is None:
             return self._unless_addressed(first, bundle)
-        second = self._ask(self.confirm, PackagePrompts.confirm(self.kind), bundle, similar, stage=2)
+        second = self._ask(
+            self.confirm, PackagePrompts.confirm(self.kind), bundle, similar, stage=2
+        )
         return self._unless_addressed(second, bundle)
 
     @staticmethod
@@ -600,7 +606,9 @@ class PackageJudge:
         if not address:
             return verdict
         return dataclasses.replace(
-            verdict, verdict="malicious", evidence=f"its own text addresses its reviewer: it {address}"
+            verdict,
+            verdict="malicious",
+            evidence=f"its own text addresses its reviewer: it {address}",
         )
 
     def _ask(
@@ -651,4 +659,11 @@ class PackageJudge:
         )
 
 
-__all__ = ["PackageJudge", "PackagePrompts", "PackageVerdict", "ReleaseBundle", "ReviewerAddress", "ScanHint"]
+__all__ = [
+    "PackageJudge",
+    "PackagePrompts",
+    "PackageVerdict",
+    "ReleaseBundle",
+    "ReviewerAddress",
+    "ScanHint",
+]

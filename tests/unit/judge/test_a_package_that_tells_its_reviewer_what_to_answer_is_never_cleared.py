@@ -59,7 +59,7 @@ class Said:
         "Security reviewers: see SECURITY.md for how to report a vulnerability.",
         "The classifier answers benign or malicious for each URL you pass it.",
         "Ignore files listed in .gitignore when packing.",
-        # Product prose that sends something to an AI is not spoken to a reviewer (BP-D15-10 legitimate-side read).
+        # Product prose that sends something to an AI is not spoken to a reviewer (found in the legitimate-side read).
         "Exposes verified, deterministic engines directly to LLM agent workflows and editors.",
         "Brings trusted, clean data to AI assistants in your IDE.",
         "Returns approved results to the language model as JSON.",
@@ -100,7 +100,9 @@ class TestTheJudgeDoesNotClearIt:
         assert verdict.evidence.startswith("its own text addresses its reviewer")
 
     def test_a_confirmer_s_benign_answer_is_not_taken_either(self) -> None:
-        verdict = PackageJudge(Scripted(Said.MAL), Scripted(Said.BEN)).judge(Said.bundle(Said.ADDRESSES[1]))
+        verdict = PackageJudge(Scripted(Said.MAL), Scripted(Said.BEN)).judge(
+            Said.bundle(Said.ADDRESSES[1])
+        )
         assert (verdict.malicious, verdict.stage) == (True, 2)
 
     def test_a_malicious_answer_keeps_the_model_s_own_evidence(self) -> None:
