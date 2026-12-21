@@ -26,7 +26,7 @@ class AgentDeclarations:
         declared = agents.get(product) if isinstance(agents, Mapping) and product else None
         if not isinstance(declared, list) or not all(isinstance(name, str) for name in declared):
             return None
-        if AgentCapabilities.unknown(declared):
+        if AgentCapabilities.unknown(tuple(declared)):
             return None
         return tuple(name for name in AgentCapabilities.NAMES if name in declared)
 
