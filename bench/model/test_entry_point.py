@@ -226,7 +226,7 @@ class TestWhatTheMutationsFound:
     def test_a_command_line_that_is_not_text_is_read_without_failing(self, monkeypatch) -> None:
         monkeypatch.setenv(area.EntryPoint.ENV, "4242")
         monkeypatch.setattr(area.Path, "exists", lambda self: True)
-        monkeypatch.setattr(area.Path, "read_bytes", lambda self: b"\xff\xfe python train.py\x00--area\x00fixture")
+        monkeypatch.setattr(area.Path, "read_bytes", lambda self: b"\xff\xfepython\x00train.py\x00--area\x00fixture")
         assert area.EntryPoint.granted(parent=4242) is True
         monkeypatch.setattr(area.Path, "read_bytes", lambda self: b"\xff\xfe python other.py")
         assert area.EntryPoint.granted(parent=4242) is False

@@ -6,7 +6,9 @@ written (the model, `metrics.json` and the training list's sha256) only when the
 Runs ONLY inside safe-run (--network none), never on the host, over masked feature rows (numbers and labels; no code,
 text or names), each ecosystem's rows volume read-only under /rows and the models volume at /models:
 
-    python -I /code/bench/model/retrain_job.py --rows npm=/rows/npm/rows.jsonl --models /models [--now ...]
+    python -I /code/bench/model/train.py --area retrain --rows npm=/rows/npm/rows.jsonl --models /models [--now ...]
+
+Like every trainer it runs only when `train.py` started it (`area.EntryPoint`): run on its own it is refused.
 
 Each ecosystem's rows are named apart (`--rows ECOSYSTEM=PATH`, once per ecosystem): a scheduled ecosystem whose rows
 are not named is refused, and the run says so; a name the schedule does not hold is refused whole.
@@ -522,4 +524,7 @@ class RetrainJob:
 
 
 if __name__ == "__main__":
+    from bench.model.area import EntryPoint
+
+    EntryPoint.require(__file__)
     sys.exit(RetrainJob.main())

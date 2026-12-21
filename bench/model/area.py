@@ -41,6 +41,7 @@ class EntryPoint:
         "mcp-channel": "mcp_channel_model.py",
         "mcp-lines": "mcp_recalibrate.py",
         "intent": "intent_build.py",
+        "retrain": "retrain_job.py",
     }
     #: Scripts that put finished models together or copy them (they fit nothing and make no new model).
     PACKAGING = frozenset({"bundle.py"})
