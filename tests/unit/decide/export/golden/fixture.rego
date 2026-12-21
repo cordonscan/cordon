@@ -18,6 +18,7 @@ shortfall_rank contains level_rank["review"] if input.shortfalls.gaps
 shortfall_rank contains level_rank[incomplete_level] if input.shortfalls.bundle_expired
 shortfall_rank contains level_rank[incomplete_level] if input.shortfalls.intel_stale
 shortfall_rank contains level_rank[incomplete_level] if input.shortfalls.provenance_unverified
+shortfall_rank contains level_rank["review"] if input.shortfalls.image_unknown
 
 fired contains "" if false
 

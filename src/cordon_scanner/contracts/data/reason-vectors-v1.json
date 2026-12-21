@@ -515,6 +515,22 @@
       "sentence": null
     },
     {
+      "code": "R208",
+      "params": {},
+      "locations": [],
+      "sentence": "what the image does when it runs is not known"
+    },
+    {
+      "code": "R208",
+      "params": {
+        "note": "free text"
+      },
+      "locations": [
+        "R208.note"
+      ],
+      "sentence": null
+    },
+    {
       "code": "R300",
       "params": {
         "ecosystem": "npm"

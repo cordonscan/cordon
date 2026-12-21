@@ -174,6 +174,12 @@ class Stage:
         return Make.ask(Make.policy(), EvidenceSet(advisory_gap=True))
 
     @staticmethod
+    def R208() -> Decision:
+        rule = {"id": "no-root", "tier": "deny", "then": "block", "reason": "R700", "when": {"image.runs_as_root": True}}
+        image = ArtifactRef(kind="container_image", subject_id="pkg:oci/library/redis", digest=ARTIFACT.digest)
+        return Make.ask(Make.policy([rule]), artifact=image)
+
+    @staticmethod
     def R205() -> Decision:
         policy = Make.policy(
             [
@@ -436,7 +442,7 @@ class Stage:
 class Codes:
     STAGE: ClassVar[tuple[str, ...]] = (
         "R100", "R101", "R102", "R103",
-        "R200", "R201", "R202", "R203", "R204", "R205", "R207",
+        "R200", "R201", "R202", "R203", "R204", "R205", "R207", "R208",
         "R300",
         "R400", "R401", "R404",
         "R500", "R501", "R502", "R503", "R504", "R505",

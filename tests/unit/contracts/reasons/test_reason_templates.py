@@ -128,6 +128,7 @@ class TestTheSentences:
         )
         assert render("R205", {}) == "provenance is present but cannot be verified"
         assert render("R207", {}) == "no advisory data was available"
+        assert render("R208", {}) == "what the image does when it runs is not known"
         assert render("R206", {}) == (
             "an earlier decision about this subject contradicted itself when it was written and is withdrawn"
         )

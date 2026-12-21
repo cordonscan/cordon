@@ -18,7 +18,8 @@ from typing import ClassVar
 
 from cordon_scanner.decide.decision.bounds import Bounds
 from cordon_scanner.decide.decision.compiler import PolicyCompiler
-from cordon_scanner.decide.decision.evidence import Approval, FindingFact
+from cordon_scanner.contracts.subjects import SubjectKind
+from cordon_scanner.decide.decision.evidence import Approval, ArtifactRef, FindingFact, ImageFacts
 from cordon_scanner.decide.decision.facts import Facts, Matcher
 from cordon_scanner.decide.decision.outcome import Reason, Relaxation, States
 from cordon_scanner.decide.decision.reason_map import ReasonMap
@@ -156,15 +157,22 @@ class Completeness:
                     Reason("R205", "provenance is present but cannot be verified", params=()),
                 )
             )
+        if cls.image_unknown(facts.artifact, policy):
+            found.append(
+                (
+                    defaults.on_gaps,
+                    Reason("R208", "what the image does when it runs is not known", params=()),
+                )
+            )
         return found
 
     @staticmethod
     def setting_of(reason: Reason) -> str:
         """The policy default that gave a shortfall its level: `unresolved` for R203, `on_gaps` for an unexamined
-        part of the content, `on_incomplete` for everything else."""
+        part of the content and for an image whose run facts are not known, `on_incomplete` for everything else."""
         if reason.code == "R203":
             return "unresolved"
-        if reason.code == "R204" and reason.rule_id is not None:
+        if (reason.code == "R204" and reason.rule_id is not None) or reason.code == "R208":
             return "on_gaps"
         return "on_incomplete"
 
@@ -177,6 +185,20 @@ class Completeness:
         "signature.signer",
         "publisher.age_days",
     )
+
+    @staticmethod
+    def image_unknown(artifact: ArtifactRef, policy: CompiledPolicy) -> bool:
+        """Whether a container image whose run facts no scan reported is decided by a policy that reads them: the facts are
+        then not known, which is a gap at `on_gaps`, never a rule that did not fire."""
+        return (
+            artifact.kind == SubjectKind.CONTAINER_IMAGE.value
+            and artifact.image is None
+            and any(
+                item.field in ImageFacts.FIELDS
+                for rule in policy.rules
+                for item in (*rule.applies_to, *rule.when, *rule.require)
+            )
+        )
 
     @classmethod
     def reads_provenance(cls, policy: CompiledPolicy) -> bool:

@@ -17,6 +17,33 @@ from cordon_scanner.decide.decision.records import Checks, DecisionError, Instan
 
 
 @dataclass(frozen=True, slots=True)
+class ImageFacts(JsonRecord):
+    """What a container image does when it runs, from the newest scan of its bytes: what `image.*` reads. An image no scan
+    reported has no record (`ArtifactRef.image` is `None`), never one that says "not root, no ports"; a policy that reads
+    these facts says so for it (R208)."""
+
+    FIELDS: ClassVar[tuple[str, ...]] = ("image.runs_as_root", "image.exposed_ports", "image.setuid_files")
+
+    runs_as_root: bool
+    exposed_ports: tuple[str, ...] = ()
+    setuid_files: int = 0
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.runs_as_root, bool):
+            raise DecisionError("ImageFacts.runs_as_root: expected true or false")
+        Checks.strings("ImageFacts", "exposed_ports", self.exposed_ports)
+        Checks.whole("ImageFacts", "setuid_files", self.setuid_files)
+
+    def value(self, field: str) -> Any:
+        """The value an `image.*` field reads."""
+        return {
+            "image.runs_as_root": self.runs_as_root,
+            "image.exposed_ports": self.exposed_ports,
+            "image.setuid_files": self.setuid_files,
+        }[field]
+
+
+@dataclass(frozen=True, slots=True)
 class ArtifactRef(JsonRecord):
     """What is being decided on: the subject (a canonical id), the exact bytes (a digest) and the facts a policy rule reads."""
 
@@ -32,6 +59,10 @@ class ArtifactRef(JsonRecord):
     released_at: str | None = None
     registry: str | None = None
     """The host the artifact was served from (`registry.npmjs.org`), when known: what `registry.host` reads (R505)."""
+    image: ImageFacts | None = None
+    """What a container image does when it runs, when a scan of its bytes said: what `image.*` reads. Only a container image has it."""
+
+    NESTED: ClassVar[dict[str, type[JsonRecord]]] = {"image": ImageFacts}
 
     def __post_init__(self) -> None:
         Checks.one_of("ArtifactRef", "kind", self.kind, tuple(kind.value for kind in SubjectKind))
@@ -49,6 +80,8 @@ class ArtifactRef(JsonRecord):
             Instants.parse(self.released_at)
         if self.registry is not None:
             Checks.text("ArtifactRef", "registry", self.registry)
+        if self.image is not None and self.kind != SubjectKind.CONTAINER_IMAGE.value:
+            raise DecisionError(f"ArtifactRef.image: only a container image has image facts, not a {self.kind}")
 
     def age_days(self, clock: datetime) -> int | None:
         """Whole days since the release at `clock`, or `None` when the release time is not known."""

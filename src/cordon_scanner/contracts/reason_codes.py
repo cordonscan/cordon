@@ -171,6 +171,15 @@ class ReasonCodes:
             False,
         ),
         ReasonCode(
+            "R208",
+            "image_facts_unknown",
+            "R2",
+            "Image behaviour not known",
+            "medium",
+            "what the image does when it runs is not known",
+            True,
+        ),
+        ReasonCode(
             "R300",
             "unmeasured_content_rule",
             "R3",

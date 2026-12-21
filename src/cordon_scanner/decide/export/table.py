@@ -51,6 +51,7 @@ class ExportTable:
         "bundle_expired",
         "intel_stale",
         "provenance_unverified",
+        "image_unknown",
     )
     #: The rank of each state, and of each level a shortfall may be set to (a `warn` raises nothing).
     STATE_RANK: ClassVar[dict[str, int]] = {
@@ -109,11 +110,11 @@ class ExportTable:
         )
 
     def level_of(self, shortfall: str, environment: str) -> str:
-        """The level the policy sets for a shortfall in an environment: `unresolved` and `gaps` have their own, the rest follow
-        `on_incomplete`."""
+        """The level the policy sets for a shortfall in an environment: `unresolved` has its own, `gaps` and `image_unknown` take
+        `on_gaps`, the rest follow `on_incomplete`."""
         if shortfall == "unresolved":
             return self.unresolved
-        if shortfall == "gaps":
+        if shortfall in ("gaps", "image_unknown"):
             return self.on_gaps
         levels = dict(self.on_incomplete)
         return levels.get(environment, levels["*"])

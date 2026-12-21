@@ -132,6 +132,16 @@
       "state": "active"
     },
     {
+      "code": "R208",
+      "name": "image_facts_unknown",
+      "group": "R2",
+      "title": "Image behaviour not known",
+      "severity": "medium",
+      "explanation": "what the image does when it runs is not known",
+      "overridable": true,
+      "state": "active"
+    },
+    {
       "code": "R300",
       "name": "unmeasured_content_rule",
       "group": "R3",

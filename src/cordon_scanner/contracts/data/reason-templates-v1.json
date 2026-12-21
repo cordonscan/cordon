@@ -212,6 +212,18 @@
       ]
     },
     {
+      "code": "R208",
+      "name": "image_facts_unknown",
+      "params": [],
+      "variants": [
+        {
+          "requires": [],
+          "optional": [],
+          "template": "what the image does when it runs is not known"
+        }
+      ]
+    },
+    {
       "code": "R300",
       "name": "unmeasured_content_rule",
       "params": [

@@ -232,6 +232,7 @@ class ReasonTemplates:
             ),
         ),
         CodeTemplate("R207", (), (Variant((), "no advisory data was available"),)),
+        CodeTemplate("R208", (), (Variant((), "what the image does when it runs is not known"),)),
         CodeTemplate(
             "R300",
             (Param("ecosystem", "id", pattern=PURL_TYPE, max_length=32),),
