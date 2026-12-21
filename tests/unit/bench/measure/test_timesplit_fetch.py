@@ -15,7 +15,7 @@ sys.path.insert(0, str(REPO / "bench" / "tools"))
 sys.path.insert(0, str(REPO / "bench" / "suites"))
 sys.path.insert(0, str(REPO / "bench"))
 
-from timesplit import TimeSplit
+from timesplit import GitFailed, TimeSplit
 
 
 class Dataset:
@@ -113,3 +113,16 @@ class TestFetchOnATreeWithoutHistory:
         assert TimeSplit.fetch(into, source=source.as_uri(), frozen=frozen) == [
             "samples/npm/cordon-fixture-new.zip"
         ]
+
+
+class TestAFailedGitCommand:
+    def test_it_says_what_git_said(self, tmp_path: Path) -> None:
+        """A failure names its cause: the Windows runs showed only "exit status 255"."""
+        Dataset.git("init", "-q", cwd=tmp_path)
+        try:
+            TimeSplit.git("rev-parse", "--verify", "no-such-ref^{commit}", cwd=tmp_path)
+        except subprocess.CalledProcessError as error:
+            assert isinstance(error, GitFailed) and error.returncode != 0
+            assert "fatal:" in str(error) and error.stderr.strip() in str(error)
+        else:
+            raise AssertionError("a ref that does not exist was verified")
