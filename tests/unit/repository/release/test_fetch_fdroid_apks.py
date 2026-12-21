@@ -215,9 +215,12 @@ class TestAnOutageOfFDroid:
         table = Table.write(tmp_path, ("a.gpl_1.apk", b"gpl", GPL, "GPL-3.0-only"))
         host = Answers(Http.error(404), b"gpl")
         monkeypatch.setattr(urllib.request, "urlopen", host)
-        with pytest.raises(urllib.error.HTTPError):
+        with pytest.raises(urllib.error.HTTPError) as raised:
             Apps.fetch(table, tmp_path / "apks")
-        assert host.asked == 1 and waited == []
+        # The error raised to the caller holds its response; this test is that caller and closes it, else Python
+        # 3.14 and later report the leaked file at the next test on the worker.
+        raised.value.close()
+        assert host.asked == 1 and waited == [] and raised.value.fp.closed
 
     def test_a_changed_file_is_not_tried_again(self, tmp_path, monkeypatch, waited) -> None:
         table = Table.write(tmp_path, ("a.gpl_1.apk", b"gpl", GPL, "GPL-3.0-only"))
