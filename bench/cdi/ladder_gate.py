@@ -10,6 +10,9 @@ onto a new branch does not make it new, while a change first written after the s
 decides nothing here: a commit's dates are whatever its author sets.
 
 A record is `ladder_records/<patch-id>.json` beside this file, keyed by that patch-id so it survives the same rebases,
+or a push record, `ladder_records/push-<head sha>.json`, measured at the head of one landed push: it lists in `covers`
+the full sha of each detection commit of that push, and stands for each of them (a push lands as one unit, so its
+combined effect is the change users get). A commit no record names, by patch-id or in a `covers` list, has none;
 and holds the ladder's numbers and the paired-gate decision (`ladder.Ladder`, `ladder.MergeCheck`). The patch-id is of
 the commit's change to the detection paths only, so adding the record in the same commit does not change it.
 
@@ -118,15 +121,28 @@ class LadderGate:
             ) from None
         return start
 
-    def record(self, patch_id: str) -> dict[str, Any] | None:
+    def record(self, patch_id: str, sha: str = "") -> dict[str, Any] | None:
+        """The record of a commit: its own, by patch-id, else the push record whose `covers` names its full sha."""
         path = self.records / f"{patch_id}.json"
         if not path.is_file():
-            return None
+            return self.covering(sha) if sha else None
         try:
             found = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {"unreadable": True}
         return found if isinstance(found, dict) else {"unreadable": True}
+
+    def covering(self, sha: str) -> dict[str, Any] | None:
+        """The push record whose `covers` lists `sha` in full; an unreadable push record covers nothing."""
+        for path in sorted(self.records.glob("push-*.json")):
+            try:
+                found = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            covers = found.get("covers") if isinstance(found, dict) else None
+            if isinstance(covers, list) and sha in covers:
+                return found
+        return None
 
     SETS: Final = ("unseen", "benign")
 
@@ -157,7 +173,7 @@ class LadderGate:
             if patch_id in grandfathered:
                 continue
             commits.append(
-                {"sha": sha, "paths": self.git.paths(sha), "record": self.record(patch_id)}
+                {"sha": sha, "paths": self.git.paths(sha), "record": self.record(patch_id, sha)}
             )
         found = MergeCheck.check(commits)
         for commit in commits:

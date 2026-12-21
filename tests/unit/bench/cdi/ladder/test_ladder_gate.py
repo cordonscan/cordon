@@ -119,6 +119,50 @@ class TestBothSidesOfTheStart(WithARepo):
         assert repo.gate(start).problems() == []
 
 
+class TestAPushRecordStandsForTheCommitsItNames(WithARepo):
+    """A record measured at the head of a landed push covers the detection commits it lists by full sha, and only
+    those: a commit of the same push missing from the list still has no record."""
+
+    @staticmethod
+    def push(repo: Repo, head: str, covers: list[str], record: dict) -> None:
+        repo.records.mkdir(parents=True, exist_ok=True)
+        (repo.records / f"push-{head}.json").write_text(
+            json.dumps({**record, "covers": covers}), encoding="utf-8"
+        )
+
+    def test_every_commit_the_push_record_names_passes(self, repo):
+        start = repo.commit(DOCS, "the gate starts here\n", "wire the gate")
+        first = repo.commit(RULE, "rule = 2\n", "a detection change")
+        second = repo.commit(RULE, "rule = 3\n", "another detection change")
+        self.push(repo, second, [first, second], GOOD)
+        assert repo.gate(start).problems() == []
+
+    def test_a_commit_of_the_push_missing_from_its_list_has_no_record(self, repo):
+        start = repo.commit(DOCS, "the gate starts here\n", "wire the gate")
+        first = repo.commit(RULE, "rule = 2\n", "a detection change")
+        second = repo.commit(RULE, "rule = 3\n", "another detection change")
+        self.push(repo, second, [second], GOOD)
+        assert repo.gate(start).problems() == [
+            f"{first[:12]}: a detection change has no ladder record"
+        ]
+
+    def test_a_short_sha_names_nothing(self, repo):
+        start = repo.commit(DOCS, "the gate starts here\n", "wire the gate")
+        late = repo.commit(RULE, "rule = 2\n", "a detection change")
+        self.push(repo, late, [late[:12]], GOOD)
+        assert repo.gate(start).problems() == [
+            f"{late[:12]}: a detection change has no ladder record"
+        ]
+
+    def test_a_push_record_is_held_to_its_contents_like_any_record(self, repo):
+        start = repo.commit(DOCS, "the gate starts here\n", "wire the gate")
+        late = repo.commit(RULE, "rule = 2\n", "a detection change")
+        self.push(repo, late, [late], {**GOOD, "paired_gate": {"decision": "pass", "lost": 1}})
+        assert repo.gate(start).problems() == [
+            f"{late[:12]}: the paired gate did not pass with lose-0"
+        ]
+
+
 class TestARecordIsHeldToTheSetsThePinnedHashesNameThem(WithARepo):
     @pytest.fixture
     def late(self, repo):
