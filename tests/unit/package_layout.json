@@ -1537,6 +1537,7 @@
     "test_established_benign.py": "bench",
     "test_evaluator_plugins.py": "decide/plugins",
     "test_every_builder_refuses_what_it_cannot_read.py": "cloud/fixes",
+    "test_every_bomb_guard_holds_on_its_own.py": "sources/budget",
     "test_every_feature_covers_every_ecosystem.py": "ecosystems/coverage",
     "test_every_language_reading.py": "detect/agents/mcp_servers/served",
     "test_evidence.py": "decide/decision",
