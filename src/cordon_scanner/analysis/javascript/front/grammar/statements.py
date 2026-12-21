@@ -71,23 +71,11 @@ class Statements(TokenStream):
             elif self.jsx and self.at("<"):
                 # A tag, `</a>` or `</>`, read to its `>` with no regular expression in it: a `/` read as one would
                 # carry the brackets it spans (`/a>}</`) with it and run the skip on over the next statement.
-                self._past_tag()
+                self.past_tag()
                 moved = True
                 continue
             self.advance()
             moved = True
-
-    def _past_tag(self) -> None:
-        """From a `<`, the tokens of the tag up to its `>`, each read with `/` as punctuation; a token that cannot be
-        in a tag name ends it, so a `<` that was less-than moves on by one token."""
-        while True:
-            self.prev = self.tok
-            self.tok = self.lexer.next(regex=False)
-            if self.at(">"):
-                self.advance()
-                return
-            if not (self.tok.kind == "name" or self.tok.value in ("/", ".", ":", "-")):
-                return
 
     def statement(self) -> Node:
         self._deeper()

@@ -24,6 +24,12 @@ class TokenStream:
     move past it, and the shapes read the same way everywhere."""
 
     MAX_DEPTH: ClassVar[int] = 64
+    #: How near the cap an expression must start to be given up alone (`Expressions.assignment`): within these levels
+    #: of `MAX_DEPTH` an expression keeps where it began, so the code nested past the cap is skipped and the statement
+    #: holding it is still read. Further out nothing is kept, so a shallow expression costs nothing more.
+    GIVE_UP_WINDOW: ClassVar[int] = 16
+    #: Where an expression given up for depth ends, at its own bracket level: what follows an expression.
+    EXPRESSION_END: ClassVar[frozenset[str]] = frozenset({",", ":", ";", ")", "]", "}"})
     LOOKAHEAD: ClassVar[int] = 512
 
     #: Binary operators by precedence, low to high.
@@ -188,6 +194,39 @@ class TokenStream:
         self.depth += 1
         if self.depth > TokenStream.MAX_DEPTH:
             raise TooDeep("nested past the parser's depth")
+
+    def skip_expression(self) -> None:
+        """Past one expression, from its first token, without reading it: brackets and template substitutions counted,
+        up to what ends it at its own level (`EXPRESSION_END`, or the template part closing the substitution it is in),
+        which is left for the caller. Iterative, so code nested past the cap costs no recursion."""
+        level = 0
+        while self.tok.kind != "eof":
+            kind = self.tok.kind
+            if level <= 0 and (
+                kind in ("template_middle", "template_tail")
+                or (kind == "punct" and self.tok.value in TokenStream.EXPRESSION_END)
+            ):
+                return
+            if self.at("{") or self.at("(") or self.at("[") or kind == "template_head":
+                level += 1
+            elif self.at("}") or self.at(")") or self.at("]") or kind == "template_tail":
+                level -= 1
+            elif self.jsx and self.at("<"):
+                self.past_tag()
+                continue
+            self.advance()
+
+    def past_tag(self) -> None:
+        """From a `<`, the tokens of the tag up to its `>`, each read with `/` as punctuation; a token that cannot be
+        in a tag name ends it, so a `<` that was less-than moves on by one token."""
+        while True:
+            self.prev = self.tok
+            self.tok = self.lexer.next(regex=False)
+            if self.at(">"):
+                self.advance()
+                return
+            if not (self.tok.kind == "name" or self.tok.value in ("/", ".", ":", "-")):
+                return
 
     def nested(self, read: Callable[..., Node], *args: Any, **kwargs: Any) -> Node:
         """`read(...)` one level deeper, for a construct that holds itself without passing a statement or an

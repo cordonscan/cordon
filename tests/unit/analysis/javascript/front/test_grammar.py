@@ -191,3 +191,35 @@ class TestTheDepthCapIsWhatStopsHostileNesting:
         assert [node.type for node in Parser(text).program().fields["body"]] == [
             "ExpressionStatement"
         ]
+
+
+class TestOneExpressionPastTheCapKeepsItsStatement:
+    """An expression nested past the cap gives up only itself: the call holding it, its other arguments and the
+    statement after it are read. Given up whole, the statement went unread and nothing said so (a served tool's
+    registration, its name and description with it)."""
+
+    DEEP: ClassVar[int] = 3_000
+    ARGUMENTS: ClassVar[dict[str, str]] = {
+        "parentheses": '("x" + ' * DEEP + '"deepest"' + ")" * DEEP,
+        "arrays": "[" * DEEP + "1" + "]" * DEEP,
+        "calls": "f(" * DEEP + ")" * DEEP,
+        "templates": "`${" * DEEP + "1" + "}`" * DEEP,
+        "jsx containers": "<a>{" * DEEP + "1" + "}</a>" * DEEP,
+    }
+
+    @pytest.mark.parametrize("name", sorted(ARGUMENTS))
+    def test_the_call_and_its_other_arguments_are_read(self, name: str, monkeypatch) -> None:
+        TestTheDepthCapIsWhatStopsHostileNesting.no_recursion_limit(monkeypatch)
+        text = 'server.tool("name", ' + self.ARGUMENTS[name] + ', "after");\ny = 2;\n'
+        program = Parser(text, jsx=True).program()
+        first, last = program.fields["body"]
+        assert first.type == "ExpressionStatement", first.type
+        call = first.fields["expression"]
+        assert call.type == "CallExpression"
+        arguments = call.fields["arguments"]
+        assert [arguments[0].fields.get("value"), arguments[-1].fields.get("value")] == [
+            "name",
+            "after",
+        ]
+        assert "Error" in TestTheDepthCapIsWhatStopsHostileNesting.types_in(arguments[1])
+        assert last.type == "ExpressionStatement"
