@@ -85,6 +85,7 @@ class GitHistory:
         self.time_budget = TIME_BUDGET_SECONDS if time_budget is None else time_budget
         self.clock = clock
         self.coverage = HistoryCoverage()
+        self._blob_commits: dict[str, list[str]] | None = None
 
     def current_blobs(self) -> set[str]:
         """Object ids of every blob in HEAD's tree, which the tree scan already reads."""
@@ -206,11 +207,36 @@ class GitHistory:
             process.stdout.close()
 
     def commits_with(self, object_id: str) -> list[str]:
-        """Every commit on any ref that added or removed this blob, by full sha, newest first."""
+        """Every commit on any ref whose own change adds or removes this blob, by full sha, newest first: what
+        `git log --all --find-object` lists, read from one `git log --all --raw` walk that is built on first use and
+        kept, so asking about many blobs walks the history once."""
+        if self._blob_commits is None:
+            self._blob_commits = self.blob_commits()
+        return list(self._blob_commits.get(object_id, ()))
+
+    def blob_commits(self) -> dict[str, list[str]]:
+        """`{blob: [commit, ...]}` over every ref: each non-merge commit under each blob its raw diff takes out or puts
+        in. A pair whose blob is unchanged (a mode change) changes no count of the blob, so names no commit for it."""
         log = self.repository.run(
-            ["log", "--all", "--format=%H", f"--find-object={object_id}"], check=False
+            ["log", "--all", "--format=%x00%H", "--raw", "--no-abbrev", "--no-renames"], check=False
         )
-        return [line.strip() for line in log.splitlines() if line.strip()]
+        index: dict[str, list[str]] = {}
+        commit = ""
+        for line in log.splitlines():
+            if line.startswith("\x00"):
+                commit = line[1:].strip()
+                continue
+            if not line.startswith(":") or not commit:
+                continue
+            fields = line.split("\t", 1)[0].split()
+            if len(fields) < 4 or fields[2] == fields[3]:
+                continue
+            for blob in fields[2:4]:
+                if set(blob) != {"0"}:
+                    held = index.setdefault(blob, [])
+                    if not held or held[-1] != commit:
+                        held.append(commit)
+        return index
 
     def introduced_by(self, object_id: str) -> tuple[str, str] | None:
         """`(commit, ISO date)` of the oldest commit that added this blob, or None."""
