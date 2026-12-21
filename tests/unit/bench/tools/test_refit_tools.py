@@ -172,7 +172,8 @@ class TestWhichUnitsAShardScans:
         assert rec.pick(self.PATHS, "/out/ALL:4.txt") == rec.pick(self.PATHS, "ALL:4")
 
     def test_a_key_file_in_a_folder_named_all_is_still_a_key_file(self, tmp_path):
-        folder = tmp_path / "ALL:x"
+        # Windows refuses ':' in a name, so there no folder can look like the form; the nearest is used.
+        folder = tmp_path / ("ALL_x" if sys.platform == "win32" else "ALL:x")
         folder.mkdir()
         (folder / "keys.txt").write_text("u2\n", encoding="utf-8")
         assert rec.pick(self.PATHS, str(folder / "keys.txt")) == ["u2"]

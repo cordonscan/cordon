@@ -69,6 +69,9 @@ class Offline:
             env.update(
                 {k: os.environ[k] for k in ("SYSTEMROOT", "COMSPEC", "PATHEXT") if k in os.environ}
             )
+            # Windows' home is USERPROFILE, not HOME: without it `Path.home()` cannot answer and the
+            # scan stops before it writes a report.
+            env["USERPROFILE"] = str(self.directory)
         return subprocess.run(
             [sys.executable, "-s", "-c", code or LAUNCHER, *args],
             capture_output=True,
@@ -102,6 +105,7 @@ class TestTheScannerAloneOnOneMachine:
     ) -> None:
         report = tmp_path / "result.json"
         done = offline.scan("--format", f"json:{report}")
+        assert report.is_file(), done.stdout[-300:] + done.stderr[-600:]
         found = json.loads(report.read_text(encoding="utf-8"))["findings"]
         assert done.returncode == 1, done.stdout[-300:] + done.stderr[-300:]
         assert any(f["explanation"]["matched_rule"] == DROPPER for f in found)
@@ -111,7 +115,8 @@ class TestTheScannerAloneOnOneMachine:
         self, offline: Offline, tmp_path: Path
     ) -> None:
         report = tmp_path / "result.sarif"
-        offline.scan("--format", f"sarif:{report}")
+        done = offline.scan("--format", f"sarif:{report}")
+        assert report.is_file(), done.stdout[-300:] + done.stderr[-600:]
         document = json.loads(report.read_text(encoding="utf-8"))
         results = document["runs"][0]["results"]
         assert document["version"] == "2.1.0"
