@@ -413,18 +413,15 @@ class Config:
             clamped.append("rules.extra")
             extra = ()
 
-        # The failure gate. A discovered config may make it stricter and never
-        # weaker, which is the same rule limits already follow and for a sharper
-        # reason: `policy: {fail_on: []}` disarms the gate for every finding
-        # including MALICIOUS at CRITICAL, and it did so silently.
+        # The failure gate. A discovered config may make it stricter and never weaker, which is the
+        # same rule limits already follow and for a sharper reason: `policy: {fail_on: []}` disarms
+        # the gate for every finding including MALICIOUS at CRITICAL, and it did so silently.
         #
-        # Worse, it disarmed the fix for a different bug. `filter_for_reporting`
-        # keeps any finding that trips the gate regardless of a reporting
-        # threshold, precisely so a repository cannot hide a critical finding
-        # behind `confidence_threshold: confirmed`. That protection is
-        # conditioned on the gate being non-empty, and the same untrusted file
-        # controlled both -- so five lines re-opened the bug the fix was written
-        # against, in the file the fix lives in.
+        # Worse, it disarmed the fix for a different bug. `filter_for_reporting` keeps any finding
+        # that trips the gate regardless of a reporting threshold, precisely so a repository cannot
+        # hide a critical finding behind `confidence_threshold: confirmed`. That protection is
+        # conditioned on the gate being non-empty, and the same untrusted file controlled both -- so
+        # five lines re-opened the bug the fix was written against, in the file the fix lives in.
         policy = PolicyComparisons.clamped_to_default(self.policy)
         if policy != self.policy:
             clamped.append("policy.fail_on")
@@ -639,7 +636,7 @@ class Config:
         )
 
     def policy_loosened(self) -> tuple[tuple[str, str], ...]:
-        """`(field, value)` for each gate field a signed organisation policy set looser than the default."""
+        """Each gate `(field, value)` a signed organisation policy set looser than the default."""
         return PolicyComparisons.loosened_in(self.provenance)
 
     def clamped_by(
@@ -656,9 +653,8 @@ class Config:
         """
         self._check_against(constraints, org=org)
         merged = self._merged_under(org, constraints)
-        if not signed:
+        if not signed:  # only a SIGNED organisation policy may set the gate looser than the default
             return merged
-        # Only a SIGNED organisation policy may set the gate looser than Cordon's default (PP-4).
         policy, named = PolicyComparisons.signed_gate(self.policy, org.policy)
         return replace(merged, policy=policy, provenance=(*merged.provenance, *named))
 
