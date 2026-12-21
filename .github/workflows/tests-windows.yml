@@ -1,4 +1,4 @@
-# The test suite on Windows, in four parts on four runners. Split out of the one ci.yml (5 Nov).
+# The test suite on Windows, in twelve parts on twelve runners. Split out of the one ci.yml (5 Nov).
 
 name: tests (windows)
 
@@ -40,15 +40,16 @@ jobs:
       CORDON_TEST_REQUIRE_NATIVE: "1"
       # A worker that ends with an access violation prints the stacks of its threads to its standard error, from its first line.
       PYTHONFAULTHANDLER: "1"
-    # A test that hangs fails the job here instead of at GitHub's six-hour limit (a part takes up to two and a half hours).
+    # A test that hangs fails the job here instead of at GitHub's six-hour limit. In four parts a part took up to 2 h 53 min and one
+    # was cut off at this limit with no failure (21 Dec), so the suite is split finer rather than the limit raised.
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
         python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
-        # Four parts on four runners (CORDON_TEST_SHARD, tests/conftest.py): alone, the suite took 85
-        # to 100 minutes on one runner (4 Nov), and in two parts 81 to 96 minutes each (5 Nov).
-        shard: [0, 1, 2, 3]
+        # Twelve parts on twelve runners (CORDON_TEST_SHARD, tests/conftest.py): in four parts each took 1 h 33 min to
+        # 2 h 53 min on the platform's runners (21 Dec), near the 180-minute limit; a twelfth of the suite leaves room.
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
         # On a pull request, the oldest and newest Python only: what breaks on one operating system
         # breaks on any version, and what changes between versions is tested on Linux at all five.
         # All five run on main, on a v* tag and on a manual run, before every release.
@@ -114,7 +115,7 @@ jobs:
         # that measures is chosen below.
         env:
           COVERAGE_CORE: sysmon
-          CORDON_TEST_SHARD: ${{ format('{0}/4', matrix.shard) }}
+          CORDON_TEST_SHARD: ${{ format('{0}/12', matrix.shard) }}
         # The tests that build a wheel need the compiler on the path, as the matcher's own build step has it: the same
         # Visual Studio environment, entered before pytest (a step's environment does not carry to the next).
         shell: cmd
