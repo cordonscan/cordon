@@ -35,6 +35,7 @@ from cordon_scanner.decide.decision.evidence import (
     GapFact,
 )
 from cordon_scanner.decide.decision.policy_source import PolicySource
+from cordon_scanner.decide.decision.reason_map import ReasonMap
 from cordon_scanner.decide.decision.table import CompiledPolicy
 from cordon_scanner.decide.policy import SuppressionMatcher, Verdict
 from cordon_scanner.foundation.config.policy import (
@@ -51,7 +52,14 @@ from cordon_scanner.foundation.taxonomy import ThreatDomain
 
 
 class LegacyBridge:
-    RULE_CODES = ("R400", "R401", "R404")
+    #: The codes a reason has when a rule matched a finding: `RuleStage`'s own three, and every code the AI-component
+    #: rules have of their own (`ReasonMap`), so a finding named by one is still the finding the verdict reports.
+    RULE_CODES: ClassVar[tuple[str, ...]] = (
+        "R400",
+        "R401",
+        "R404",
+        *sorted(set(ReasonMap.TABLE.values())),
+    )
     #: The category sets of the policy grid.
     CATEGORY_SETS: ClassVar[tuple[frozenset[Category], ...]] = (
         frozenset(),

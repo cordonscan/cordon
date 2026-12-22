@@ -80,6 +80,21 @@ class Scans:
             8,
         )
         gaps = (("OPERATIONAL.SOURCE.UNPARSED", "a/broken.py"),)
+        # One finding of each AI-component rule whose reason has a code of its own (`ReasonMap`: R600, R601,
+        # R602, R604, R504), so the decision names them with a code other than R400, R401 or R404.
+        own_codes = tuple(
+            f(rule, Category.SUSPICIOUS, Severity.HIGH, Confidence.HIGH, ".cursor/mcp.json", line)
+            for line, rule in enumerate(
+                (
+                    "SUSPECT.MCP.TOOL_POISONING.001",
+                    "SUSPECT.AGENT.SKILL_INSTRUCTIONS.001",
+                    "SUSPECT.MCP.SHELL_LAUNCH.001",
+                    "SUSPECT.MCP.TOOLS_CHANGED.001",
+                    "SUSPECT.MCP.LOOKALIKE.001",
+                ),
+                start=1,
+            )
+        )
         return {
             "empty": ScanResult(),
             "empty-incomplete": ScanResult(complete=False),
@@ -90,6 +105,8 @@ class Scans:
             "gap": ScanResult(content_gaps=gaps),
             "gap-and-finding": ScanResult(findings=mixed, content_gaps=gaps),
             "other-gap": ScanResult(content_gaps=(("OPERATIONAL.ARCHIVE.REJECTED", "z.zip"),)),
+            "own-reason-codes": ScanResult(findings=own_codes),
+            "own-reason-codes-and-gap": ScanResult(findings=own_codes, content_gaps=gaps),
         }
 
 
