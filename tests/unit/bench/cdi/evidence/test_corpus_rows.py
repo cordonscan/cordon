@@ -109,6 +109,13 @@ class TestTheRows:
         [row] = CorpusRows.rows("ghostaction-ci", Kit.units(tmp_path, ""), scan=broken)
         assert row["exit"] == 2 and row["findings"] == [] and row["content_complete"] is False
 
+    def test_a_scanner_that_does_not_import_stops_the_run_and_writes_no_row(self, tmp_path):
+        def unimportable(folder):
+            raise ImportError("cannot import name 'Gone'")
+
+        with pytest.raises(ImportError):
+            CorpusRows.rows("ghostaction-ci", Kit.units(tmp_path, "", "bad"), scan=unimportable)
+
     def test_no_row_carries_a_name_or_path_from_the_set(self, tmp_path):
         rows = CorpusRows.rows("ghostaction-ci", Kit.units(tmp_path, "bad", ""), scan=Scan())
         assert "cordon-fixture-unit" not in json.dumps(rows) and str(tmp_path) not in json.dumps(

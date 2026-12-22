@@ -109,6 +109,9 @@ class CorpusRows:
                 exit_code, complete, findings = scan(folder)
                 row = {"file": unit, "exit": exit_code, "content_complete": complete}
                 row["findings"] = [cls.finding(f) for f in findings]
+            except ImportError:
+                # The bench itself is broken, not the unit: every row would read unscored, so the run stops.
+                raise
             except Exception:  # noqa: BLE001 - a unit the scan could not finish is unscored, never clear
                 row = {"file": unit, "exit": 2, "content_complete": False, "findings": []}
             out.append(row)
