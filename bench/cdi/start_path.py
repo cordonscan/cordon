@@ -14,9 +14,19 @@ package: an observation is a file key from the facts record and the class of the
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from typing import Any, Final
 
-from bench.cdi.census import READING_GAP, ROUTES, Census, MissRow, Verdict
+from bench.cdi.census import (
+    COUNTED_ONLY,
+    NOT_DETECTION,
+    READING_GAP,
+    ROUTES,
+    Census,
+    Cost,
+    MissRow,
+    Verdict,
+)
 
 KIND: Final = "START_PATH_UNREACHED"
 MECHANISMS: Final = frozenset(
@@ -38,7 +48,9 @@ class UnknownMechanism(ValueError):
 
 class StartPaths:
     @staticmethod
-    def unreached_runs(facts: Mapping[str, Any], executed: Iterable[Mapping[str, str]]) -> list[tuple[str, str]]:
+    def unreached_runs(
+        facts: Mapping[str, Any], executed: Iterable[Mapping[str, str]]
+    ) -> list[tuple[str, str]]:
         """The (kind, mechanism class) of each file the teacher saw run that the facts record calls unreached.
 
         `executed` is `{"file": <the facts file key>, "mechanism": <a class of MECHANISMS>}` for each file seen to run. A file
@@ -67,3 +79,39 @@ class StartPaths:
             route = ROUTES[READING_GAP] if eligible else "counted_only"
             out.append(Verdict(row.key, row.family, READING_GAP, gaps, None, eligible, held, route))
         return sorted(out, key=lambda v: v.key)
+
+    @classmethod
+    def merged(
+        cls,
+        verdicts: Iterable[Verdict],
+        rows: Iterable[MissRow],
+        executed: Mapping[str, Iterable[Mapping[str, str]]],
+    ) -> list[Verdict]:
+        """The census's verdicts with what the teacher saw run: a unit with an unreached file seen to run becomes a reading
+        gap that names each start mechanism class beside the gaps the census found. Only a unit the census classified is
+        changed, so its eligibility, its family's refusal and its route stay the census's own; a miss the census found is not
+        a detection problem stays as it is. `executed` is each unit's observations, by unit key."""
+        by_key = {row.key: row for row in rows}
+        out: list[Verdict] = []
+        for verdict in verdicts:
+            runs = executed.get(verdict.key)
+            row = by_key.get(verdict.key)
+            found = (
+                () if runs is None or row is None else tuple(cls.unreached_runs(row.facts, runs))
+            )
+            if row is None or not found or verdict.klass == NOT_DETECTION:
+                out.append(verdict)
+                continue
+            route = ROUTES[READING_GAP] if verdict.eligible else COUNTED_ONLY
+            gaps = tuple(sorted({*verdict.gaps, *found}))
+            out.append(
+                replace(
+                    verdict,
+                    klass=READING_GAP,
+                    gaps=gaps,
+                    distance=None,
+                    route=route,
+                    cost_class=Cost.klass(row),
+                )
+            )
+        return out

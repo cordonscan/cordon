@@ -23,8 +23,13 @@ class TestVscodeExtension:
             == "machine"
         )
 
-    def test_it_does_not_run_in_an_untrusted_workspace(self) -> None:
-        assert MANIFEST["capabilities"]["untrustedWorkspaces"]["supported"] is False
+    def test_an_untrusted_workspace_gets_only_the_install_check_and_cannot_steer_it(self) -> None:
+        # The install check runs in every window; scanning the workspace and the MCP server wait for trust
+        # (`workspace.isTrusted` in the extension). What the install check reads, a workspace may not set.
+        assert MANIFEST["capabilities"]["untrustedWorkspaces"]["supported"] == "limited"
+        settings = MANIFEST["contributes"]["configuration"]["properties"]
+        for name in ("cordon.path", "cordon.extensionInstalls", "cordon.installFailMode"):
+            assert settings[name]["scope"] == "machine", name
 
     def test_it_has_no_runtime_dependencies(self) -> None:
         assert "dependencies" not in MANIFEST

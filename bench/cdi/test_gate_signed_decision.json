@@ -1,0 +1,51 @@
+{
+ "approver": "gate-policy/2",
+ "candidate_id": "cand:1",
+ "evaluation_run_sha256": "bc32c90a9235e46d6fc41f076bed138f0d6d44c70b4216a259be2a799935df24",
+ "gates": {
+  "benign_bar": {
+   "reason": "within bar or no worse",
+   "result": "pass"
+  },
+  "benign_bar_evidence": {
+   "reason": "n below 740: ['pypi']",
+   "result": "insufficient"
+  },
+  "legit_incomplete": {
+   "reason": "0 legitimate units newly not read to the end, apart from content blocks",
+   "result": "pass"
+  },
+  "lineage": {
+   "reason": "no trained component",
+   "result": "not_applicable"
+  },
+  "lose_zero": {
+   "reason": "0 lost",
+   "result": "pass"
+  },
+  "new_benign": {
+   "reason": "0 new benign blocks, each to be read",
+   "result": "pass"
+  },
+  "runtime": {
+   "reason": "worst p99 ratio 1.00, new timeouts 0",
+   "result": "pass"
+  },
+  "sealed_looks": {
+   "reason": "no held or sealed set is scored",
+   "result": "not_applicable"
+  }
+ },
+ "kind": "PromotionDecision",
+ "outcome": "shadow",
+ "policy_id": "gate-policy/2",
+ "run_ids": [
+  "611f0aa0b3c40c156634d071"
+ ],
+ "schema_version": "1.0.0",
+ "signature": {
+  "keyid": "10ba682c8ad13513",
+  "public": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+  "sig": "68b8567aa2a0b21a4693f6f6b1e4da767b540a1cefe1b45922db238faef294f1dcec20f35858c60f39072226e235fceabf33424134551f8c2ffb01b21e947a06"
+ }
+}

@@ -12,12 +12,13 @@ lists where they disagree. The harness over 50,000 pairs calls only that.
   fail_on_incomplete           defaults.on_incomplete: block (else warn)
   content gaps no acceptance covers   evidence.gaps, which `defaults.on_gaps` (block) turns into R204
 ```
-The CLI keeps `PolicyGate` until M4 and M5 move the entry points onto `decide()`.
+Every entry point now asks `decide()`; the old gate survives only as a test reference.
 """
 
 from __future__ import annotations
 
 import itertools
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import ClassVar
@@ -34,9 +35,16 @@ from cordon_scanner.decide.decision.evidence import (
     GapFact,
 )
 from cordon_scanner.decide.decision.policy_source import PolicySource
+from cordon_scanner.decide.decision.reason_map import ReasonMap
 from cordon_scanner.decide.decision.table import CompiledPolicy
-from cordon_scanner.decide.policy import PolicyGate, SuppressionMatcher
-from cordon_scanner.foundation.config.policy import DEFAULT_ADVISORY_DOMAINS, Policy
+from cordon_scanner.decide.policy import SuppressionMatcher, Verdict
+from cordon_scanner.foundation.config.policy import (
+    DEFAULT_ADVISORY_DOMAINS,
+    EXPLOITED_RULES,
+    UNREACHED,
+    Policy,
+    VulnerableGate,
+)
 from cordon_scanner.foundation.errors import ExitCode
 from cordon_scanner.foundation.models import Category, Confidence, Finding, Severity, Suppression
 from cordon_scanner.foundation.results import ScanResult
@@ -44,7 +52,14 @@ from cordon_scanner.foundation.taxonomy import ThreatDomain
 
 
 class LegacyBridge:
-    RULE_CODES = ("R400", "R401", "R404")
+    #: The codes a reason has when a rule matched a finding: `RuleStage`'s own three, and every code the AI-component
+    #: rules have of their own (`ReasonMap`), so a finding named by one is still the finding the verdict reports.
+    RULE_CODES: ClassVar[tuple[str, ...]] = (
+        "R400",
+        "R401",
+        "R404",
+        *sorted(set(ReasonMap.TABLE.values())),
+    )
     #: The category sets of the policy grid.
     CATEGORY_SETS: ClassVar[tuple[frozenset[Category], ...]] = (
         frozenset(),
@@ -150,6 +165,24 @@ class LegacyBridge:
             evidence_hash=stamp if hashed else None,
         )
 
+    @staticmethod
+    def counted(finding: Finding, policy: Policy) -> bool:
+        """Whether a finding is put to the policy at all. A `vulnerable` finding that `policy.fail_vulnerable_when`
+        does not count (unreached under `reachable`, not known exploited under `exploited`) is left out, so no rule
+        trips on it; a policy that fails on the whole `vulnerable` category still sees every one. The rules have no
+        field for reachability and no negation, so the gate is applied to the evidence, where it says the same."""
+        if (
+            finding.category is not Category.VULNERABLE
+            or finding.category in policy.fail_on_categories
+        ):
+            return True
+        gate = policy.fail_vulnerable_when
+        if gate is VulnerableGate.EXPLOITED:
+            return finding.rule_id in EXPLOITED_RULES
+        if gate is VulnerableGate.REACHABLE:
+            return dict(finding.evidence.metadata).get("reachability") not in UNREACHED
+        return True
+
     @classmethod
     def evidence(cls, result: ScanResult, policy: Policy, today: date) -> EvidenceSet:
         """The evidence of a scan: its active findings, whether it completed, and the content gaps no unexpired
@@ -162,10 +195,13 @@ class LegacyBridge:
             for rule, path in result.content_gaps
             if not any(SuppressionMatcher.covers(rule, path, gap) for gap in accepted)
         )
+        # `complete` is about the content: advisory data that was not there (an offline check) is said in its own
+        # reason (R207), not as a scan that did not complete, so `on_incomplete` does not apply to it.
         return EvidenceSet(
-            findings=tuple(cls.fact(item) for item in result.active),
+            findings=tuple(cls.fact(item) for item in result.active if cls.counted(item, policy)),
             gaps=gaps,
-            complete=result.complete,
+            complete=result.complete or (result.content_complete and not result.advisory_complete),
+            advisory_gap=True if not result.advisory_complete else None,
         )
 
     @classmethod
@@ -175,16 +211,18 @@ class LegacyBridge:
         policy: Policy,
         today: date | None = None,
         *,
+        reference: Callable[[ScanResult, Policy], Verdict],
         check_schema: bool = False,
     ) -> list[str]:
-        """Where `PolicyGate` and `Decider.decide` disagree on this pair; empty when they agree.
+        """Where the `reference` gate and `Decider.decide` disagree on this pair; empty when they agree. The reference is the old
+        failure gate, which the equivalence tests hold (`tests/kits/old_gate.py`); nothing in the product passes one.
 
         Agreement means: BLOCK exactly when the gate's exit code is not CLEAN; for FINDINGS, the findings
         behind the content reasons are the gate's triggering findings; for INCOMPLETE, an R204 reason; for
         CLEAN, no content reason. Also: the decision is the same bytes on a second call and when the findings
         arrive in the opposite order."""
         today = today or date.today()
-        verdict = PolicyGate.evaluate(result, policy)
+        verdict = reference(result, policy)
         artifact, context = ArtifactRef("package", "pkg:npm/legacy"), Context("cli", "dev")
         table, evidence = cls.compiled(policy), cls.evidence(result, policy, today)
         clock = datetime(today.year, today.month, today.day, 12, tzinfo=UTC)

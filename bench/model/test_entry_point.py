@@ -89,6 +89,20 @@ class TestEveryScriptThatFitsAModelIsRegistered:
             assert WRITES.search(code), code
         assert not WRITES.search("rows = json.loads(path.read_text())")
 
+    @pytest.mark.parametrize(
+        ("cmdline", "started"),
+        [
+            (b"python\0bench/model/train.py\0--area\0mcp-lines\0", True),
+            (b"/usr/bin/python3\0train.py\0", True),
+            (b"python\0-m\0pytest\0tests/unit/bench/model/test_only_confirmed_labels_train.py\0", False),
+            (b"python\0bench/model/verdict_train.py\0", False),
+            (b"python\0-c\0print('train.py')\0", False),
+            (b"", False),
+        ],
+    )
+    def test_only_a_parent_that_runs_the_file_train_py_is_train_py(self, cmdline: bytes, started: bool) -> None:
+        assert area.EntryPoint.started_by_train_py(cmdline) is started
+
     def test_the_grant_names_train_py_and_nothing_typed_into_a_shell_opens_a_trainer(self, monkeypatch) -> None:
         monkeypatch.setenv(area.EntryPoint.ENV, "1")
         assert not area.EntryPoint.granted()
@@ -122,7 +136,9 @@ class TestEveryScriptThatFitsAModelIsRegistered:
         assert run.returncode != 0 and "already set" in run.stderr
 
     def test_a_trainer_run_with_the_grant_typed_in_a_shell_is_refused(self) -> None:
-        env = {**os.environ, area.EntryPoint.ENV: "1", "PYTHONPATH": f"{ROOT}:{ROOT / 'src'}", "PYTHONDONTWRITEBYTECODE": "1"}
+        # The grant typed here names the trainer's real parent (this test run), the hardest case: it is refused because
+        # this run is not train.py, however its command line reads.
+        env = {**os.environ, area.EntryPoint.ENV: str(os.getpid()), "PYTHONPATH": f"{ROOT}:{ROOT / 'src'}", "PYTHONDONTWRITEBYTECODE": "1"}
         run = subprocess.run(
             [sys.executable, str(HERE / "mcp_recalibrate.py")], capture_output=True, text=True, env=env, check=False, timeout=60
         )
@@ -193,3 +209,24 @@ class TestTheSameListAndSeedGiveTheSameModelByteForByte:
     def test_a_missing_list_is_refused(self, train, tmp_path: Path) -> None:
         args = argparse.Namespace(train=tmp_path / "none.txt", seed=1, work=tmp_path)
         assert train.Training.fixture(args) == 2
+
+
+class TestWhatTheMutationsFound:
+    def test_the_environment_keeps_everything_else_and_names_the_grant_once(self, monkeypatch) -> None:
+        monkeypatch.setenv("CORDON_KEEP_ME", "yes")
+        env = area.EntryPoint.environment()
+        assert env["CORDON_KEEP_ME"] == "yes" and env[area.EntryPoint.ENV] == str(os.getpid())
+
+    def test_where_the_parents_command_line_cannot_be_read_the_grant_alone_decides(self, monkeypatch) -> None:
+        monkeypatch.setenv(area.EntryPoint.ENV, "4242")
+        monkeypatch.setattr(area.Path, "exists", lambda self: False)
+        assert area.EntryPoint.granted(parent=4242) is True
+        assert area.EntryPoint.granted(parent=4243) is False
+
+    def test_a_command_line_that_is_not_text_is_read_without_failing(self, monkeypatch) -> None:
+        monkeypatch.setenv(area.EntryPoint.ENV, "4242")
+        monkeypatch.setattr(area.Path, "exists", lambda self: True)
+        monkeypatch.setattr(area.Path, "read_bytes", lambda self: b"\xff\xfepython\x00train.py\x00--area\x00fixture")
+        assert area.EntryPoint.granted(parent=4242) is True
+        monkeypatch.setattr(area.Path, "read_bytes", lambda self: b"\xff\xfe python other.py")
+        assert area.EntryPoint.granted(parent=4242) is False

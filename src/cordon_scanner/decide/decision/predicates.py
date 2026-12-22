@@ -68,6 +68,9 @@ class Fields:
             FieldSpec("intel.known_malware", "bool"),
             FieldSpec("intel.advisory", "bool"),
             FieldSpec(AgentCapabilities.FIELD, "tags", AgentCapabilities.NAMES),
+            FieldSpec("image.runs_as_root", "bool"),
+            FieldSpec("image.exposed_ports", "tags"),
+            FieldSpec("image.setuid_files", "int"),
         )
     }
     #: The operators of each kind.

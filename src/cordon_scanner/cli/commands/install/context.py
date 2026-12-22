@@ -90,12 +90,12 @@ class InstallContext:
     def scanner(config: Config) -> Scanner:
         """One scan of a directory of fetched files: the findings that block, by the incoming-code
         policy (malicious always; `--cordon-fail-on` raises it)."""
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.decided_verdict import DecidedVerdict
         from cordon_scanner.engine.assembly import ScanAssembly
 
         def scan(directory: Path) -> tuple[Finding, ...]:
             result = ScanAssembly.engine(config).scan(directory)
-            return PolicyGate.blocking(result, config.policy)
+            return DecidedVerdict.blocking(result, config.policy, "cli")
 
         return scan
 

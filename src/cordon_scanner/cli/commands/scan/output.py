@@ -20,12 +20,18 @@ if TYPE_CHECKING:
 
 class ScanOutput:
     @staticmethod
-    def upload(args: argparse.Namespace, result: ScanResult, verdict: Any, target: Path) -> None:
+    def upload(
+        args: argparse.Namespace,
+        result: ScanResult,
+        verdict: Any,
+        target: Path,
+        gate: dict[str, Any] | None = None,
+    ) -> None:
         """Send the results. Reported on stderr, never allowed to change the exit code."""
         from cordon_scanner.cloud import CloudError, auth, results
 
         try:
-            credentials = auth.CloudAuth.current(args.cloud_url)
+            credentials = auth.CloudAuth.for_upload(args.cloud_url)
             ambient = auth.CloudAuth.ambient_identity_token()
             # A token for Sigstore's own audience, when the pipeline minted one (GitLab, CircleCI,
             # Buildkite); otherwise sigstore asks the CI for one itself (GitHub Actions).
@@ -42,6 +48,7 @@ class ScanOutput:
                 signer=signer,
                 ai_document=results.SignedResults.ai_inventory(target, result),
                 vendored=results.SignedResults.vendored(target),
+                gate=gate,
             )
         except CloudError as exc:
             print(f"{PROGRAM}: upload failed: {exc}", file=sys.stderr)

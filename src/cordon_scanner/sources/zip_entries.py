@@ -36,6 +36,41 @@ class ZipEntries:
         {0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 14, 18, 19, 93, 94, 95, 96, 97, 98, 99}
     )
 
+    #: The end-of-central-directory record: its signature and fixed size. A comment of at most 65,535
+    #: bytes may follow it, so it is looked for in the last `END_SIZE + 0xFFFF` bytes.
+    END: ClassVar[bytes] = b"PK\x05\x06"
+    END_SIZE: ClassVar[int] = 22
+
+    @staticmethod
+    def has_directory(reader: Any) -> bool:
+        """Whether the bytes carry an end record, the same on every Python. `zipfile.is_zipfile` also
+        checks the directory the record points at, and differently by version: up to 3.13 an end
+        record is enough; 3.14.0 raises `ValueError` ("negative seek value") for a directory offset
+        before the bytes held; 3.14.11 answers False. Bytes with an end record are read as a zip,
+        and the zip reader then refuses one it cannot open as unreadable: a gap, never plain bytes."""
+        try:
+            if zipfile.is_zipfile(reader):
+                return True
+        except ValueError:
+            return True
+        return ZipEntries._end_record(reader)
+
+    @staticmethod
+    def _end_record(reader: Any) -> bool:
+        """An end record in the last bytes with a whole record after its signature: how `zipfile`
+        found one before 3.14 checked the directory too. The reader's position is kept."""
+        try:
+            held = reader.tell()
+            reader.seek(0, io.SEEK_END)
+            size = reader.tell()
+            reader.seek(max(size - ZipEntries.END_SIZE - 0xFFFF, 0))
+            tail = bytes(reader.read())
+            reader.seek(held)
+        except (OSError, ValueError, AttributeError):
+            return False
+        at = tail.rfind(ZipEntries.END)
+        return at >= 0 and len(tail) - at >= ZipEntries.END_SIZE
+
     @staticmethod
     def entry_at(
         data: bytes, at: int, *, whole: bool = True
@@ -177,7 +212,7 @@ class ZipRepair:
             return None
         rebuilt = bytes(data[:offset]) + ZipRepair._directory(data, entries, offset)
         # A directory rebuilt from headers that declare a zip version Python cannot read raised
-        # NotImplementedError when reopened (S1 fuzzing, 10 Nov): that is no repair, so refused.
+        # NotImplementedError when reopened (S1 fuzzing): that is no repair, so refused.
         try:
             zipfile.ZipFile(io.BytesIO(rebuilt)).close()
         except (zipfile.BadZipFile, OSError, ValueError, EOFError, NotImplementedError):
@@ -322,7 +357,7 @@ class ZipNames:
         views naming two files is how one is shown to the scanner and another installed."""
         try:
             return archive.open(info)
-        except zipfile.BadZipFile:
+        except (zipfile.BadZipFile, ValueError):
             local = ZipNames._local_name(archive, info)
             directory = info.orig_filename.encode(
                 "utf-8" if info.flag_bits & 0x800 else "cp437", "replace"

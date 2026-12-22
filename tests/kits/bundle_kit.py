@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -113,6 +114,7 @@ class Platform:
         previous_sha: str | None = None,
         loosenings: list[dict[str, Any]] | None = None,
         lists: dict[str, Any] | None = None,
+        agents: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         version = len(self.chain) + 1
         prev = previous_sha
@@ -130,6 +132,8 @@ class Platform:
         }
         if loosenings:
             document["loosenings"] = loosenings
+        if agents is not None:
+            document["agents"] = agents
         if carry_policy:
             document["compiled_table"] = policy.to_json()
         envelope = self.sign("application/vnd.cordon.policy-bundle+json", document, self.policy_key)
@@ -152,6 +156,7 @@ class Kit:
         on_incomplete: dict[str, str] | None = None,
         rules: list[dict[str, Any]] | None = None,
         serve_last_allow_hours: int | None = None,
+        unresolved: str | None = None,
     ) -> CompiledPolicy:
         return PolicyCompiler.compile(
             PolicySource.from_json(
@@ -164,6 +169,7 @@ class Kit:
                     "defaults": {
                         "default": default,
                         "on_incomplete": on_incomplete or {"*": "block", "ci": "warn"},
+                        **({} if unresolved is None else {"unresolved": unresolved}),
                         **({} if max_intel_age is None else {"max_intel_age": max_intel_age}),
                         **(
                             {}
@@ -182,6 +188,7 @@ class Kit:
         store: LocalStore | None = None,
         names: NamePolicy | None = None,
         delegation: object | None = None,
+        intel_built_at: Callable[[], str | None] | None = None,
     ) -> LocalRuntime:
         return LocalRuntime(
             root_public=platform.root.public,
@@ -190,6 +197,7 @@ class Kit:
             baseline=Kit.compiled(1, T0 + timedelta(days=3650), default="allow"),
             store=store,
             names=names,
+            intel_built_at=intel_built_at,
         )
 
     @staticmethod

@@ -1,7 +1,8 @@
 """`decide`: the decision function, asked from a file or a pipe by something that is not the scanner.
 
 An editor extension, a CI step or a hook gives the question as JSON on standard input (the compiled policy, the artifact, its
-evidence, the time and the context) and gets the decision as JSON on standard output, from the same `PointRuntime.ask` every
+evidence, the time and the context; an extension just installed gives its `folder` and name instead of the evidence, see
+`decide_folder.py`) and gets the decision as JSON on standard output, from the same `PointRuntime.ask` every
 enforcement point uses, so the answer does not depend on who asks. `--lock` decides every artifact of a lock at the build gate
 and `--release` decides a release on its provenance; both exit 1 when the gate does not pass.
 """
@@ -34,6 +35,11 @@ class DecideCommand:
         )
         mode.add_argument(
             "--release", action="store_true", help="decide a release on its provenance"
+        )
+        mode.add_argument(
+            "--serve",
+            action="store_true",
+            help="stay running: one question per line on standard input, one answer per line on standard output",
         )
         mode.add_argument(
             "--admission",
@@ -120,6 +126,31 @@ class DecideCommand:
         return int(ExitCode.CLEAN)
 
     @classmethod
+    def serve(cls, args: argparse.Namespace, stdin: TextIO, out: TextIO) -> int:
+        """A long-lived `decide` for an editor: each input line is a question, each output line its answer, in order.
+
+        Every question is answered by `run`, so the answer is the one a fresh process gives; what stays is the loaded scanner,
+        which a folder question would otherwise build again. A question that cannot be read is answered `{"error": ...}` on its
+        line and the loop goes on; the loop ends when the input does."""
+        import io
+
+        for line in stdin:
+            if not line.strip():
+                continue
+            answer = io.StringIO()
+            try:
+                one = argparse.Namespace(**{**vars(args), "serve": False})
+                cls.run(one, io.StringIO(line), answer)
+                text = answer.getvalue().strip()
+            except ConfigError as problem:
+                text = json.dumps({"error": str(problem)}, sort_keys=True)
+            except Exception as problem:  # noqa: BLE001 -- a question must never end the worker
+                text = json.dumps({"error": f"{type(problem).__name__}: {problem}"}, sort_keys=True)
+            out.write(text.replace("\n", " ") + "\n")
+            out.flush()
+        return int(ExitCode.CLEAN)
+
+    @classmethod
     def run(
         cls, args: argparse.Namespace, stdin: TextIO | None = None, stdout: TextIO | None = None
     ) -> int:
@@ -135,8 +166,20 @@ class DecideCommand:
         from cordon_scanner.decide.points import PointRuntime
 
         out = stdout or sys.stdout
+        if getattr(args, "serve", False):
+            return cls.serve(args, stdin or sys.stdin, out)
+        source: str | None = None
         try:
             question = json.loads((stdin or sys.stdin).read())
+            if question.get("fail_mode") is True:
+                from cordon_scanner.cli.commands.decision.decide_folder import FolderQuestion
+
+                out.write(json.dumps(FolderQuestion.fail_mode(), sort_keys=True) + "\n")
+                return int(ExitCode.CLEAN)
+            if "folder" in question:
+                from cordon_scanner.cli.commands.decision.decide_folder import FolderQuestion
+
+                question, source = FolderQuestion.complete(question)
             policy = CompiledPolicy.from_json(question["policy"])
             policy.verify()
             clock = Instants.parse(question["clock"])
@@ -189,7 +232,14 @@ class DecideCommand:
             raise ConfigError(
                 f"the question is not one the decision function can read: {problem}"
             ) from problem
-        out.write(json.dumps(decision.to_json(), sort_keys=True) + "\n")
+        document = decision.to_json()
+        if source is not None:
+            document = {
+                **document,
+                "policy_source": source,
+                "ide_fail_mode": policy.defaults.ide_fail_mode(),
+            }
+        out.write(json.dumps(document, sort_keys=True) + "\n")
         return int(ExitCode.CLEAN)
 
     @staticmethod

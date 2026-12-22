@@ -550,8 +550,9 @@ class McpPoisoningBench:
     def findings(cls, target: Path) -> list[dict[str, Any]]:
         """Every LOW+ finding on a target: rule, severity, file, line, and whether it blocks."""
         from cordon_scanner import Scanner
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.decided_verdict import DecidedVerdict
         from cordon_scanner.foundation.config.settings import Config
+        from cordon_scanner.foundation.results import ScanResult
 
         overrides: dict[str, Any] = {"use_cache": False}
         # `--judge` (the operator's model, as `cordon-scanner --judge`): set once in the parent
@@ -563,7 +564,7 @@ class McpPoisoningBench:
         result = Scanner(config).scan(target)
         seen, out = set(), []
         for f in result.findings:
-            blocks = PolicyGate._fails(f, config.policy)
+            blocks = bool(DecidedVerdict.tripping(ScanResult(findings=(f,)), config.policy, "cli"))
             if not blocks and (
                 f.severity.name not in cls.SCANNED or f.rule_id.startswith(cls.HOUSEKEEPING)
             ):

@@ -4,8 +4,11 @@ Two additions to the secret detector, both opt-in:
 
 `scan --history` reads every blob history still holds that the tree no longer does, through the
 same detector and with the same hash-only evidence. Each distinct credential is reported once,
-at the oldest commit that introduced it, because the same token in fifty historical revisions of
-a file is one exposure, not fifty.
+because the same token in fifty historical revisions of a file is one exposure, not fifty. It is
+reported at one blob that holds it, chosen by path and blob id, and keyed by that blob: which
+branches a clone holds changes neither the choice nor the fingerprint, so deleting a branch never
+turns a baselined credential into a new finding. The message names the oldest commit that
+introduced the blob, for whoever has to find it.
 
 `scan --verify-secrets --online` asks the issuer of each distinct provider credential whether it
 is valid, with a read-only call to that issuer's own API and nowhere else. The value is sent to
@@ -26,7 +29,7 @@ import urllib.request
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from cordon_scanner.detect.secrets.secrets import (
     HISTORY_INCOMPLETE_RULE,
@@ -40,6 +43,10 @@ from cordon_scanner.foundation.models import Confidence, Finding, Location, Seve
 from cordon_scanner.foundation.network.downloads import Download
 from cordon_scanner.foundation.network.failures import NetworkFailure
 from cordon_scanner.foundation.network.redirects import NoRedirects
+from cordon_scanner.version import USER_AGENT
+
+if TYPE_CHECKING:
+    from cordon_scanner.sources.history import GitHistory
 
 MAX_VERIFICATIONS = 50
 TIMEOUT_SECONDS = 6.0
@@ -48,11 +55,25 @@ TIMEOUT_SECONDS = 6.0
 class HistorySecretScan:
     """The history pass: removed blobs through the secret detector, one finding per credential."""
 
-    def __init__(self, root: Path, config, rules) -> None:  # type: ignore[no-untyped-def]
+    def __init__(  # type: ignore[no-untyped-def]
+        self,
+        root: Path,
+        config,
+        rules,
+        keep_candidates: bool = False,
+        time_budget: float | None = None,
+    ) -> None:
         self.root = root
         self.config = config
         self.rules = rules
         self.blob_contents: dict[tuple[str, str], bytes] = {}
+        #: With `keep_candidates`, every blob each credential was found in, for `rekeyed`; a scan needs only the one.
+        self.keep_candidates = keep_candidates
+        self.candidates: dict[tuple[str, str], list[tuple[Finding, str]]] = {}
+        self.placed: dict[tuple[str, str], Finding] = {}
+        self.history: GitHistory | None = None
+        #: The history walk's time budget; None keeps the module's bound. A migration reads the whole history.
+        self.time_budget = time_budget
 
     def run(self) -> list[Finding]:
         from cordon_scanner.analysis.shared.languages import LanguageRegistry
@@ -64,7 +85,8 @@ class HistorySecretScan:
         info = GitRepository.discover(self.root)
         if info is None:
             return []
-        history = GitHistory(GitRepository(info.root))
+        history = GitHistory(GitRepository(info.root), time_budget=self.time_budget)
+        self.history = history
         detector = SecretDetector()
         ctx = ScanContext(config=self.config, rules=self.rules)
         earliest: dict[tuple[str, str], tuple[Finding, str]] = {}
@@ -86,12 +108,15 @@ class HistorySecretScan:
                     if from_binary and finding.rule_id not in provider:
                         continue
                     key = (finding.rule_id, finding.evidence.match_hash)
-                    if key not in earliest:
+                    if self.keep_candidates:
+                        self.candidates.setdefault(key, []).append((finding, blob.object_id))
+                    held = earliest.get(key)
+                    if held is None or self.order(finding, blob.object_id) < self.order(*held):
                         earliest[key] = (finding, blob.object_id)
                         self.blob_contents[key] = data
-        findings = [
-            self._place(history, finding, object_id) for finding, object_id in earliest.values()
-        ]
+        for key, (finding, object_id) in earliest.items():
+            self.placed[key] = self._place(history, finding, object_id)
+        findings = list(self.placed.values())
         coverage = history.coverage
         if not coverage.complete:
             findings.append(self._incomplete(coverage))
@@ -156,6 +181,12 @@ class HistorySecretScan:
         return as_text(path, data)
 
     @staticmethod
+    def order(finding: Finding, object_id: str) -> tuple[str, str]:
+        """Which of the blobs holding one credential reports it: the least by path, then blob id. Never the order the
+        blobs are listed in, which follows the refs a clone happens to hold."""
+        return finding.location.path, object_id
+
+    @staticmethod
     def _place(history, finding: Finding, object_id: str) -> Finding:  # type: ignore[no-untyped-def]
         introduced = history.introduced_by(object_id)
         commit, when = introduced if introduced else ("unknown", "")
@@ -166,9 +197,66 @@ class HistorySecretScan:
                 f"Removed from the working tree, still in git history: introduced in {where}. "
                 f"Every clone and fork holds it. {finding.message}"
             ),
-            location=replace(finding.location, symbol=f"history:{commit[:12]}"),
+            location=replace(finding.location, symbol=f"history:{object_id}"),
             fingerprint="",
         )
+
+    @staticmethod
+    def legacy_fingerprints(history, finding: Finding, object_id: str) -> set[str]:  # type: ignore[no-untyped-def]
+        """The fingerprints a finding at this blob had while its symbol named the commit that introduced the blob: one
+        for each commit on any ref that added or removed the blob, and one for `unknown`, so a baseline written under
+        any set of branches is matched."""
+        commits = [commit[:12] for commit in history.commits_with(object_id)] + ["unknown"]
+        return {
+            replace(
+                finding,
+                location=replace(finding.location, symbol=f"history:{commit}"),
+                fingerprint="",
+            ).fingerprint
+            for commit in commits
+        }
+
+    @staticmethod
+    def blob_keyed(finding: Finding, object_id: str) -> str:
+        """The fingerprint a finding has when this blob reports it."""
+        return replace(
+            finding,
+            location=replace(finding.location, symbol=f"history:{object_id}"),
+            fingerprint="",
+        ).fingerprint
+
+    def rekeyed(self, entries: list[dict[str, str]]) -> tuple[list[dict[str, str]], int]:
+        """Baseline `entries` with each one that names a history finding by its old, commit-keyed fingerprint replaced by
+        the blob-keyed ones, and how many were. Run after `run()` with `keep_candidates`; an entry no finding of this
+        history had is kept as it is.
+
+        An old fingerprint named a credential at a path whichever revision of the file held it, and was shared by every
+        credential of one kind introduced together there. So an old entry becomes one entry for each blob at that path
+        holding any credential it matched: which of them reports a credential depends on the blobs a clone holds, and
+        the entry covers it in each, never a credential or a path the old entry did not."""
+        renamed: dict[str, list[str]] = {}
+        for found in self.candidates.values():
+            for finding, object_id in found:
+                path = finding.location.path
+                news = sorted({self.blob_keyed(f, o) for f, o in found if f.location.path == path})
+                for old in self.legacy_fingerprints(self.history, finding, object_id):
+                    held = renamed.setdefault(old, [])
+                    held.extend(new for new in news if new not in held)
+        out: list[dict[str, str]] = []
+        changed = 0
+        # Several old entries of one file can cover the same blobs; each fingerprint is written once, with the first
+        # entry's note, since a second entry for it would suppress nothing more.
+        written: set[str] = set()
+        for entry in entries:
+            rekeys = renamed.get(entry.get("fingerprint", ""))
+            if not rekeys:
+                out.append(entry)
+                continue
+            fresh = [new for new in sorted(rekeys) if new not in written]
+            written.update(fresh)
+            out.extend({**entry, "fingerprint": new} for new in fresh)
+            changed += 1
+        return out, changed
 
     @staticmethod
     def _incomplete(coverage) -> Finding:  # type: ignore[no-untyped-def]
@@ -210,7 +298,7 @@ class SecretLiveness:
     ) -> urllib.request.Request:
         headers = {
             "Authorization": f"Bearer {token}",
-            "User-Agent": "cordon-scanner verify-secrets",
+            "User-Agent": USER_AGENT,
             **(extra or {}),
         }
         return urllib.request.Request(url, headers=headers, method=method)  # noqa: S310 - fixed https URLs below
@@ -261,7 +349,7 @@ class SecretLiveness:
                             "https://gitlab.com/api/v4/personal_access_tokens/self",
                             headers={
                                 "PRIVATE-TOKEN": t,
-                                "User-Agent": "cordon-scanner verify-secrets",
+                                "User-Agent": USER_AGENT,
                             },
                         ),
                         cls._status(200, 401),
@@ -293,7 +381,7 @@ class SecretLiveness:
                             headers={
                                 "x-api-key": t,
                                 "anthropic-version": "2023-06-01",
-                                "User-Agent": "cordon-scanner verify-secrets",
+                                "User-Agent": USER_AGENT,
                             },
                         ),
                         cls._status(200, 401),
@@ -305,7 +393,7 @@ class SecretLiveness:
                             headers={
                                 "Authorization": "Basic "
                                 + base64.b64encode(f"{t}:".encode()).decode(),
-                                "User-Agent": "cordon-scanner verify-secrets",
+                                "User-Agent": USER_AGENT,
                             },
                         ),
                         cls._status(200, 401),

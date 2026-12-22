@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from cordon_scanner import Config, Scanner
-from cordon_scanner.decide.policy import PolicyGate
+from cordon_scanner.decide.policy_gate import PolicyGate
 from cordon_scanner.foundation.config.policy import Policy
 
 

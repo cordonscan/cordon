@@ -15,6 +15,16 @@ class CordonSettings : PersistentStateComponent<CordonSettings.Values> {
         var executable: String = "cordon-scanner"
         var minimumSeverity: String = "low"
         var scanOnSave: Boolean = true
+
+        /** block, warn or off: what happens to a plugin that does not pass the install check (`InstallCheck`). */
+        var extensionInstalls: String = "block"
+
+        /** policy or closed: what happens to a plugin whose decision could not be had (the scanner missing, timed out or failing).
+         * policy follows the organisation policy's IDE fail mode (closed when none was reported); closed can only make it stricter. */
+        var installFailMode: String = "policy"
+
+        /** The IDE fail mode the last decision reported from the policy, kept for the day no decision comes. */
+        var policyIdeFailMode: String = ""
     }
 
     private var values = Values()

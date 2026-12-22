@@ -70,7 +70,8 @@ class TestAtomicFile:
     def test_the_file_is_its_owners_only(self, tmp_path) -> None:
         target = AtomicFile.write(tmp_path / "credentials.json", "{}")
         if Ownership.windows():
-            # No POSIX mode on Windows (it reads 0o666): the profile's ACL is what keeps it private.
-            assert Ownership.private(target.stat())
+            # No POSIX mode on Windows (it reads 0o666): the file's own access list says who can open it, and the
+            # write gives it one of its own rather than the folder's.
+            assert Ownership.private(target.stat(), target)
         else:
             assert stat.S_IMODE(target.stat().st_mode) == 0o600

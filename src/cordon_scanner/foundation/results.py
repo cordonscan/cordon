@@ -254,6 +254,7 @@ class Dependency:
     malware_status: str = "not_checked"
     integrity_status: str = "not_checked"
     provenance_status: str = "not_checked"
+    provenance_reason: str | None = None
     licence_status: str = "not_checked"
     """What each check concluded, never one boolean. "No vulnerability found" and "the check
     did not run" are different answers; see `core/inventory.py` for every value and its meaning."""
@@ -281,6 +282,11 @@ class Dependency:
     package records (a lockfile of its maintainers' environment, a manifest under its tests or its
     bundled `node_modules`, `DependencyScope`): kept and reported, but no install-set check reads it,
     and an advisory about it is VULNERABLE.DEPENDENCY.BUNDLED, at info."""
+
+    unhonoured_lock: bool = False
+    """In a published package, its version comes from a lockfile the consumer's installer does not read (the maintainers' own
+    environment), so what installs is whatever `declared_spec` resolves to: the advisory detector reads that range against
+    the malicious records as it does for a record with no version."""
 
     signatures: tuple[str, ...] = ()
     """Detached signatures recorded with the installed package, over `signed`. See
@@ -401,6 +407,7 @@ class Dependency:
             "malware_status": self.malware_status,
             "integrity_status": self.integrity_status,
             "provenance_status": self.provenance_status,
+            "provenance_reason": self.provenance_reason,
             "licence_status": self.licence_status,
             "findings": list(self.finding_ids),
             "overridden_by": self.forced_by,
@@ -512,6 +519,10 @@ class ScanResult:
     rulepack_version: str = "0.0.0"
     rulepack_hash: str = ""
     config_hash: str = ""
+    policy_loosened: tuple[tuple[str, str], ...] = ()
+    """`(field, value)` for each failure-gate field the SIGNED organisation policy set looser than Cordon's
+    default (`PolicyComparisons.looser_than_default`): a gate weaker than the default says so in its own report.
+    Written only when there is one, so every other report reads exactly as before."""
     intel: dict[str, Any] | None = None
     """How current the threat intel behind this scan was: its source, age and feed serial.
     See `intel/feed.IntelStatus`. None for a result built outside a scan."""
@@ -556,16 +567,28 @@ class ScanResult:
     """The SHA-256 of every native executable or library scanned, sorted (`NativeFile`). `binaries_complete` is False when
     it is a part: a file that could not be hashed whole, or more than the bound. Read by the facts export; not in `to_dict`."""
     binaries_complete: bool = True
+    reuse_code: tuple[str, ...] | None = None
+    """Each code file's reuse fingerprint (hex), when the scan was asked to collect them (`Config.reuse_keys`); None
+    otherwise. `reuse_complete` is False when it is a part. Read by the facts export; not in `to_dict`."""
+    reuse_hooks: tuple[str, ...] | None = None
+    """Each install hook's shape key (hex), collected with `reuse_code`."""
+    reuse_complete: bool = True
+    campaign: dict[str, Any] | None = None
+    """The package's campaign fingerprint (`{ecosystem, manifest, layout, deps}`), collected with `reuse_code`."""
     executables: tuple[dict[str, Any], ...] | None = None
     """The record of each native executable scanned (`ExecutableRecord`), sorted by digest. Read by the facts export; not in `to_dict`."""
     tool_list: tuple[dict[str, Any], ...] | None = None
     """The MCP tools one JSON file declares whole (`DeclaredTools`), when exactly one file does; None when none does or when
     more than one does (which of them the server serves is not known). Read by the facts export; not in `to_dict`."""
     unfiltered: tuple[Finding, ...] | None = None
-    """Every finding the scan made, before the reporting thresholds (`PolicyGate.filter_for_reporting`)
+    """Every finding the scan made, before the reporting thresholds (`ReportingFilter.apply`)
     removed the ones under them: the same tuple, not a copy. The facts export reads it, so the facts do not
     depend on a reporting setting, which a scanned repository's own configuration can change, and so they are
     the facts package-scope rules are evaluated on (capability findings are informational). Not in `to_dict`."""
+    target: dict[str, str] | None = None
+    """For a package target, the release it is: `ecosystem`, `name` and `version` from the package's
+    own metadata, and the `sha256` of the archive scanned. What an organisation's opt-in tips are
+    derived from; a claim the backend checks against the registry."""
 
     def __post_init__(self) -> None:
         if any(f.rule_id.startswith(INTERNAL_PREFIX) for f in self.findings):
@@ -635,8 +658,23 @@ class ScanResult:
                 "sources": [{"path": p, "ecosystem": e, "source": s} for p, e, s in self.sources],
                 "findings": [f.to_dict() for f in self.findings],
             }
+            | (
+                {
+                    "policy_loosened": [
+                        {
+                            "field": f,
+                            "value": v,
+                            "why": "set by the organisation policy, looser than Cordon's default",
+                        }
+                        for f, v in self.policy_loosened
+                    ]
+                }
+                if self.policy_loosened
+                else {}
+            )
             | ({"image": self.image} if self.image is not None else {})
             | ({"verdict": self.verdict} if self.verdict is not None else {})
+            | ({"target": self.target} if self.target is not None else {})
         )
 
 
@@ -666,7 +704,7 @@ NOT_CONTENT_GAPS: dict[str, str] = {
     ),
 }
 """The only gaps that do not block: those that leave no byte of the scanned content unread (item 27;
-cordon-47's rule under the owner's fail-closed decision, 1 Nov). The test is "is any byte of the
+fail closed). The test is "is any byte of the
 package unread?", never "whose fault is it?": an attacker can provoke the machine's causes (a
 mode-000 directory is EACCES, a file swapped during the read is changed-while-read, a member past a
 limit is unexpanded). A gap carrying one of these is reported and blocks only with
@@ -717,7 +755,7 @@ class OperationalFinding:
             ),
             remediation=remediation,
             # No reporting threshold may hide a finding that says coverage was
-            # lost. See PolicyGate.filter_for_reporting.
+            # lost. See ReportingFilter.apply.
             always_report=True,
             explanation=Explanation(
                 summary="Reported so that reduced coverage is never silent.",

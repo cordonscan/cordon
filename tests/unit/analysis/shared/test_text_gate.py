@@ -63,6 +63,21 @@ class TestEachGateOpensOnTheParsersReading:
         assert JsSummaries.reaches_out("const m = require('./m');\n")
         assert not JsSummaries.reaches_out("const m = 1;\n")
 
+    def test_an_oversized_script_that_escapes_require_is_unresolved_not_unread(
+        self, monkeypatch
+    ) -> None:
+        from cordon_scanner.analysis.javascript import js_flow
+        from cordon_scanner.analysis.javascript.flow.summaries import JsSummaries
+
+        monkeypatch.setattr(js_flow, "MAX_BYTES", 40)
+        pad = "// " + "x" * 80 + "\n"
+        escaped = js_flow.JsFlow.summaries(pad + f"const m = {Spell.escaped('require')}('./m');\n")
+        plain = js_flow.JsFlow.summaries(pad + "const m = require('./m');\n")
+        nothing = js_flow.JsFlow.summaries(pad + "const m = 1;\n")
+        assert escaped["js.require"] == [JsSummaries.UNRESOLVED]
+        assert plain["js.require"] == [JsSummaries.UNRESOLVED]
+        assert nothing["js.require"] == [JsSummaries.UNREAD]
+
     def test_the_flow_reader_runs_for_an_escaped_sink(self, monkeypatch) -> None:
         from cordon_scanner.analysis.javascript.js_flow import JsFlow
         from cordon_scanner.detect.code.capability.javascript import JavaScriptCapabilities

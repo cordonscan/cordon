@@ -9,11 +9,14 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from cordon_scanner.cli.commands.decision.decide import DecideCommand
 from cordon_scanner.contracts.digests import ArtifactDigests
 from cordon_scanner.decide.decision.compiler import PolicyCompiler
 from cordon_scanner.decide.decision.policy_source import PolicySource
 from cordon_scanner.decide.points import PointRuntime
+from cordon_scanner.foundation.errors import ConfigError
 from support import ROOT
 from unit.decide.decision.test_points_matrix import Matrix
 
@@ -192,6 +195,21 @@ class TestTheAdmissionAnswer:
         pod = self.review({"containers": [{"image": "registry.example/app:1"}]})
         assert self.ask(pod, {})["allowed"] is False
 
+    def test_every_image_is_decided_at_the_deploy_admission_point(self, monkeypatch) -> None:
+        from cordon_scanner.decide.build_gate import BuildGate
+
+        points: list[str] = []
+        real = BuildGate.locked
+
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            points.append(kwargs["point"])
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(BuildGate, "locked", staticmethod(spy))
+        pod = self.review({"containers": [{"image": "registry.example/app:1"}]})
+        self.ask(pod, {"registry.example/app:1": {}})
+        assert points == ["deploy_admission"]
+
 
 class TestTheFourGatesAreInTheRepository:
     GATES = (
@@ -335,3 +353,11 @@ class TestEachWrapperHasADecideMode:
             tmp_path, script, {"CORDON_DECIDE_QUESTION": "question.json"}
         )
         assert (code, args, stdin) == (0, self.DECIDE, '{"q": 1}')
+
+
+class TestAQuestionItCannotRead:
+    @pytest.mark.parametrize("question", ["{}", '{"policy": 7}', '{"policy": {}, "clock": "x"}'])
+    def test_is_a_usage_error_naming_what_was_wrong(self, question: str) -> None:
+        args = argparse.Namespace(point="install", admission=False, lock=False, release=False)
+        with pytest.raises(ConfigError, match="not one the decision function can read"):
+            DecideCommand.run(args, stdin=io.StringIO(question), stdout=io.StringIO())

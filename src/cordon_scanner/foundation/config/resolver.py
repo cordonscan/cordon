@@ -115,8 +115,15 @@ class ConfigResolver:
         p = Path(path)
         if not p.is_file():
             raise ConfigError(f"organisation policy not found: {p}")
-        data = RestrictedYamlParser._load_yaml_subset(Config.read_bounded(p), source=str(p))
-        ConfigParser._reject_unknown(data, cls._ORG_TOP_KEYS, str(p))
+        return cls.org_policy_from_text(Config.read_bounded(p), source=str(p))
+
+    @classmethod
+    def org_policy_from_text(cls, text: str, *, source: str) -> tuple[Config, OrgConstraints]:
+        """An organisation policy read from its YAML text: the verified `--cloud-policy` bundle's, handed over in
+        memory so no file can be swapped between its check and its use, or a file's that `load_org_policy` read."""
+        p = Path(source)
+        data = RestrictedYamlParser._load_yaml_subset(text, source=source)
+        ConfigParser._reject_unknown(data, cls._ORG_TOP_KEYS, source)
 
         enforce, sup, forbid = cls._enforced_sections(data, p)
 
@@ -210,6 +217,7 @@ class ConfigResolver:
         config_path: str | Path | None = None,
         policy_path: str | Path | None = None,
         allow_network: bool = False,
+        signed_policy: tuple[str, str] | None = None,
         **cli_overrides: Any,
     ) -> Config:
         """Build the effective configuration from all four layers.
@@ -235,7 +243,18 @@ class ConfigResolver:
         # at an unrelated file to have its parse error name that file's keys.
         from_environment = policy_path is None
         policy_source = policy_path or os.environ.get("CORDON_POLICY")
-        if policy_source:
+        if signed_policy is not None:
+            # The organisation policy of a signed bundle the caller verified (`--cloud-policy`), as
+            # (YAML text, where it came from). The only source that may set the gate looser than Cordon's
+            # default; `--policy` and `$CORDON_POLICY` stay clamped against the default, as before.
+            if policy_path:
+                raise ConfigError(
+                    "a signed organisation policy and --policy both name the organisation policy"
+                )
+            text, origin = signed_policy
+            org_config, constraints = ConfigResolver.org_policy_from_text(text, source=origin)
+            repo = repo.clamped_by(org_config, constraints, signed=True)
+        elif policy_source:
             org_config, constraints = ConfigResolver.load_org_policy(
                 policy_source,
                 # A policy URL is fetched only when network access was asked

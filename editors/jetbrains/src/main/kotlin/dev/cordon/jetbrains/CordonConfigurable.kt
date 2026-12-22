@@ -26,6 +26,18 @@ class CordonConfigurable : BoundConfigurable("Cordon") {
             row {
                 checkBox("Rescan after a file is saved").bindSelected(values::scanOnSave)
             }
+            row("A plugin that does not pass the install check:") {
+                comboBox(listOf("block", "warn", "off")).bindItem(
+                    { values.extensionInstalls },
+                    { values.extensionInstalls = it ?: "block" },
+                ).comment("block raises an error with one click to disable it, warn a warning, off does not check. Kept with the IDE.")
+            }
+            row("When the decision cannot be had:") {
+                comboBox(listOf("policy", "closed")).bindItem(
+                    { values.installFailMode },
+                    { values.installFailMode = it ?: "policy" },
+                ).comment("policy follows the organisation policy's IDE fail mode (closed when none was reported); closed always treats the plugin as not passing. It can only make the policy stricter. Kept with the IDE.")
+            }
         }
     }
 }

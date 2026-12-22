@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>dev.cordon.jetbrains</id>
   <name>Cordon Supply-Chain Scanner</name>
-  <vendor url="https://github.com/Threx-code/cordon">Cordon</vendor>
+  <vendor url="https://github.com/cordonscan/cordon">Cordon</vendor>
   <description><![CDATA[
     <p>Malicious packages, install-time behaviour, AI agent files, skills and MCP servers, secrets
     and vulnerable dependencies, marked in the editor and listed in the Cordon tool window.</p>
@@ -21,6 +21,12 @@
     <applicationConfigurable parentId="tools" instance="dev.cordon.jetbrains.CordonConfigurable"
                              id="dev.cordon.jetbrains.settings" displayName="Cordon"/>
   </extensions>
+
+  <applicationListeners>
+    <!-- The install check starts with the IDE, before any project opens: a plugin installed from the Welcome screen is
+         checked too. Opening a project also starts it (CordonStartup); registering twice is a no-op. -->
+    <listener class="dev.cordon.jetbrains.InstallWatchAtStart" topic="com.intellij.ide.AppLifecycleListener"/>
+  </applicationListeners>
 
   <actions>
     <action id="dev.cordon.jetbrains.ScanProject" class="dev.cordon.jetbrains.ScanProjectAction"

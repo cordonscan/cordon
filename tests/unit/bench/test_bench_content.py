@@ -45,6 +45,7 @@ class TestContentGaps:
             "OPERATIONAL.ARCHIVE.REJECTED",
             "OPERATIONAL.INSTALL.CODE_NOT_SHIPPED",
             "OPERATIONAL.MANIFEST.UNPARSED",
+            "OPERATIONAL.RULES.WORK_BUDGET",
             "OPERATIONAL.SOURCE.UNPARSED",
         ]
 
@@ -59,6 +60,13 @@ class TestContentGaps:
         assert not Content.gap_blocked(self.row(["OPERATIONAL.ARCHIVE.TEMP_SPACE"]))
         assert not Content.gap_blocked({"exit": "timeout", "findings": None})
         assert not Content.gap_blocked(self.row(["OPERATIONAL.SOURCE.UNPARSED"], error="Crash"))
+
+    def test_a_unit_past_the_package_rules_work_ceiling_is_gap_blocked(self) -> None:
+        """LL-146b: a package that makes the rules stop evaluating is blocked as incomplete, and counts as blocked."""
+        assert Content.gap_blocked(self.row(["OPERATIONAL.RULES.WORK_BUDGET"]))
+        assert not Content.gap_blocked(
+            self.row(["OPERATIONAL.RULES.WORK_BUDGET"], content_complete=True)
+        )
 
     def test_a_complete_scan_is_not_gap_blocked(self) -> None:
         assert not Content.gap_blocked(

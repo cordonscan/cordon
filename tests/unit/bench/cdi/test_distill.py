@@ -4,8 +4,10 @@ no sample is read; every unit below is a hand-made `facts/v1`-shaped record."""
 from __future__ import annotations
 
 import random
+import re
 import sys
 from dataclasses import replace
+from datetime import date
 
 import pytest
 
@@ -13,10 +15,12 @@ from support import ROOT as REPO
 
 sys.path.insert(0, str(REPO))
 
-from bench.cdi.distill import Distiller, Terms, Unit
+from bench.cdi.distill import Distiller, Strata, Terms, Unit
 from bench.cdi.leakage import Leakage, LeakageRefused
 
 CAPS = ("spawn", "egress", "read_file", "write_file", "decode", "env")
+#: An established package: first published years before any run.
+OLD = "2020-01-01T00:00:00Z"
 
 
 class FactsKit:
@@ -50,6 +54,7 @@ class FactsKit:
                     f"s{i % strata}",
                     split,
                     FactsKit.facts(files),
+                    first_published=OLD,
                 )
             )
         return out
@@ -109,6 +114,26 @@ class TestADetectorIsLearnedOnlyFromSeveralFamilies:
         assert all("decode" not in term for term in run.candidate["predicate"])
         assert run.refused.get("single_or_few_families", 0) > 0
 
+    def test_three_families_behind_one_publisher_are_one_family_and_make_no_detector(self) -> None:
+        def run(publisher_of):
+            units = [
+                replace(u, publisher=publisher_of(u)) if u.label == "mal" else u
+                for u in FactsKit.planted(4, 5)
+                + FactsKit.legit(12_000)
+                + FactsKit.planted(2, 3, split="confirm")
+                + FactsKit.legit(9_000, split="confirm", seed=11)
+            ]
+            return Distiller().distill(units)
+
+        one_actor = run(lambda u: "the-same-publisher")
+        assert one_actor.candidate is None
+        assert one_actor.refused.get("single_or_few_families", 0) > 0
+        apart = run(lambda u: f"publisher-of-{u.family}")
+        assert apart.candidate is not None and apart.candidate["train"]["families"] == 4
+        assert (
+            apart.search["params"]["family_rule"] == "family-rule/1"
+        )  # the rule a count was made under is recorded
+
     def test_the_same_input_gives_the_same_candidate_and_search_record(self) -> None:
         units = (
             FactsKit.planted(3, 4)
@@ -142,7 +167,16 @@ class TestNothingIsLearnedFromNoise:
                 )
             else:
                 units.append(
-                    Unit(f"l{i}", "legit", "", "npm", "s0", "train", FactsKit.facts(files))
+                    Unit(
+                        f"l{i}",
+                        "legit",
+                        "",
+                        "npm",
+                        "s0",
+                        "train",
+                        FactsKit.facts(files),
+                        first_published=OLD,
+                    )
                 )
         assert Distiller().distill(units).candidate is None
 
@@ -234,6 +268,7 @@ class TestAChoiceIsConfirmedOnRowsNeverUsedToMakeIt:
                 FactsKit.facts(
                     [(True, ["install_entry"], ["read_file"]), (False, [], ["spawn", "egress"])]
                 ),
+                first_published=OLD,
             )
             for i in range(200)
         ] + FactsKit.legit(2_000, split="confirm", seed=9)
@@ -269,7 +304,9 @@ class TestACandidateShipsAsAnOrdinaryRule:
         candidate = Distiller().distill(units).candidate
         assert candidate is not None
         pack = tmp_path / "learned.yaml"
-        pack.write_text(PackRenderer.render(candidate, "LEARNED.MCP.001"), encoding="utf-8")
+        text = PackRenderer.render(candidate, "LEARNED.MCP.001", signed_on=date(2026, 11, 23))
+        # The loader of this tree does not read the header's `expires` yet, so the pack is loaded without it.
+        pack.write_text(re.sub(r", expires: [0-9-]+", "", text), encoding="utf-8")
         loaded = RuleLoader(require_tests=False).load_file(pack)
         (rule,) = loaded.rules
         assert rule.id == "LEARNED.MCP.001" and rule.match.scope == "package"
@@ -287,7 +324,7 @@ class TestACandidateShipsAsAnOrdinaryRule:
             "confirm": {"families": 1, "legit_upper": 0.002},
         }
         with pytest.raises(ValueError, match="LEARNED"):
-            PackRenderer.render(candidate, "SUSPECT.MCP.001")
+            PackRenderer.render(candidate, "SUSPECT.MCP.001", signed_on=date(2026, 11, 23))
 
     def test_a_candidate_over_a_release_pair_term_is_not_rendered_as_a_pack_rule(self) -> None:
         from bench.cdi.distill import PackRenderer
@@ -299,7 +336,7 @@ class TestACandidateShipsAsAnOrdinaryRule:
             "confirm": {"families": 1, "legit_upper": 0.002},
         }
         with pytest.raises(ValueError, match="not scanner-computable"):
-            PackRenderer.render(candidate, "LEARNED.NPM.001")
+            PackRenderer.render(candidate, "LEARNED.NPM.001", signed_on=date(2026, 11, 23))
 
 
 class TestOneDistillationReadsOneFactsVersion:
@@ -313,6 +350,7 @@ class TestOneDistillationReadsOneFactsVersion:
             "s0",
             "train",
             {**FactsKit.facts([(True, [], ["spawn"])]), "facts_version": "1"},
+            first_published=OLD,
         )
         new = Unit(
             "new",
@@ -322,6 +360,7 @@ class TestOneDistillationReadsOneFactsVersion:
             "s0",
             "train",
             {**FactsKit.facts([(True, [], ["spawn"])]), "facts_version": "2"},
+            first_published=OLD,
         )
         with pytest.raises(ValueError, match="versions"):
             Distiller().distill([*units, old, new])
@@ -543,3 +582,59 @@ class TestASmallEcosystemHoldsItsCandidateAtShadow:
     def test_the_two_thresholds_are_recorded_with_the_run(self) -> None:
         params = Distiller(max_unscored_share=0.05, min_legit_for_bar=500).params()
         assert params["max_unscored_share"] == 0.05 and params["min_legit_for_bar"] == 500
+
+
+class TestMalwareIsJudgedOnlyAgainstLegitControlsOfItsOwnAge:
+    """LL-66: age stratifies and is never a term; a predicate is measured on legit packages of the same age band as the
+    missed malware it catches, and with none of that age it is refused, never passed on older packages' rate."""
+
+    AS_OF = "2026-12-13T00:00:00Z"
+
+    @pytest.mark.parametrize(
+        ("published", "band"),
+        [
+            ("2026-11-14T00:00:00Z", "under-30d"),
+            ("2026-11-13T00:00:00Z", "30d-1y"),
+            ("2025-12-14T00:00:00Z", "30d-1y"),
+            ("2025-12-13T00:00:00Z", "1y-3y"),
+            ("2023-12-16T00:00:00Z", "1y-3y"),
+            ("2023-12-13T00:00:00Z", "3y-plus"),
+            ("2026-11-14", "under-30d"),
+            (None, "age-unknown"),
+            ("", "age-unknown"),
+            ("not a date", "age-unknown"),
+            ("2027-01-01T00:00:00Z", "age-unknown"),
+        ],
+    )
+    def test_each_age_falls_in_one_band_and_an_unknown_or_future_age_is_never_old(
+        self, published, band
+    ) -> None:
+        assert Strata.age_band(published, self.AS_OF) == band
+        assert Strata.of("npm", published, self.AS_OF) == f"npm/{band}"
+
+    @staticmethod
+    def aged(units: list[Unit], stratum: str) -> list[Unit]:
+        return [replace(u, stratum=stratum) for u in units]
+
+    def run(self, *, young_legit: bool):
+        young, old = "npm/under-30d", "npm/3y-plus"
+        units = (
+            self.aged(FactsKit.planted(3, 4), young)
+            + self.aged(FactsKit.legit(9_000), old)
+            + self.aged(FactsKit.planted(1, 2, split="confirm"), young)
+            + self.aged(FactsKit.legit(6_000, split="confirm", seed=3), old)
+        )
+        if young_legit:
+            units += self.aged(FactsKit.legit(9_000, seed=5), young)
+            units += self.aged(FactsKit.legit(6_000, split="confirm", seed=9), young)
+        return Distiller().distill(units)
+
+    def test_malware_of_an_age_no_legit_package_has_is_refused_by_the_legit_bound(self) -> None:
+        run = self.run(young_legit=False)
+        assert run.candidate is None
+        assert run.refused.get("over_legit_budget", 0) > 0
+
+    def test_the_same_shape_passes_once_legit_packages_of_that_age_are_measured(self) -> None:
+        run = self.run(young_legit=True)
+        assert run.candidate is not None
+        assert ["file", "unreached", "egress", "spawn"] in run.candidate["predicate"]

@@ -224,6 +224,8 @@ _DOMAIN_BY_PREFIX: tuple[tuple[str, ThreatDomain], ...] = (
     ("SUSPECT.DOCKERFILE.", ThreatDomain.CONTAINER),
     ("POLICY.DOCKERFILE.", ThreatDomain.CONTAINER),
     ("SUSPECT.DEPENDENCY.", ThreatDomain.DEPENDENCY),
+    ("MALWARE.ANALYSIS.", ThreatDomain.DEPENDENCY),
+    ("SUSPECT.ANALYSIS.", ThreatDomain.DEPENDENCY),
     ("MALWARE.DEPENDENCY.", ThreatDomain.DEPENDENCY),
     # A build recipe (homebrew, conan, vcpkg, nix) the feed condemned, matched by its bytes.
     ("SUSPECT.RECIPE.", ThreatDomain.DEPENDENCY),
@@ -355,6 +357,8 @@ _CATEGORY_BY_PREFIX: tuple[tuple[str, AttackCategory], ...] = (
     ("SUSPECT.DEPENDENCY.HALLUCINATED.", AttackCategory.TYPOSQUAT),
     ("SUSPECT.DEPENDENCY.UNVETTED.", AttackCategory.TYPOSQUAT),
     ("SUSPECT.DEPENDENCY.", AttackCategory.POLICY),
+    ("MALWARE.ANALYSIS.", AttackCategory.MALICIOUS_CODE),
+    ("SUSPECT.ANALYSIS.", AttackCategory.MALICIOUS_CODE),
     ("MALWARE.DEPENDENCY.", AttackCategory.MALICIOUS_CODE),
     ("SUSPECT.RECIPE.", AttackCategory.POLICY),
     ("MALWARE.RECIPE.", AttackCategory.MALICIOUS_CODE),

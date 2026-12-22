@@ -16,6 +16,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from cordon_scanner.analysis.javascript.js_eval import JsEval
+from cordon_scanner.foundation.collector import Collector
 from kits.js_scan_before import ReferenceScan
 from support import ROOT
 
@@ -119,11 +120,39 @@ class TestTheSameTokensAsBefore:
 
 
 class TestFiveMegabytesOfNestedTemplates:
+    """Linear time, measured as a ratio on one machine: 5 MB of the same block must take about five times what 1 MB
+    takes, not twenty-five. An absolute wall-clock bound would test the runner; only a loose one (minutes) is kept, to
+    catch a hang. Timed under the collector schedule every scan runs under (`Collector.during`, as the engine calls
+    it), not the default one, whose full collections over the 100,000-odd live tokens no scan pays for."""
+
+    #: 5x the text; linear is about 5, quadratic about 25.
+    MOST_RATIO = 8.0
+    HANG_SECONDS = 300.0
+    #: Timed as this process's own CPU time, so the time a shared machine keeps it waiting for a processor is not
+    #: counted; the two sizes are timed back to back this many times and the lowest ratio kept, so what a busy
+    #: machine still adds (a cold cache, a slower core) falls on both halves of a pair, while a cost of the scan
+    #: itself is in every pair.
+    ROUNDS = 3
+
+    @staticmethod
+    def timed(text: str) -> tuple[float, int]:
+        began = time.process_time()
+        count = len(Collector.during(JsEval._scan, text, True, 0))
+        return time.process_time() - began, count
+
     def test_it_is_scanned_in_linear_time(self) -> None:
         block = Fixtures.nested(15) + ";\n"
-        text = block * (5_000_000 // len(block))
-        began = time.perf_counter()
-        count = len(JsEval._scan(text, True, 0))
-        seconds = time.perf_counter() - began
-        assert count > 100_000
-        assert seconds < 30.0, f"{len(text) / 1e6:.1f} MB took {seconds:.1f} s"
+        small = block * (1_000_000 // len(block))
+        large = block * (5 * (1_000_000 // len(block)))
+        self.timed(small)  # warm the caches the first scan fills
+        pairs = []
+        for _ in range(self.ROUNDS):
+            one = self.timed(small)[0]
+            five, count = self.timed(large)
+            assert count > 100_000
+            assert five < self.HANG_SECONDS, f"{len(large) / 1e6:.1f} MB took {five:.1f} s"
+            pairs.append((five / one, one, five))
+        ratio, one, five = min(pairs)
+        assert ratio <= self.MOST_RATIO, (
+            f"5x the text took {ratio:.1f}x the time ({one:.2f} s, {five:.2f} s)"
+        )

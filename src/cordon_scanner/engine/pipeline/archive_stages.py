@@ -34,7 +34,7 @@ from cordon_scanner.engine.entries import PackageEntries
 from cordon_scanner.engine.package_format import PackageFormat
 from cordon_scanner.engine.pipeline.accumulator import Accumulator
 from cordon_scanner.engine.pipeline.archives import ArchiveMembers
-from cordon_scanner.engine.pipeline.ceilings import Ceilings
+from cordon_scanner.engine.pipeline.ceilings import Ceilings, JudgeAlone
 from cordon_scanner.engine.pipeline.constants import (
     ARCHIVE_SLICE,
     DEPENDENCY_BUILD_FILENAMES,
@@ -112,6 +112,43 @@ class ArchiveStages:
                 import_library=import_library,
             )
         return image, members
+
+    @staticmethod
+    def target_identity(
+        path: Path, units: list[FileUnit], target_kind: str
+    ) -> dict[str, str] | None:
+        """The release a package target is: the identity of the release manifest at the archive's
+        own top (`ReleaseChecks.release_identities`, a nested package's never), and the archive's
+        sha256. None for anything but a package, or one whose manifest names no release.
+
+        A member at the top is `<archive name>!<member>` with no further `!` in the member, so a
+        nested package's manifest never stands in for the archive's own."""
+        if target_kind != "package":
+            return None
+        import hashlib
+
+        from cordon_scanner.engine.pipeline.releases import ReleaseChecks
+
+        top = f"{path.name}!"
+        identities, _ = ReleaseChecks.release_identities(units)
+        own = next(
+            (i for i in identities if i[3].startswith(top) and "!" not in i[3][len(top) :]), None
+        )
+        if own is None:
+            return None
+        digest = hashlib.sha256()
+        try:
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(chunk)
+        except OSError:
+            return None
+        return {
+            "ecosystem": own[0],
+            "name": own[1],
+            "version": own[2],
+            "sha256": digest.hexdigest(),
+        }
 
     def read_members(
         self,
@@ -556,6 +593,7 @@ class ArchiveStages:
         acc.add(ReleaseChecks.native_code_in_a_pure_wheel(units, ctx))
         acc.add(ReleaseChecks.native_program_in_a_pure_wheel(units, ctx))
         acc.add(ReleaseChecks.known_malicious_release(units, ctx))
+        acc.add(ReleaseChecks.extension_not_as_signed(units, ctx))
         acc.add(ReleaseChecks.known_vulnerable_release(units, ctx))
         acc.add(ReleaseChecks.placeholder_release(units, ctx))
         acc.add(ReleaseChecks.borrowed_server_name(units, ctx))
@@ -654,7 +692,7 @@ class ArchiveStages:
                     and d.scope in (Scope.RUNTIME, Scope.UNKNOWN)
                     and not (honoured and honoured.search(d.declared_in or ""))
                 ):
-                    return replace(d, scope=Scope.DEV)
+                    return replace(d, scope=Scope.DEV, unhonoured_lock=True)
                 return d
 
             dependencies = tuple(demoted(d) for d in dependencies)
@@ -663,10 +701,10 @@ class ArchiveStages:
         elif image is None:
             # A source tree read from an archive: graded as a repository (`_person_run_ceiling`).
             acc.findings[:] = Ceilings.person_run_ceiling(acc.findings, units, ctx)
-            if History.history_distribution(units) == "openvsx":
+            if History.history_distribution(units) == History.EXTENSION:
                 # An editor extension against its own established release (`intel/openvsx.py`).
                 acc.findings[:] = History.established_release_ceiling(
-                    acc.findings, units, "openvsx", hook_paths=ctx.install_hook_paths
+                    acc.findings, units, History.EXTENSION, hook_paths=ctx.install_hook_paths
                 )
         return dependencies, target_kind, ctx
 
@@ -712,9 +750,11 @@ class ArchiveStages:
         image: Any,
         units: list[FileUnit],
         dependencies: tuple[Dependency, ...],
+        target: str = "archive",
     ) -> tuple[tuple[Dependency, ...], dict[str, Any]]:
         """The ceilings that need every finding, the image's and the graph's, and the package verdict."""
         acc.findings[:] = Ceilings.graded_by_what_it_does(acc.findings, ctx)
+        acc.findings[:] = JudgeAlone.holds(acc.findings, ctx)
         if image is not None:
             acc.findings[:] = Ceilings.image_start_ceiling(acc.findings, units)
             ctx = replace(ctx, image=image)
@@ -761,6 +801,7 @@ class ArchiveStages:
                 self.engine._intent_observation(units, ctx, acc.facts),
                 repository=not ctx.package_distribution,
                 facts=acc.facts,
+                install_paths=ctx.install_hook_paths,
             )
         acc.findings.extend(code_model)
         acc.findings.extend(remote_control)
@@ -768,9 +809,13 @@ class ArchiveStages:
         acc.reach, read = FileReach.guarded(units, ctx)
         if not read:
             acc.incomplete(FileReach.gap())
-        acc.findings.extend(
-            PackageRules.decide(self.engine.rules, acc.findings, ctx, acc.facts, acc.reach)
+        decided = PackageRules.decide(
+            self.engine.rules, acc.findings, ctx, acc.facts, acc.reach, target
         )
+        for gap in PackageRules.work_gaps(decided):
+            # the work ceiling was reached: the scan is incomplete, named by the finding's rule
+            acc.gap(gap)
+        acc.findings.extend(decided)
         dependencies = self.engine.detection.annotated(dependencies, acc.findings, ctx, units)
         return dependencies, verdict
 

@@ -183,6 +183,8 @@ class TestEveryMissGetsOneClassAndRoute:
             "cause_size_ceiling": 0,
             "cause_incomplete_scan": 0,
             "fed_to_generators": 1,
+            "unscored": 1,
+            "usable": 2,
             "held": 0,
         }
 

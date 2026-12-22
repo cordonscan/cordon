@@ -4,6 +4,7 @@ history a later offline scan compares a package with."""
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -25,6 +26,15 @@ class IntelCommand:
             "update", help="verify and apply the latest signed feed now"
         )
         intel_update.add_argument("--json", action="store_true", help="print as JSON")
+        intel_import = intel.add_parser(
+            "import",
+            help=(
+                "apply an offline feed bundle (the directory the feed's origin exported) to "
+                "an air-gapped install: verified against the pinned root, no network"
+            ),
+        )
+        intel_import.add_argument("directory", type=Path, help="the exported feed directory")
+        intel_import.add_argument("--json", action="store_true", help="print as JSON")
         intel_acquire = intel.add_parser(
             "acquire",
             help=(
@@ -50,11 +60,13 @@ class IntelCommand:
         from cordon_scanner.intel.malware import feed
 
         action = getattr(args, "intel_command", None)
-        if action not in ("status", "update", "acquire"):
-            print(f"{PROGRAM}: intel needs status, update or acquire", file=sys.stderr)
+        if action not in ("status", "update", "acquire", "import"):
+            print(f"{PROGRAM}: intel needs status, update, import or acquire", file=sys.stderr)
             return int(ExitCode.CONFIG_ERROR)
         if action == "acquire":
             return cls.acquire(args)
+        if action == "import":
+            return cls.import_bundle(args)
         if action == "update" and feed.FeedClient.offline_requested():
             raise ConfigError("CORDON_OFFLINE is set, so the feed will not be fetched")
 
@@ -89,6 +101,42 @@ class IntelCommand:
         return int(ExitCode.CLEAN)
 
     @classmethod
+    def import_bundle(cls, args: argparse.Namespace) -> int:
+        """Apply an exported feed directory. Works under CORDON_OFFLINE: it is the one way in for a site with no route out.
+
+        Everything `intel update` checks is checked here (the pinned root, signatures, pins, expiry, no rollback), because the same
+        `Feed.update` runs; only where the bytes come from differs. A root signed for dev (the key ceremony's --dev) is trusted only when
+        CORDON_FEED_INSTALL_ENVIRONMENT=dev. A bundle that fails any check changes nothing and exits non-zero.
+        """
+        import json as _json
+
+        from cordon_scanner.intel.base import IntelUpdates
+        from cordon_scanner.intel.malware.feed import Feed, FeedError
+        from cordon_scanner.intel.malware.feed_directory import FeedDirectory
+
+        base = Feed.default()
+        if not base.enabled:
+            raise ConfigError(
+                "no feed root is pinned in this build, so a bundle cannot be verified"
+            )
+        if not args.directory.is_dir():
+            raise ConfigError(f"{args.directory} is not a directory")
+        try:
+            directory = FeedDirectory(args.directory)
+            directory.check_environment(base)
+            directory.check_lifetime(base.clock())
+            state = directory.feed(base).update()
+        except FeedError as exc:
+            print(f"{PROGRAM}: the bundle was not applied: {exc}", file=sys.stderr)
+            return int(ExitCode.SCANNER_ERROR)
+        IntelUpdates.bump()
+        if args.json:
+            print(_json.dumps({"applied": True, "serial": state.serial}, sort_keys=True))
+        else:
+            print(f"applied the offline bundle (serial {state.serial})")
+        return int(ExitCode.CLEAN)
+
+    @classmethod
     def acquire(cls, args: argparse.Namespace) -> int:
         """`intel acquire`: for each published archive, store its established predecessor.
 
@@ -105,6 +153,7 @@ class IntelCommand:
         from cordon_scanner.engine.release_archives import ReleaseArchives
         from cordon_scanner.foundation.content import FileContent
         from cordon_scanner.intel.malware import feed
+        from cordon_scanner.intel.registries.record_sources.acquire import RecordAcquire
         from cordon_scanner.intel.registries.registry_client import RegistryError
         from cordon_scanner.intel.registries.registry_record import RegistryRecord
         from cordon_scanner.intel.registries.release_history import ReleaseHistory
@@ -114,6 +163,8 @@ class IntelCommand:
             raise ConfigError("CORDON_OFFLINE is set, so release history will not be fetched")
         results: list[dict[str, object]] = []
         failed = False
+        # The user's own token for the git host's API, read once and passed on: never printed, never put in a result.
+        token = os.environ.get("CORDON_GITHUB_TOKEN") or None
         for target in args.targets:
             path = Path(target)
             try:
@@ -131,13 +182,13 @@ class IntelCommand:
             if identity is not None and identity[0] in RegistryRecord.ECOSYSTEMS_READ:
                 # The registry's record of this release, for the second review's publisher facts.
                 try:
-                    RegistryRecord.acquire(*identity)
+                    RecordAcquire.acquire(*identity, token=token)
                 except RegistryError as exc:
                     results.append(
                         {"target": target, "release": "@".join(identity[1:]), "error": str(exc)}
                     )
                     failed = True
-            if identity is None or identity[0] not in ReleaseHistory.ECOSYSTEMS:
+            if identity is None or identity[0] not in ReleaseHistory.ecosystems():
                 results.append({"target": target, "skipped": "not a release this can compare"})
                 continue
             try:

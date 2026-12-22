@@ -17,9 +17,16 @@ from cordon_scanner.foundation.config.policy import DEFAULT_ADVISORY_DOMAINS, Po
 from cordon_scanner.foundation.models import Category, Confidence, Location, Severity
 from cordon_scanner.foundation.results import ScanResult
 from cordon_scanner.foundation.taxonomy import ThreatDomain
+from kits.old_gate import OldGate
 from support import Support
 
 TODAY = date(2026, 11, 17)
+
+
+class Reference:
+    @staticmethod
+    def differences(*args, **kwargs):
+        return LegacyBridge.differences(*args, reference=OldGate.evaluate, **kwargs)
 
 
 class Scans:
@@ -73,6 +80,21 @@ class Scans:
             8,
         )
         gaps = (("OPERATIONAL.SOURCE.UNPARSED", "a/broken.py"),)
+        # One finding of each AI-component rule whose reason has a code of its own (`ReasonMap`: R600, R601,
+        # R602, R604, R504), so the decision names them with a code other than R400, R401 or R404.
+        own_codes = tuple(
+            f(rule, Category.SUSPICIOUS, Severity.HIGH, Confidence.HIGH, ".cursor/mcp.json", line)
+            for line, rule in enumerate(
+                (
+                    "SUSPECT.MCP.TOOL_POISONING.001",
+                    "SUSPECT.AGENT.SKILL_INSTRUCTIONS.001",
+                    "SUSPECT.MCP.SHELL_LAUNCH.001",
+                    "SUSPECT.MCP.TOOLS_CHANGED.001",
+                    "SUSPECT.MCP.LOOKALIKE.001",
+                ),
+                start=1,
+            )
+        )
         return {
             "empty": ScanResult(),
             "empty-incomplete": ScanResult(complete=False),
@@ -83,6 +105,8 @@ class Scans:
             "gap": ScanResult(content_gaps=gaps),
             "gap-and-finding": ScanResult(findings=mixed, content_gaps=gaps),
             "other-gap": ScanResult(content_gaps=(("OPERATIONAL.ARCHIVE.REJECTED", "z.zip"),)),
+            "own-reason-codes": ScanResult(findings=own_codes),
+            "own-reason-codes-and-gap": ScanResult(findings=own_codes, content_gaps=gaps),
         }
 
 
@@ -100,14 +124,14 @@ class TestTheLegacyPolicyAndTheDecisionAgree:
         disagreements = [
             (index, problems)
             for index, policy in enumerate(POLICIES)
-            if (problems := LegacyBridge.differences(SCANS[name], policy, TODAY))
+            if (problems := Reference.differences(SCANS[name], policy, TODAY))
         ]
         assert disagreements == []
 
     def test_the_grid_has_every_outcome_so_agreement_means_something(self) -> None:
         from collections import Counter
 
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.policy_gate import PolicyGate
 
         seen = Counter(
             PolicyGate.evaluate(scan, policy).exit_code.name
@@ -120,9 +144,82 @@ class TestTheLegacyPolicyAndTheDecisionAgree:
     def test_the_decisions_are_valid_decision_v1_predicates(self) -> None:
         for name, scan in SCANS.items():
             for policy in POLICIES[::97]:
-                assert LegacyBridge.differences(scan, policy, TODAY, check_schema=True) == [], name
+                assert Reference.differences(scan, policy, TODAY, check_schema=True) == [], name
 
     def test_the_default_policy_blocks_malware_and_lets_infrastructure_choices_pass(self) -> None:
         policy = Policy()
-        assert LegacyBridge.differences(SCANS["infra"], policy, TODAY) == []
-        assert LegacyBridge.differences(SCANS["infra-malicious"], policy, TODAY) == []
+        assert Reference.differences(SCANS["infra"], policy, TODAY) == []
+        assert Reference.differences(SCANS["infra-malicious"], policy, TODAY) == []
+
+
+class TestEachDisagreementIsNamed:
+    """A decision function that broke would be told apart from the gate in each of these ways."""
+
+    @staticmethod
+    def deciding(
+        monkeypatch, *, blocked: bool, reasons: tuple = (), codes: tuple = (), varies: bool = False
+    ):
+        from types import SimpleNamespace
+
+        from cordon_scanner.decide.decision import legacy
+
+        calls = [0]
+
+        def decide(*args, **kwargs):
+            calls[0] += 1
+            body = f"{calls[0]}".encode() if varies else b"same"
+            return SimpleNamespace(
+                canonical_bytes=lambda: body, blocked=blocked, state="BLOCK" if blocked else "ALLOW",
+                explanation=SimpleNamespace(reasons=reasons), reason_codes=codes, to_json=dict,
+            )  # fmt: skip
+
+        monkeypatch.setattr(legacy.Decider, "decide", staticmethod(decide))
+
+    def test_a_decision_that_is_not_a_valid_predicate(self, monkeypatch) -> None:
+        from cordon_scanner.decide.decision import legacy
+
+        monkeypatch.setattr(
+            legacy.SchemaChecker, "errors", staticmethod(lambda schema, shape: ["bad"])
+        )
+        found = Reference.differences(SCANS["empty"], Policy(), TODAY, check_schema=True)
+        assert "schema: the decision is not a valid decision/v1 predicate" in found
+
+    def test_a_decision_that_changes_between_calls(self, monkeypatch) -> None:
+        TestEachDisagreementIsNamed.deciding(monkeypatch, blocked=False, varies=True)
+        found = Reference.differences(SCANS["empty"], Policy(), TODAY)
+        assert "nondeterministic: the same call differs" in found
+        assert "nondeterministic: the order of the findings matters" in found
+
+    def test_a_block_the_gate_did_not_make(self, monkeypatch) -> None:
+        TestEachDisagreementIsNamed.deciding(monkeypatch, blocked=True)
+        assert any(
+            p.startswith("state:") for p in Reference.differences(SCANS["empty"], Policy(), TODAY)
+        )
+
+    def test_a_block_for_other_findings_than_the_gates(self, monkeypatch) -> None:
+        TestEachDisagreementIsNamed.deciding(monkeypatch, blocked=True)
+        assert "triggering findings differ" in Reference.differences(
+            SCANS["mixed"], Policy(), TODAY
+        )
+
+    def test_an_incomplete_scan_blocked_without_its_reason(self, monkeypatch) -> None:
+        from cordon_scanner.decide.policy_gate import PolicyGate
+        from cordon_scanner.foundation.errors import ExitCode
+
+        policy = next(
+            p
+            for p in POLICIES
+            if PolicyGate.evaluate(SCANS["gap"], p).exit_code is ExitCode.INCOMPLETE
+        )
+        TestEachDisagreementIsNamed.deciding(monkeypatch, blocked=True)
+        assert "incomplete without R204" in Reference.differences(SCANS["gap"], policy, TODAY)
+
+    def test_a_content_reason_where_the_gate_passed(self, monkeypatch) -> None:
+        from types import SimpleNamespace
+
+        code = sorted(LegacyBridge.RULE_CODES)[0]
+        reason = SimpleNamespace(code=code, rule_id="X.Y.001", path="a.py", line=1)
+        TestEachDisagreementIsNamed.deciding(monkeypatch, blocked=False, reasons=(reason,))
+        assert "a content reason where the gate passed" in Reference.differences(
+            SCANS["empty"], Policy(), TODAY
+        )

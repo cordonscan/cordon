@@ -44,13 +44,15 @@ class PreTest:
         store: FactStore | None = None,
         reads: Collection[str] = (),
         term_version: str = "",
+        unreplayable: int = 0,
+        head: str | None = None,
     ) -> dict[str, Any]:
         """`{"decision": "proceed" | "drop" | "refused", "reasons": [...], numbers...}` for one candidate in one ecosystem.
 
         With the `store` the numbers were measured on, a candidate that reads a fact the store lacks, or terms of another
         version, is refused before any number is read: it stops here with the reason."""
         out_of_family = sorted(set(families_caught) - {own_family})
-        if store is not None and (why := store.refuses(reads, term_version)) is not None:
+        if store is not None and (why := store.refuses(reads, term_version, head)) is not None:
             return {
                 "candidate": candidate,
                 "ecosystem": ecosystem,
@@ -76,7 +78,13 @@ class PreTest:
             "decision": "drop" if reasons else "proceed",
             "reasons": reasons,
             "families_out_of_family": out_of_family,
-            "legit": {"k": legit_hits, "n": legit_units, "upper": round(upper, 6)},
+            "legit": {
+                "k": legit_hits,
+                "n": legit_units,
+                "upper": round(upper, 6),
+                # units with no feature record: counted apart, never read as clean (LL-147)
+                **({"unreplayable": unreplayable} if unreplayable else {}),
+            },
             "milliseconds": milliseconds,
             "budget_ms": budget_ms,
         }

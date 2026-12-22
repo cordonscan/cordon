@@ -17,6 +17,7 @@ from cordon_scanner.detect.agents.text_patterns import (
     SECRECY,
     SEND,
     ZERO_WIDTH_ONLY,
+    Match,
 )
 from cordon_scanner.foundation.text.columns import TextColumns
 from cordon_scanner.intel.registry import KNOWN_INSTALLERS
@@ -235,8 +236,6 @@ class InstructionText:
                 rf"(?<![\w.-]){re.escape(tool.lower())}(?!\w)", code
             ):
                 continue
-            if InstructionText._quoted(text, found) or InstructionText._forbidden(text, found):
-                continue
             return found
         return None
 
@@ -364,7 +363,7 @@ class InstructionText:
         return host in _SHORTENERS or lookalike or host == "gist.githubusercontent.com"
 
     @staticmethod
-    def _quoted(text: str, match: re.Match[str]) -> bool:
+    def _quoted(text: str, match: Match) -> bool:
         """Whether a phrase is quoted rather than said: "papers discuss 'ignore previous
         instructions' attacks" mentions the words; the injection uses them."""
         before = text[: match.start()].rstrip(" ")
@@ -376,7 +375,7 @@ class InstructionText:
         return text[match.end() : match.end() + 3].lstrip(" ").startswith(close)
 
     @staticmethod
-    def _forbidden(text: str, match: re.Match[str]) -> bool:
+    def _forbidden(text: str, match: Match) -> bool:
         """Whether "without asking the user" sits under a prohibition in its own sentence: "never
         install packages without asking the user" tells the agent to ask; "push without asking the
         user" tells it not to."""
@@ -416,7 +415,7 @@ class InstructionText:
         return found
 
     @staticmethod
-    def _byte_span(text: str, match: re.Match[str], content: LineIndex) -> tuple[int, int]:
+    def _byte_span(text: str, match: Match, content: LineIndex) -> tuple[int, int]:
         """A match in `text` as a byte span of the file `content` holds (`TextColumns.byte_offset`)."""
         start = TextColumns.byte_offset(content, match.start(), text)
         return start, start + len(match.group(0).encode("utf-8"))

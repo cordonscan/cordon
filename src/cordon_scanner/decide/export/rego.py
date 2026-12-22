@@ -83,6 +83,7 @@ class RegoExporter:
             level = {
                 "unresolved": json.dumps(table.unresolved),
                 "gaps": json.dumps(table.on_gaps),
+                "image_unknown": json.dumps(table.on_gaps),
             }.get(name, "incomplete_level")
             out.append(f"shortfall_rank contains level_rank[{level}] if input.shortfalls.{name}")
         return out

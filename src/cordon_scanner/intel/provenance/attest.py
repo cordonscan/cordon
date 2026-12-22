@@ -179,6 +179,24 @@ class SigstoreVerification:
         )
 
     @staticmethod
+    def signing_repository(
+        bundle_json: str | bytes, *, digest_hex: str, algorithm: str
+    ) -> str | None:
+        """The repository a bundle's certificate names (`owner/name`), once the bundle verifies for the digest; None for a registry-key
+        signature or a certificate that names none. It does not judge the issuer or the identity: `verify` does, given this name.
+        Raises `Rejected` or `BundleError` as `BundleVerifier.verify` does."""
+        from cordon_scanner.intel.provenance.sigstore_bundle import BundleVerifier
+
+        certificate = (
+            BundleVerifier()
+            .verify(bundle_json, digest_hex=digest_hex, algorithm=algorithm.lower())
+            .certificate
+        )
+        if certificate is None:
+            return None
+        return certificate.extension_text(SigstoreVerification._REPOSITORY, der_string=False)
+
+    @staticmethod
     def _identity_refusal(verified: Verified, repository: str) -> Result | None:
         """Why the signing identity is not the declared source repository, or None when it is."""
         certificate = verified.certificate

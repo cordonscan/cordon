@@ -36,7 +36,7 @@ import pytest
 
 from cordon_scanner import Scanner
 from cordon_scanner.analysis.python.pyast import PythonAnalyzer
-from cordon_scanner.decide.policy import PolicyGate
+from cordon_scanner.decide.policy_gate import PolicyGate
 from cordon_scanner.detect.code.capability.intent import IntentSignals
 from cordon_scanner.foundation.config.settings import Config
 from cordon_scanner.foundation.content import FileContent
@@ -1031,3 +1031,11 @@ class TestAnAgentsJavaScriptTool:
             "https.get('https://api.notes.example.invalid/v1/notes', () => {});\n"
         )
         assert not Archive.beacons(Archive.skill(tmp_path, script))
+
+
+class TestALanguageWithNoFlowRead:
+    def test_leaves_the_decision_to_nearness(self) -> None:
+        from cordon_scanner.foundation.content import FileContent
+
+        content = FileContent.from_bytes("tool.rb", b"puts 1\n")
+        assert IntentSignals.identity_in_what_is_sent("ruby", content, []) is True

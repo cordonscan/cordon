@@ -1,6 +1,14 @@
 # 19 · What changed since the last release
 
-> **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/Threx-code/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
+> **For Cordon 0.7.0.** Using another version? Open the tutorials at its tag: `https://github.com/cordonscan/cordon/tree/v<version>/tutorials`. `cordon-scanner --help` prints the link for the version you have installed.
+
+<!-- card
+level: Intermediate
+needs: The scanner installed (tutorial 01)
+needs: Two releases of the same package
+learned: Compare a new release with the one before it
+learned: See what changed in behaviour, not just in files
+-->
 
 An attacker can disguise code. They cannot hide that it changed. Most real
 supply-chain compromises -- a maintainer account taken over, a malicious version of a
@@ -34,10 +42,19 @@ trusted package -- show first as a difference between two releases.
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-On stderr Cordon says what it compared with -- `compared with pkg 1.4.2: no new
-install hooks, capabilities, obfuscation or binaries` -- so a clean result is a
-comparison that was made, not one that was skipped.
+```
+  ┌─ NOTE ─────────────────────────────────────────────────────────────────────────────────┐
+  │ On stderr Cordon says what it compared with -- compared with pkg 1.4.2: no new install │
+  │ hooks, capabilities, obfuscation or binaries -- so a clean result is a comparison that │
+  │ was made, not one that was skipped.                                                    │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
-`--online` names the package to its registry; without it nothing leaves the machine.
+```
+  ┌─ NOTE ────────────────────────────────────────────────────────────────────────────┐
+  │ --online names the package to its registry; without it no package name leaves the │
+  │ machine.                                                                          │
+  └───────────────────────────────────────────────────────────────────────────────────┘
+```
 
 Next: **[20 · Findings in the editor](20-in-the-editor.md)**.

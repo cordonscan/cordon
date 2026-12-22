@@ -116,6 +116,15 @@ class Sources:
         return Found(label, pattern, frozenset(modes or {"search"}), bool(used))
 
     @staticmethod
+    def compiled(value: object) -> AnyPattern | None:
+        """The compiled pattern a value is or holds: a wrapper that runs one (a `ProsePattern` runs it
+        on the text and on a folded copy) scales as that pattern does, so it is checked as one."""
+        if isinstance(value, re.Pattern):
+            return value
+        inner = getattr(value, "compiled", None)
+        return inner if isinstance(inner, re.Pattern) else None
+
+    @staticmethod
     def defines(text: str, name: str) -> bool:
         return re.search(rf"^{re.escape(name)}\s*(?::[^=\n]*)?=", text, re.M) is not None
 
@@ -129,14 +138,15 @@ class Sources:
             module = importlib.import_module(info.name)
             short = info.name.removeprefix("cordon_scanner.")
             text = Sources.texts().get(short, "")
-            for name, value in vars(module).items():
-                if isinstance(value, re.Pattern) and Sources.defines(text, name):
+            for name, held in vars(module).items():
+                value = Sources.compiled(held)
+                if value is not None and Sources.defines(text, name):
                     out.append(Sources.found(short, "", name, value))
             for owner, cls in inspect.getmembers(module, inspect.isclass):
                 if cls.__module__ != info.name:
                     continue
-                for name, value in vars(cls).items():
-                    if isinstance(value, re.Pattern):
+                for name, held in vars(cls).items():
+                    if (value := Sources.compiled(held)) is not None:
                         out.append(Sources.found(short, owner, name, value))
         out.extend(Sources.inline())
         out.extend(Sources.rules())
@@ -379,6 +389,9 @@ class Shape:
        linear but no cheaper on a line that long than a quadratic one: `[^\\n]{1,2000}?`.
     4. A lookahead that reads on, reached from a repeat that gives back: each character given back runs
        it again, `cd\\s+(?!.*\\.\\.)`.
+    5. A repeat nested in a repeat: an unbounded, non-possessive repeat over a body that itself repeats
+       without bound, `(a+)+`, `[a-z0-9](?:[_.-]?[a-z0-9]+)*` -- the shape the rule-pack validator
+       refuses, so the two never disagree; a possessive outer repeat (`*+`) gives nothing back.
     The check over-reads (a tail that cannot fail makes rule 1 harmless); the ladder decides those.
     """
 
@@ -420,6 +433,13 @@ class Shape:
             if top and scanning:
                 self.start(path, found)
             for node in path:
+                if (
+                    str(node[0]) in ("MAX_REPEAT", "MIN_REPEAT")
+                    and Parsed.high(node) == Parsed.MAXREPEAT
+                    and self.unbounded_inside(Parsed.children(node))
+                    and "nested" not in found
+                ):
+                    found.append("nested")
                 if str(node[0]) in Parsed.REPEATS or str(node[0]) == "ATOMIC_GROUP":
                     self.check(Parsed.children(node), scanning, found, top=False)
                 elif str(node[0]) in ("ASSERT", "ASSERT_NOT"):
@@ -860,13 +880,32 @@ class Listed:
     SPECIFICATIONS: ClassVar[dict[str, str]] = {
         "detect.agents.mcp_servers.source:_SENTENCE": "McpServerSource.sentences",
         "detect.agents.skills:_DECODE_CALL": "SkillScripts.decode_calls",
-        "detect.agents.language_model.review:VerdictParser._OBJECT": "VerdictParser.json_object",
         "detect.supply.provenance:_GITHUB_OWNER_REPO": "ProvenanceDetector._github_owner_repo",
     }
     #: Flagged by the static check, and linear by the ladder: what follows the overlap cannot fail, or
     #: the runs are bounded short.
     LINEAR: ClassVar[frozenset[str]] = frozenset(
         {
+            "cloud.fix_builders.infra.bazel:DEP",
+            "cloud.fix_builders.hosts.julia:holds:2",
+            "cloud.fix_builders.hosts.julia:parts:1",
+            "cloud.fix_writers.infra.bazel:_overrides:1",
+            "cloud.fix_writers.infra.image:write:4",
+            "sources.install.managers.gradle:repositories:1",
+            "cloud.fix_builders.infra.image:VERSION_TAG",
+            "cloud.fix_writers.maven:_pom:1",
+            "cloud.fix_writers.cran:SUBDIR",
+            "cloud.fix_writers.julia:numbers:1",
+            "cloud.fix_writers.julia:_one:2",
+            "cloud.fix_writers.julia:_compat:1",
+            "cloud.fix_builders.cran:versions:1",
+            "cloud.fix_builders.pypi:version_of:2",
+            "cloud.fix_builders.pypi:version_of:3",
+            "cloud.fix_builders.pypi:versions:1",
+            "cloud.fix_builders.infra.bazel:dependencies:1",
+            "cloud.fix_writers.infra.terraform:numbers:1",
+            "cloud.fix_writers.infra.terraform:admits:1",
+            "cloud.fix_writers.native.cocoapods:_repo_of:1",
             "intel.advisories.upstream.vcpkg:VcpkgPorts.CONTROL_FIELD",
             "intel.advisories.upstream_advisories:Upstreams.CHECKOUT",
             "intel.malware.campaign:CampaignFingerprint._RUN",
@@ -933,7 +972,7 @@ class Listed:
             "ecosystems.packages.pypi:declared_dependencies:1",
             "engine.inventory:_LineIndex.RUN",
             "engine.inventory:_LineIndex.TOKEN",
-            "engine.package_format:of:1",
+            "ecosystems.archive_shapes:matches:1",
             "engine.pipeline.ceilings:image_start_ceiling:1",
             "engine.pipeline.graph:configured_sources:1",
             "engine.pipeline.hooks:hook_command_scripts:1",
@@ -990,7 +1029,6 @@ class Listed:
             "rule:CAP.DESTROY.SYSTEM_DISK.001:1",
             "rule:CAP.EGRESS.DNS_CONSTRUCTED.001",
             "rule:CAP.EGRESS.DNS_CONSTRUCTED.001:1",
-            "rule:CAP.EGRESS.DNS_CONSTRUCTED.001:2",
             "rule:CAP.JS.CHARCODE_STRING.001",
             "rule:CAP.JS.CHARCODE_STRING.001:0",
             "rule:CAP.JS.CHARCODE_STRING.001:1",

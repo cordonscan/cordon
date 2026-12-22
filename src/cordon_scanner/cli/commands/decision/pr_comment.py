@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from cordon_scanner.foundation.errors import ConfigError, ExitCode
 
@@ -36,6 +36,12 @@ class PrCommentCommand:
         comment.add_argument(
             "--notification-out", default=None, help="write the REVIEW notification record here"
         )
+        comment.add_argument(
+            "--format",
+            choices=("markdown", "github-annotations"),
+            default="markdown",
+            help="the comment (markdown), or the check's annotations naming each decision id",
+        )
 
     @classmethod
     def run(
@@ -51,7 +57,11 @@ class PrCommentCommand:
                 (str(item["subject"]), Decision.from_json(item["decision"]))
                 for item in document["decisions"]
             ]
-            body = PrComment.render(results, args.base, args.owner)
+            body = (
+                PrComment.annotations(results)
+                if getattr(args, "format", "markdown") == "github-annotations"
+                else PrComment.render(results, args.base, args.owner, cls.contests(document))
+            )
             note = PrComment.notification(results, args.owner, args.pr) if args.owner else None
         except (ValueError, KeyError, TypeError, DecisionError) as problem:
             raise ConfigError(
@@ -61,6 +71,19 @@ class PrCommentCommand:
         if args.notification_out and note is not None:
             cls._write(args.notification_out, note)
         return int(ExitCode.CLEAN)
+
+    @staticmethod
+    def contests(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        """The platform's ways to contest each refusal, by subject, where an entry carries them (`contest`, as the platform
+        answers it beside a decision), each cut to its known fields; an entry whose `contest` is not that shape has none."""
+        from cordon_scanner.cloud.agent.cloud_decisions import CloudContests
+
+        kept = {}
+        for item in document["decisions"]:
+            contest = CloudContests.kept(item.get("contest"))
+            if contest is not None:
+                kept[str(item["subject"])] = contest
+        return kept
 
     @staticmethod
     def _write(path: Path | str, note: dict[str, object]) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from bench.cdi.clusters import ClusterBuilder
 from bench.cdi.hypothesis import Distance, Hypotheses, HypothesisRefused
 
 
@@ -139,3 +140,66 @@ class TestClustersWithinACategory:
 
     def test_no_sets_no_clusters(self) -> None:
         assert Distance.group([], 0.5) == []
+
+
+class TestANewClusterYieldsAHypothesisWithEveryPart:
+    """SI-D1: a cluster nobody has labelled becomes a hypothesis record with all six parts, never a label."""
+
+    @staticmethod
+    def cluster(evidence: dict[str, dict[str, str]] | None = None) -> dict[str, Any]:
+        built = ClusterBuilder.build(
+            {"fam-1": ["r1", "r2"]},
+            [{"a": "r2", "b": "r3", "type": "shared_fragment"}],
+            evidence,
+        )
+        return built[0]["record"]
+
+    @staticmethod
+    def sets() -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+        shared = ("calls", "net.post", "install")
+        featuresets = {
+            "r1": Kit.featureset("r1", shared, ("reads", "~/.ssh", "install")),
+            "r2": Kit.featureset("r2", shared, ("reads", "~/.aws", "install")),
+        }
+        benign = [
+            Kit.featureset("b-near", shared, ("reads", "config.json", "install")),
+            Kit.featureset("b-far", ("calls", "fs.read", "import")),
+        ]
+        return featuresets, benign
+
+    def test_every_part_is_filled_from_the_cluster(self) -> None:
+        cluster = self.cluster()
+        featuresets, benign = self.sets()
+        record = Hypotheses.from_cluster(cluster, featuresets, benign)
+        assert record["kind"] == "hypothesis" and record["label"] is None
+        assert record["hypothesis_id"] == f"hyp-{cluster['cluster_id']}"
+        assert record["supporting_samples"] == ["r1", "r2", "r3"]
+        assert record["counterexamples"] == ["b-near"]
+        assert "same_family" in record["statement"] and "shared_fragment" in record["statement"]
+        assert "shared_fragment, which suggest and never prove" in record["limits"]
+        assert "1 of 3 members have no FeatureSet" in record["limits"]
+        assert record["expected_coverage"] and record["validation_plan"]
+
+    def test_it_stays_a_hypothesis_until_labelled_with_evidence(self) -> None:
+        featuresets, benign = self.sets()
+        record = Hypotheses.from_cluster(self.cluster(), featuresets, benign)
+        assert Hypotheses.candidate_blockers(record, None, []) == (
+            "no confirmed label",
+            "no independent evidence",
+        )
+
+    def test_with_no_benign_to_compare_it_says_none_found(self) -> None:
+        featuresets, _ = self.sets()
+        record = Hypotheses.from_cluster(self.cluster(), featuresets, [])
+        assert record["counterexamples"] == ["none found"]
+
+    def test_a_labelled_cluster_is_not_new(self) -> None:
+        labelled = self.cluster({"r1": {"state": "confirmed_malicious", "tier": "confirmed"}})
+        with pytest.raises(ValueError, match="not new"):
+            Hypotheses.from_cluster(labelled, {}, [])
+
+    def test_a_benign_set_sharing_nothing_is_no_counterexample(self) -> None:
+        featuresets, benign = self.sets()
+        far_only = [b for b in benign if b["artifact_id"] == "b-far"]
+        record = Hypotheses.from_cluster(self.cluster(), featuresets, far_only)
+        assert record["counterexamples"] == ["none found"]

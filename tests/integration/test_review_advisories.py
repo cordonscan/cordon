@@ -199,7 +199,7 @@ class TestKnownMaliciousDependency(ReviewAdvisoriesFixtures):
         assert finding.category is Category.MALICIOUS
 
     def test_it_fails_the_build(self, project) -> None:
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.policy_gate import PolicyGate
         from cordon_scanner.foundation.errors import ExitCode
 
         (project / "package-lock.json").write_text(

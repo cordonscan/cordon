@@ -5,8 +5,10 @@ what is added to it, then the baseline and VEX, and last the verdict, the report
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
 import sys
+import urllib.parse
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +21,7 @@ from cordon_scanner.cli.commands.scan.suppression import ScanSuppression
 from cordon_scanner.cli.dependency_payload import DependencyPayload
 from cordon_scanner.cli.progress import TerminalProgress, TerminalText
 from cordon_scanner.engine.audit import AuditLog
+from cordon_scanner.foundation.config.policy import PolicyComparisons
 from cordon_scanner.foundation.errors import ConfigError, CordonError, ExitCode
 from cordon_scanner.foundation.models import Confidence, Severity
 from cordon_scanner.foundation.renames import Renamed
@@ -72,6 +75,36 @@ class ScanCommand:
                 str(exc), hint="Check the name and version exist on the public registry."
             ) from exc
 
+    @staticmethod
+    def _announce_judge(config: Any) -> None:
+        """`--judge` is the user's own opt-in: before the scan sends anything, say on stderr what leaves this machine
+        and where. A default scan (no `--judge`) says nothing and makes no model call. A judge that cannot be built is
+        left to the judge's own report, which says why it did not run."""
+        spec = getattr(config, "judge", None)
+        if not spec:
+            return
+        from cordon_scanner.detect.agents.language_model.review import JudgeError, ModelProviders
+
+        try:
+            provider = ModelProviders.from_spec(str(spec))
+        except JudgeError:
+            return
+        if provider.remote:
+            host = (
+                urllib.parse.urlsplit(str(getattr(provider, "url", ""))).hostname
+                or "a remote service"
+            )
+            print(
+                f"--judge {provider.label}: agent-facing text (instruction files, skills, MCP tool descriptions, "
+                f"hook commands) will be sent to {host}, off this machine; source code and everything else stay here.",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                f"--judge {provider.label}: agent-facing text is judged on this machine; nothing leaves it.",
+                file=sys.stderr,
+            )
+
     @classmethod
     def run(cls, args: argparse.Namespace) -> int:
         from cordon_scanner.sources.package import PackageTarget
@@ -97,10 +130,47 @@ class ScanCommand:
         if TerminalText.should_show(sys.stderr, args.progress, quiet=args.quiet):
             progress = TerminalProgress(sys.stderr, color=ScanOutput.use_color(args.no_color))
 
+        cls._announce_judge(config)
         result = cls._scan(args, target, config, selected, source, progress)
         result = ScanSuppression.apply_baseline(args, result)
         result = ScanSuppression.apply_vex(args, result)
+        result = cls._mark_loosened(config, result)
+        result = OrganisationPolicy.apply_holds(result, cloud_bundle, quiet=args.quiet)
+        cls._queue_facts(config, result, cloud_bundle)
         return cls._finish(args, target, result, config, audit, notify, cloud_bundle)
+
+    @staticmethod
+    def _mark_loosened(config: Any, result: Any) -> Any:
+        """A gate weaker than Cordon's default says so in its own report (PP-4): each field the signed organisation
+        policy set looser, by name. A scan at the default gate reports as before."""
+        loosened = config.policy_loosened()
+        return dataclasses.replace(result, policy_loosened=loosened) if loosened else result
+
+    @staticmethod
+    def _queue_facts(config: Any, result: Any, bundle: Any = None) -> None:
+        """Queue what `--facts-export` asks for, after the scan and never before it (`FactsExport.queue`): nothing by default. `silver`
+        goes only with the consent of the organisation's signed policy bundle (`facts.silver`); a scan with no bundle has none. A store
+        that cannot be written is said on stderr; the scan's own outcome is not changed by it."""
+        if config.facts_export == "off":
+            return
+        from cordon_scanner.cloud.agent.facts_export import FactsExport
+        from cordon_scanner.cloud.auth import CloudAuth
+        from cordon_scanner.cloud.local_store import LocalStore
+        from cordon_scanner.intel.malware.host_list import HostListState
+
+        try:
+            epoch = int(getattr(bundle, "facts_epoch", 0) or 0)
+            FactsExport.queue(
+                config.facts_export,
+                LocalStore(CloudAuth.config_dir() / "facts"),
+                result,
+                consent=bool(getattr(bundle, "facts_silver", False)),
+                organisations=HostListState.load(epoch) if epoch else None,
+                epoch=epoch,
+                host_key=str(getattr(bundle, "facts_host_key", "") or ""),
+            )
+        except OSError as problem:
+            print(f"facts export: nothing was queued: {problem}", file=sys.stderr)
 
     @staticmethod
     def _target(args: argparse.Namespace) -> Path:
@@ -141,6 +211,8 @@ class ScanCommand:
                 overrides["evidence"] = RedactionMode(args.evidence)
         except ValueError as exc:
             raise ConfigError(str(exc)) from exc
+        if getattr(args, "facts_export", "off") != "off":
+            overrides["facts_export"] = args.facts_export
         if args.exclude:
             overrides["exclude"] = tuple(args.exclude)
         if args.include:
@@ -204,6 +276,7 @@ class ScanCommand:
         from cordon_scanner.foundation.config.resolver import ConfigResolver
 
         cloud_bundle = None
+        signed_policy = None
         policy_path = args.policy
         if getattr(args, "cloud_policy", False):
             if args.policy:
@@ -211,15 +284,20 @@ class ScanCommand:
                     "--cloud-policy and --policy both name the organisation policy",
                     hint="Use one: the cloud bundle is the organisation policy when --cloud-policy is set.",
                 )
-            cloud_bundle, policy_path = OrganisationPolicy.fetch(args)
+            cloud_bundle, signed_policy = OrganisationPolicy.fetch(args)
 
         config = ConfigResolver.resolve(
             root=target if target.is_dir() else target.parent,
             config_path=args.config,
             policy_path=policy_path,
             allow_network=args.allow_network,
+            signed_policy=signed_policy,
             **overrides,
         )
+        looser = [p for p in config.provenance if p.source == PolicyComparisons.LOOSER_WORDS]
+        if looser and not getattr(args, "quiet", False):
+            for p in looser:
+                print(f"{PROGRAM}: {p.key} = {p.value}: {p.source}", file=sys.stderr)
         if cloud_bundle is not None and cloud_bundle.suppressions:
             config = OrganisationPolicy.add_suppressions(config, cloud_bundle.suppressions)
 
@@ -250,9 +328,15 @@ class ScanCommand:
                 policy = _replace(policy, hardening=True)
             if args.fail_on:
                 try:
-                    policy = _replace(policy, fail_on_severity=Severity.parse(args.fail_on))
+                    asked = Severity.parse(args.fail_on)
                 except ValueError as exc:
                     raise ConfigError(f"--fail-on: {exc}") from exc
+                policy = _replace(
+                    policy,
+                    fail_on_severity=PolicyComparisons.fail_on_flag(
+                        asked, policy.fail_on_severity, signed=signed_policy is not None
+                    ),
+                )
             if args.fail_on_incomplete:
                 policy = _replace(policy, fail_on_incomplete=True)
             config = config.with_overrides(policy=policy)
@@ -350,13 +434,13 @@ class ScanCommand:
     ) -> int:
         """The verdict, the reports, the audit record, the notifications and the upload, and the
         exit code the pipeline sees."""
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner.decide.decided_verdict import DecidedVerdict
         from cordon_scanner.report.base import ReportOptions
 
         formats = args.format or ["text"]
         # The verdict first: it is a pure function of the result, and the text view prints what
         # fails the gate in full and the rest as one line (`ReportOptions.blocking`).
-        verdict = PolicyGate.evaluate(result, config.policy)
+        verdict = DecidedVerdict.of(result, config.policy, "cli")
         opts = ReportOptions(
             color=ScanOutput.use_color(args.no_color),
             verbose=args.verbose,
@@ -383,6 +467,11 @@ class ScanCommand:
 
         if not args.quiet and verdict.exit_code is not ExitCode.CLEAN:
             print(f"\nFAILED: {verdict.reason}", file=sys.stderr)
+            from cordon_scanner.cli.commands.scan.contest import ContestWays
+
+            contest = ContestWays.render(verdict.decision, target.name or str(target))
+            if contest:
+                print(contest, file=sys.stderr)
         channels, triggers = notify
         if channels:
             from cordon_scanner.notify.notifier import Notifier

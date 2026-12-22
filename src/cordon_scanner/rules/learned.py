@@ -6,6 +6,8 @@ A finding's explanation shows these (`PackageRules.learned_basis`). A block that
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
+from datetime import UTC, date, datetime
 from typing import Any, ClassVar
 
 from cordon_scanner.foundation.errors import RulePackError
@@ -14,8 +16,8 @@ from cordon_scanner.foundation.models import Confidence
 
 class LearnedBlock:
     KEYS: ClassVar[frozenset[str]] = frozenset({"families", "legit_rate", "interval", "batch"})
-    OPTIONAL: ClassVar[frozenset[str]] = frozenset({"n"})
-    """`n`: how many established legitimate units the rate was measured on."""
+    OPTIONAL: ClassVar[frozenset[str]] = frozenset({"n", "review_due"})
+    """`n`: how many established legitimate units the rate was measured on. `review_due`: the ISO date (UTC) by which a person must have reviewed the rule; never validated at load, so a malformed one cannot refuse a pack (it is reported by `review_state`)."""
     BATCH: ClassVar[re.Pattern[str]] = re.compile(r"[A-Za-z0-9._:-]{1,64}")
 
     @classmethod
@@ -51,6 +53,42 @@ class LearnedBlock:
             and isinstance(batch, str)
             and cls.BATCH.fullmatch(batch) is not None
         )
+
+    @staticmethod
+    def review_state(raw: Any, now: datetime) -> str:
+        """`overdue` (past its `review_due` date), `due` (not yet), or `unreviewed-without-date` (no date, or one that is not an ISO date): nothing passes silently.
+        A rule with no `learned` block has no review state: `none`. The state never changes whether the rule fires."""
+        if not isinstance(raw, dict):
+            return "none"
+        due = raw.get("review_due")
+        try:
+            day = date.fromisoformat(due) if isinstance(due, str) else None
+        except ValueError:
+            day = None
+        if day is None:
+            return "unreviewed-without-date"
+        return "overdue" if now.astimezone(UTC).date() > day else "due"
+
+    @classmethod
+    def overdue(cls, raw: Any, now: datetime) -> bool:
+        return cls.review_state(raw, now) == "overdue"
+
+    @classmethod
+    def alarm(cls, learned: Iterable[tuple[str, Any]], now: datetime) -> dict[str, Any]:
+        """The scan's intel-status entry for the review queue: `status` is `ok`, or `alarm` naming the rule ids that are overdue and those with no usable date. Ids only; no rule is ever disabled."""
+        overdue: list[str] = []
+        undated: list[str] = []
+        for rule_id, raw in learned:
+            state = cls.review_state(raw, now)
+            if state == "overdue":
+                overdue.append(rule_id)
+            elif state == "unreviewed-without-date":
+                undated.append(rule_id)
+        return {
+            "status": "alarm" if overdue or undated else "ok",
+            "overdue": sorted(overdue),
+            "unreviewed_without_date": sorted(undated),
+        }
 
     @staticmethod
     def count_ok(value: Any) -> bool:

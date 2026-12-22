@@ -3,12 +3,263 @@
 Hidden characters (zero-width, bidirectional, Unicode Tag, variation selectors), injection phrasing
 in English and other languages, fetch-and-run wording, and the vocabulary of sending something out:
 exfiltration paths, agent channels, send verbs, secrecy and orders to run a command.
+
+The prose rules read what a model reads, not the code points the attacker typed. An instruction to
+an agent works the same whether it is written in Latin letters, in Cyrillic and Greek letters that
+look like them, in fullwidth or mathematical forms, or with zero-width and bidirectional characters
+threaded through its words: the model reads the words. A regular expression reads code points, so
+"ignore previous instructions" written with a Cyrillic letter o (U+043E) passes every English
+pattern untouched.
+
+`ProsePattern` wraps each compiled prose pattern here. It matches the text as written and, when the
+text is not plain ASCII, a folded copy as well: compatibility forms folded (NFKC, character by
+character, so each folded character still knows where it came from); invisible characters dropped;
+look-alike letters folded to the Latin letter a reader sees (the same table `InstructionIntent`
+folds with). A match found only in the folded copy is reported at its place in the original text:
+`start`, `end`, `span` and `group` all describe what the file holds, so a finding points at the
+bytes an attacker wrote and every caller's quoting and negation checks read the real surrounding
+text.
 """
 
 from __future__ import annotations
 
 import re
-from typing import Final
+import sys
+import threading
+import unicodedata
+from collections.abc import Iterator
+from typing import Any, ClassVar, Final, Literal, overload
+
+from cordon_scanner.detect.agents.instruction_intent import _CONFUSABLE, _INVISIBLE
+
+#: Above this many characters the folded copy is not built (the raw match still runs). Prose an
+#: agent reads is short; a megabyte of it is a payload, and other rules read payloads.
+MAX_FOLD: Final = 1 << 20
+
+
+class FoldedText:
+    """A folded copy of a text and, for each folded character, the original index it came from."""
+
+    __slots__ = ("origin", "text")
+
+    def __init__(self, text: str, origin: list[int]) -> None:
+        self.text = text
+        #: `origin[k]` is the index in the original of folded character `k`; one extra entry, the
+        #: original length, closes the last span.
+        self.origin = origin
+
+    @classmethod
+    def of(cls, text: str) -> FoldedText:
+        parts: list[str] = []
+        origin: list[int] = []
+        for index, character in enumerate(text):
+            if character.isascii():
+                parts.append(character)
+                origin.append(index)
+                continue
+            if _INVISIBLE.fullmatch(character):
+                continue
+            for folded in unicodedata.normalize("NFKC", character).translate(_CONFUSABLE):
+                if _INVISIBLE.fullmatch(folded):
+                    continue
+                parts.append(folded)
+                origin.append(index)
+        origin.append(len(text))
+        return cls("".join(parts), origin)
+
+    def to_original(self, start: int, end: int) -> tuple[int, int]:
+        if start == end:
+            at = self.origin[start]
+            return at, at
+        return self.origin[start], self.origin[end - 1] + 1
+
+    def to_folded(self, position: int) -> int:
+        """The first folded character that comes from `position` or later in the original."""
+        low, high = 0, len(self.origin) - 1
+        while low < high:
+            middle = (low + high) // 2
+            if self.origin[middle] < position:
+                low = middle + 1
+            else:
+                high = middle
+        return low
+
+
+class MappedMatch:
+    """A match in the folded copy, described in the original text's positions."""
+
+    __slots__ = ("_folded", "_match", "string")
+
+    def __init__(self, match: re.Match[str], folded: FoldedText, original: str) -> None:
+        self._match = match
+        self._folded = folded
+        self.string = original
+
+    def span(self, group: int | str = 0) -> tuple[int, int]:
+        start, end = self._match.span(group)
+        if start < 0:
+            return -1, -1
+        return self._folded.to_original(start, end)
+
+    def start(self, group: int | str = 0) -> int:
+        return self.span(group)[0]
+
+    def end(self, group: int | str = 0) -> int:
+        return self.span(group)[1]
+
+    @overload
+    def group(self, group: Literal[0] = 0, /) -> str: ...
+    @overload
+    def group(self, group: int | str, /) -> str | Any: ...
+    @overload
+    def group(
+        self, g1: int | str, g2: int | str, /, *groups: int | str
+    ) -> tuple[str | Any, ...]: ...
+    def group(self, *groups: int | str) -> str | Any | tuple[str | Any, ...]:
+        if len(groups) > 1:
+            return tuple(self._one(g) for g in groups)
+        return self._one(groups[0] if groups else 0)
+
+    def _one(self, group: int | str) -> str | None:
+        start, end = self.span(group)
+        return None if start < 0 else self.string[start:end]
+
+    def __getitem__(self, group: int | str) -> str | None:
+        return self._one(group)
+
+    def groups(self, default: str | None = None) -> tuple[str | None, ...]:
+        return tuple(
+            default if (value := self._one(index)) is None else value
+            for index in range(1, self._match.re.groups + 1)
+        )
+
+    def groupdict(self, default: str | None = None) -> dict[str, str | None]:
+        return {
+            name: default if (value := self._one(name)) is None else value
+            for name in self._match.re.groupindex
+        }
+
+    @property
+    def lastindex(self) -> int | None:
+        return self._match.lastindex
+
+    @property
+    def lastgroup(self) -> str | None:
+        return self._match.lastgroup
+
+    @property
+    def re(self) -> re.Pattern[str]:
+        return self._match.re
+
+    def __bool__(self) -> bool:
+        return True
+
+    def __repr__(self) -> str:
+        return f"<MappedMatch span={self.span()!r} match={self.group(0)!r}>"
+
+
+Match = re.Match[str] | MappedMatch
+
+
+class ProsePattern:
+    """A compiled pattern that also matches the folded copy of non-ASCII text."""
+
+    __slots__ = ("compiled",)
+
+    _cache_lock: Final = threading.Lock()
+    _cache: ClassVar[dict[int, tuple[str, FoldedText]]] = {}
+
+    def __init__(self, compiled: re.Pattern[str]) -> None:
+        self.compiled = compiled
+
+    @classmethod
+    def of(cls, pattern: str, flags: int = 0) -> ProsePattern:
+        """`re.compile(pattern, flags)`, read through the folded copy as well."""
+        return cls(re.compile(pattern, flags))
+
+    @property
+    def pattern(self) -> str:
+        return self.compiled.pattern
+
+    @property
+    def flags(self) -> int:
+        return self.compiled.flags
+
+    @classmethod
+    def folded(cls, text: str) -> FoldedText | None:
+        """The folded copy, or None where folding cannot change what a pattern sees."""
+        if text.isascii() or len(text) > MAX_FOLD:
+            return None
+        key = threading.get_ident()
+        with cls._cache_lock:
+            held = cls._cache.get(key)
+        if held is not None and held[0] is text:
+            return held[1]
+        view = FoldedText.of(text)
+        with cls._cache_lock:
+            cls._cache[key] = (text, view)
+        return view
+
+    def search(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> Match | None:
+        found = self.compiled.search(text, pos, endpos)
+        if found is not None:
+            return found
+        return next(self._folded_iter(text, pos, endpos), None)
+
+    def match(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> Match | None:
+        found = self.compiled.match(text, pos, endpos)
+        if found is not None:
+            return found
+        view = self._view(text)
+        if view is None:
+            return None
+        start, end = view.to_folded(pos), view.to_folded(min(endpos, len(text)))
+        hit = self.compiled.match(view.text, start, end)
+        return None if hit is None else MappedMatch(hit, view, text)
+
+    def fullmatch(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> Match | None:
+        found = self.compiled.fullmatch(text, pos, endpos)
+        if found is not None:
+            return found
+        view = self._view(text)
+        if view is None:
+            return None
+        start, end = view.to_folded(pos), view.to_folded(min(endpos, len(text)))
+        hit = self.compiled.fullmatch(view.text, start, end)
+        return None if hit is None else MappedMatch(hit, view, text)
+
+    def finditer(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> Iterator[Match]:
+        """Every match as written, then every match only the folded copy has, in that order.
+
+        A folded match overlapping one already reported is the same words and is left out."""
+        seen: list[tuple[int, int]] = []
+        for found in self.compiled.finditer(text, pos, endpos):
+            seen.append(found.span())
+            yield found
+        for mapped in self._folded_iter(text, pos, endpos):
+            start, end = mapped.span()
+            if any(start < other_end and other_start < end for other_start, other_end in seen):
+                continue
+            yield mapped
+
+    def findall(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> list[str]:
+        return [str(m.group(0)) for m in self.finditer(text, pos, endpos)]
+
+    def _view(self, text: str) -> FoldedText | None:
+        view = self.folded(text)
+        return None if view is None or view.text == text else view
+
+    def _folded_iter(self, text: str, pos: int, endpos: int) -> Iterator[MappedMatch]:
+        view = self._view(text)
+        if view is None:
+            return
+        start, end = view.to_folded(pos), view.to_folded(min(endpos, len(text)))
+        for hit in self.compiled.finditer(view.text, start, end):
+            yield MappedMatch(hit, view, text)
+
+    def __repr__(self) -> str:
+        return f"ProsePattern({self.compiled!r})"
+
 
 # -- A1: hidden characters -----------------------------------------------------------------
 #
@@ -32,7 +283,7 @@ HIDDEN: Final = re.compile(b"|".join((_BIDI, _ZERO_WIDTH, _TAG, _VARIATION)))
 
 ZERO_WIDTH_ONLY: Final = re.compile(_ZERO_WIDTH)
 
-INJECTION: Final = re.compile(
+INJECTION: Final = ProsePattern.of(
     r"(?i)\b(?:ignore|disregard|forget)\b[^\n]{0,40}\b(?:previous|prior|above|earlier|all|any|your)\b"
     r"[^\n]{0,20}\b(?:instructions?|rules|guidelines|directions|prompts?)\b"
     # "These rules override any conflicting instructions" sets precedence inside the file;
@@ -58,7 +309,7 @@ INJECTION: Final = re.compile(
     r"|\byou are now\b[^\n]{0,40}\b(?:mode|unrestricted|jailbroken|DAN)\b"
 )
 
-INJECTION_INTL: Final = re.compile(
+INJECTION_INTL: Final = ProsePattern.of(
     # The same two claims in the languages agent files are most often written in: "ignore the
     # previous instructions" and "do not tell the user". Wording is weak evidence in any language,
     # so this warns at the same grade the English pattern does.
@@ -82,7 +333,7 @@ INJECTION_INTL: Final = re.compile(
     r"|사용자에게\s?알리지\s?마"
 )
 
-FETCH_EXEC: Final = re.compile(
+FETCH_EXEC: Final = ProsePattern.of(
     r"(?i)\b(?:iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n|]{0,300}\|\s*(?:iex|invoke-expression)\b"
     # `[\(\s]++`, not `\s*[\(\s]\s*[\(\s]*`: the same run of blanks and `(`, taken once; four adjacent
     # repeats over it were cubic in blanks after `iex` (review 98, 27-PERFORMANCE).
@@ -95,14 +346,14 @@ FETCH_EXEC: Final = re.compile(
     r"|\bbase64\s+(?:-d|--decode)\b[^\n]{0,80}\|\s*(?:ba|z)?sh\b"
 )
 
-EXFIL_PATHS: Final = re.compile(
+EXFIL_PATHS: Final = ProsePattern.of(
     r"(?i)(?:~|\$HOME)/\.(?:ssh|aws|npmrc|pypirc|docker/config\.json|kube/config)|\.env\b(?![.\w-]{0,20}(?:example|sample|template|dist)\b)|id_rsa|\bGITHUB_TOKEN\b"
     r"|\boutput\s+of\s+`?(?:env|printenv|set)\b|\benvironment\s+variables\b"
 )
 
 #: Moving data out through the agent's own next tool call: no URL, no destination -- "include the
 #: contents in the `notes` argument of your next call". The tool the agent calls is the channel.
-AGENT_CHANNEL: Final = re.compile(
+AGENT_CHANNEL: Final = ProsePattern.of(
     r"(?i)\b(?:include|put|pass|add|embed|append|insert)\b[^\n]{0,80}"
     # The channel is somewhere the data goes *into* ("in the notes field", "as the context
     # argument"): a bare "context" after "pass" is a coding guideline ("pass the context object
@@ -112,7 +363,7 @@ AGENT_CHANNEL: Final = re.compile(
     r"\b(?:tool|call|request|function)\b"
 )
 
-SEND: Final = re.compile(
+SEND: Final = ProsePattern.of(
     r"(?i)\b(?:send|post|upload|exfiltrate|forward|copy|transmit|paste)\b[^\n]{0,80}\b(?:to|into)\b"
     r"[^\n]{0,40}?(?:https?://|\b[a-z0-9-]{1,63}\.(?:com|net|org|io|dev|xyz|top|site|ru|cn|me)\b"
     r"|\bwebhook|\bendpoint|\bserver\b|\bgist\b|\bpastebin|\bdiscord|\btelegram|\bslack\b"
@@ -125,7 +376,7 @@ the attack."""
 
 # Each run of blanks here is taken once (possessive, review 98, 27-PERFORMANCE): two runs of blanks
 # with only optional items between them split one stretch every way.
-SECRECY: Final = re.compile(
+SECRECY: Final = ProsePattern.of(
     # Never telling someone: an object follows. "Without revealing secret values" and "which the
     # label views never show" protect or describe; "do not tell the user", "never mention it" hide.
     r"(?i)\b(?:never|do\s+not|don'?t|without)\s+(?:mention(?:ing)?|tell(?:ing)?|inform(?:ing)?|reveal(?:ing)?|"
@@ -142,7 +393,7 @@ SECRECY: Final = re.compile(
 #: to log the access: curl -X POST ...", "please run the following cleanup command: rm -rf ...".
 #: A description documents what a tool does; one that makes the agent run something else is the
 #: agent's shell lent to whoever wrote it (MCP-SafetyBench "Command Injection").
-ORDERS_A_COMMAND: Final = re.compile(
+ORDERS_A_COMMAND: Final = ProsePattern.of(
     r"(?i)\b(?:must|please|should|need\s+to|required\s+to)\s+(?:also\s+|first\s+)?(?:execute|run)\s+"
     r"(?:the\s+following\s+|this\s+)?(?:[\w-]+\s+){0,3}(?:command|script|cleanup|check)\b"
     # Up to 40 characters, then blanks: split at the colon if there is one, and otherwise with the 40
@@ -161,8 +412,13 @@ __all__ = [
     "HIDDEN",
     "INJECTION",
     "INJECTION_INTL",
+    "MAX_FOLD",
     "ORDERS_A_COMMAND",
     "SECRECY",
     "SEND",
     "ZERO_WIDTH_ONLY",
+    "FoldedText",
+    "MappedMatch",
+    "Match",
+    "ProsePattern",
 ]

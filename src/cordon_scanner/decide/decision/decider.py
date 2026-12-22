@@ -33,6 +33,7 @@ from cordon_scanner.decide.decision.pipeline import (
     QualityGuard,
     RuleStage,
 )
+from cordon_scanner.decide.decision.reason_params import ReasonParams
 from cordon_scanner.decide.decision.records import DecisionError, Instants
 from cordon_scanner.decide.decision.table import CompiledPolicy
 
@@ -93,7 +94,7 @@ class Decider:
             draft.reasons.append(reason)
             draft.raise_to(Completeness.LEVEL_STATE[level])
             other_block = other_block or level == "block"
-            if level != "block":
+            if level != "block" and reason.code != "R207":
                 draft.relaxations.add(
                     Relaxation(
                         reason.code,
@@ -117,14 +118,47 @@ class Decider:
         else:
             other_block = cls._allow_or_default(draft, standing, policy) or other_block
         draft.reasons.extend(added)
+        draft.reasons.extend(cls._governed(facts))
         if QualityGuard.applies(facts, policy, draft, other_block):
             draft.state = States.REVIEW
             draft.reasons.append(
                 Reason(
                     "R300",
                     "a content rule in an ecosystem the policy marks warn-until-measured: reviewed, not blocked",
+                    params=(),
                 )
             )
+
+    @staticmethod
+    def _governed(facts: Facts) -> list[Reason]:
+        """Why a finding the organisation or its pack keeps from deciding did not decide: R905 for a rule in a shadow
+        pack, R904 for one held at warn or observe. One reason for each such rule, in rule order."""
+        found: dict[str, str] = {}
+        for item in facts.evidence.findings:
+            if item.governed is not None:
+                found.setdefault(item.rule_id, item.governed)
+        reasons = []
+        for rule_id, governed in sorted(found.items()):
+            if governed == "shadow":
+                reasons.append(
+                    Reason(
+                        "R905",
+                        f"{rule_id} is in a shadow pack: it decides nothing",
+                        rule_id=rule_id,
+                        params=ReasonParams.of(rule_id=rule_id),
+                    )
+                )
+            else:
+                mode = governed.split(":", 1)[1]
+                reasons.append(
+                    Reason(
+                        "R904",
+                        f"{rule_id} is held at {mode} by the organisation: it decides nothing here",
+                        rule_id=rule_id,
+                        params=ReasonParams.of(rule_id=rule_id, mode=mode),
+                    )
+                )
+        return reasons
 
     @staticmethod
     def _take(draft: Draft, asking: list[Fired]) -> None:
@@ -160,7 +194,13 @@ class Decider:
             "review": "R700",
             "block": "R700",
         }[outcome]
-        draft.reasons.append(Reason(code, f"no rule matched; the policy's default is {outcome}"))
+        draft.reasons.append(
+            Reason(
+                code,
+                f"no rule matched; the policy's default is {outcome}",
+                params=ReasonParams.of(default=outcome),
+            )
+        )
         return outcome == "block"
 
     # -- step 7 ----------------------------------------------------------------------------------

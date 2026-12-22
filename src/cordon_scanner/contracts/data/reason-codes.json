@@ -1,5 +1,5 @@
 {
-  "contracts_version": "1.6.0",
+  "contracts_version": "1.10.0",
   "groups": {
     "R1": "hard stop",
     "R2": "incompleteness",
@@ -108,6 +108,36 @@
       "title": "Provenance unverifiable",
       "severity": "high",
       "explanation": "provenance is present but cannot be verified",
+      "overridable": true,
+      "state": "active"
+    },
+    {
+      "code": "R206",
+      "name": "decision_withdrawn",
+      "group": "R2",
+      "title": "Decision withdrawn",
+      "severity": "medium",
+      "explanation": "an earlier decision about this subject contradicted itself when it was written and is withdrawn",
+      "overridable": false,
+      "state": "active"
+    },
+    {
+      "code": "R207",
+      "name": "advisory_data_absent",
+      "group": "R2",
+      "title": "No advisory data",
+      "severity": "low",
+      "explanation": "no advisory data was available",
+      "overridable": false,
+      "state": "active"
+    },
+    {
+      "code": "R208",
+      "name": "image_facts_unknown",
+      "group": "R2",
+      "title": "Image behaviour not known",
+      "severity": "medium",
+      "explanation": "what the image does when it runs is not known",
       "overridable": true,
       "state": "active"
     },
@@ -368,6 +398,26 @@
       "title": "Nothing above the threshold",
       "severity": "info",
       "explanation": "no finding above the policy's threshold",
+      "overridable": true,
+      "state": "active"
+    },
+    {
+      "code": "R904",
+      "name": "held_by_organisation",
+      "group": "R9",
+      "title": "Held at warn by the organisation",
+      "severity": "info",
+      "explanation": "a machine-made rule the organisation holds at warn or observe decides nothing here",
+      "overridable": true,
+      "state": "active"
+    },
+    {
+      "code": "R905",
+      "name": "shadow_rule",
+      "group": "R9",
+      "title": "Shadow: decides nothing",
+      "severity": "info",
+      "explanation": "a machine-made rule in a shadow pack is recorded and decides nothing",
       "overridable": true,
       "state": "active"
     }

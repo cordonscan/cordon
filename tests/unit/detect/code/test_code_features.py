@@ -100,6 +100,20 @@ class TestShellAndTypeScript:
         assert "code_import_api_exec" in Fixture.features("cp.exec(cmd as string);\n", "a.ts")
 
 
+class TestWordPairs:
+    def test_the_same_words_in_another_order_read_differently_by_their_pairs(self) -> None:
+        forward = Fixture.features("alpha;\nbeta;\ngamma;\n")
+        backward = Fixture.features("gamma;\nbeta;\nalpha;\n")
+        assert forward != backward
+        assert sum(forward.values()) == sum(backward.values())
+
+    def test_every_word_after_the_first_adds_the_pair_it_ends(self) -> None:
+        one = Fixture.features("alpha;\n")
+        two = Fixture.features("alpha;\nalpha;\n")
+        counted = sum(v for k, v in one.items() if "_tok_" in k)
+        assert sum(v for k, v in two.items() if "_tok_" in k) == 2 * counted + 1
+
+
 class TestBounds:
     def test_the_same_input_gives_the_same_features(self) -> None:
         assert Fixture.features(JS) == Fixture.features(JS)

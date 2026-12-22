@@ -11,7 +11,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from cordon_scanner.decide.decision.evidence import ArtifactRef, Context, EvidenceSet, FindingFact
+from cordon_scanner.decide.decision.evidence import (
+    ArtifactRef,
+    Context,
+    EvidenceSet,
+    FindingFact,
+    ImageFacts,
+)
 from cordon_scanner.decide.decision.predicates import Condition, Fields, Match, PredicateEvaluator
 from cordon_scanner.decide.decision.records import Instants
 
@@ -47,6 +53,8 @@ class Facts:
 
     def _subject(self, field: str) -> Any:
         artifact, context, evidence = self.artifact, self.context, self.evidence
+        if field in ImageFacts.FIELDS:
+            return artifact.image.value(field) if artifact.image is not None else None
         provenance = evidence.provenance
         table = {
             "subject.kind": artifact.kind,

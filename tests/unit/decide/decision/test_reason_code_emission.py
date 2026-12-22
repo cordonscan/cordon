@@ -170,6 +170,24 @@ class Stage:
         return Make.ask(Make.policy(), EvidenceSet(complete=False))
 
     @staticmethod
+    def R207() -> Decision:
+        return Make.ask(Make.policy(), EvidenceSet(advisory_gap=True))
+
+    @staticmethod
+    def R208() -> Decision:
+        rule = {
+            "id": "no-root",
+            "tier": "deny",
+            "then": "block",
+            "reason": "R700",
+            "when": {"image.runs_as_root": True},
+        }
+        image = ArtifactRef(
+            kind="container_image", subject_id="pkg:oci/library/redis", digest=ARTIFACT.digest
+        )
+        return Make.ask(Make.policy([rule]), artifact=image)
+
+    @staticmethod
     def R205() -> Decision:
         policy = Make.policy(
             [
@@ -408,22 +426,43 @@ class Stage:
     def R903() -> Decision:
         return Make.ask(Make.policy())
 
+    @staticmethod
+    def R904() -> Decision:
+        held = FindingFact(
+            "LEARNED.TEST.001",
+            "low",
+            "low",
+            "policy",
+            path="index.js",
+            line=3,
+            governed="held:warn",
+        )
+        return Make.ask(Make.policy(), EvidenceSet(findings=(held,)))
+
+    @staticmethod
+    def R905() -> Decision:
+        shadow = FindingFact(
+            "LEARNED.TEST.002", "low", "low", "policy", path="index.js", line=3, governed="shadow"
+        )
+        return Make.ask(Make.policy(), EvidenceSet(findings=(shadow,)))
+
 
 class Codes:
     STAGE: ClassVar[tuple[str, ...]] = (
         "R100", "R101", "R102", "R103",
-        "R200", "R201", "R202", "R203", "R204", "R205",
+        "R200", "R201", "R202", "R203", "R204", "R205", "R207", "R208",
         "R300",
         "R400", "R401", "R404",
         "R500", "R501", "R502", "R503", "R504", "R505",
         "R600", "R601", "R602", "R604",
         "R700", "R701", "R702", "R703",
-        "R900", "R901", "R902", "R903",
+        "R900", "R901", "R902", "R903", "R904", "R905",
     )  # fmt: skip
     #: code -> what is missing for a stage to emit it without a rule naming it, and the row that supplies it.
     RULE_ONLY: ClassVar[dict[str, str]] = {
         "R402": "BP-5-18: the scanner's secret findings arrive as category `policy` or `suspicious`; no category says `secret`, so a rule names R402.",
         "R403": "BP-5-18: intelligence carries `known_malware` and `advisory` only; `exploited` is not a kind yet, so a rule names R403.",
+        "R206": "BP-5-18: a withdrawal is written by the backend command that replaces a self-contradicting decision, not by a stage; a rule that names R206 makes the library emit it.",
         "R405": "BP-5-18: no licence fact is in the evidence; a rule on a licence finding names R405.",
         "R603": "BP-5-20: approving a model or a provider is a policy list over `subject.id`; the rule that applies the list names R603.",
     }  # fmt: skip

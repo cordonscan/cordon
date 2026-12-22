@@ -13,6 +13,9 @@ class Dialects(TokenStream):
     # -- JSX -----------------------------------------------------------------
 
     def jsx_element(self) -> Node:
+        return self.nested(self._jsx_element)
+
+    def _jsx_element(self) -> Node:
         """`<a b={x}>{y}</a>` and fragments: the expressions in attributes and children are parsed;
         the text between them is passed over."""
         start = self.expect("<").start

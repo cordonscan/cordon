@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -59,39 +60,86 @@ STUDIED: dict[str, str] = {}
 """Held-out samples later read to develop a rule, with the date: they leave the set."""
 
 
+class GitFailed(subprocess.CalledProcessError):
+    """A git command that failed, saying what git said: the exit code alone names no cause."""
+
+    def __str__(self) -> str:
+        said = (self.stderr or "").strip()[-2000:]
+        return f"{super().__str__()} git said: {said or '(nothing)'}"
+
+
 class TimeSplit:
     @staticmethod
-    def git(*args: str, cwd: Path) -> str:
-        return subprocess.run(
-            ["git", "-c", "safe.directory=*", *args],
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
+    def git(*args: str, cwd: Path, repository: Path | None = None) -> str:
+        """`git args` in `cwd`. With `repository`, git and every git it starts (the on-demand fetch of a blob a
+        history-only clone lacks, at checkout) work in that repository and no other: named, not found by walking up
+        from `cwd`, and never in a repository the tree sits in."""
+        command = ["git", "-c", "safe.directory=*", *args]
+        env = None
+        if repository is not None:
+            env = {
+                **os.environ,
+                "GIT_DIR": str(repository / ".git"),
+                "GIT_WORK_TREE": str(repository),
+                "GIT_CEILING_DIRECTORIES": str(repository.parent),
+            }
+        done = subprocess.run(
+            command, cwd=cwd, env=env, capture_output=True, text=True, check=False
+        )
+        if done.returncode:
+            raise GitFailed(done.returncode, command, done.stdout, done.stderr)
+        return done.stdout
 
     @classmethod
-    def fetch(cls, into: Path) -> list[str]:
-        """Clone history without contents, then fetch only the samples added after FROZEN."""
+    def fetch(cls, into: Path, source: str = DATASET, frozen: str = FROZEN) -> list[str]:
+        """Clone history without contents, then fetch only the samples added after `frozen`.
+
+        A tree that has the samples but not their history (`.git` removed to save space) gets the history again: a
+        history-only clone made beside it, its `.git` moved in. The samples already there are not rewritten, and git
+        never walks up to a repository the tree happens to sit in."""
         clone = into / "dd"
         if not clone.exists():
             subprocess.run(
-                ["git", "clone", "-q", "--filter=blob:none", "--no-checkout", DATASET, str(clone)],
+                ["git", "clone", "-q", "--filter=blob:none", "--no-checkout", source, str(clone)],
                 check=True,
             )
-        cls.git("fetch", "-q", "origin", cwd=clone)
-        head = cls.git("rev-parse", "origin/main", cwd=clone).strip()
+        elif not (clone / ".git").exists():
+            with tempfile.TemporaryDirectory(dir=into) as staging:
+                history = Path(staging) / "history"
+                subprocess.run(
+                    [
+                        "git",
+                        "clone",
+                        "-q",
+                        "--filter=blob:none",
+                        "--no-checkout",
+                        source,
+                        str(history),
+                    ],
+                    check=True,
+                )
+                (history / ".git").rename(clone / ".git")
+        cls.git("fetch", "-q", "origin", cwd=clone, repository=clone)
+        head = cls.git("rev-parse", "origin/main", cwd=clone, repository=clone).strip()
         added = [
             line
             for line in cls.git(
-                "diff", "--name-only", "--diff-filter=A", FROZEN, head, "--", "samples", cwd=clone
+                "diff",
+                "--name-only",
+                "--diff-filter=A",
+                frozen,
+                head,
+                "--",
+                "samples",
+                cwd=clone,
+                repository=clone,
             ).splitlines()
             if line.endswith((".zip", ".vsix"))
         ]
         if added:
-            cls.git("checkout", head, "--", *added, cwd=clone)
+            cls.git("checkout", head, "--", *added, cwd=clone, repository=clone)
         (into / "added.json").write_text(
-            json.dumps({"frozen": FROZEN, "head": head, "added": added}, indent=1), encoding="utf-8"
+            json.dumps({"frozen": frozen, "head": head, "added": added}, indent=1), encoding="utf-8"
         )
         return added
 

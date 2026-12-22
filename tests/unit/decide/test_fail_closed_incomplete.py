@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from cordon_scanner import Scanner
-from cordon_scanner.decide.policy import PolicyGate
+from cordon_scanner.decide.policy_gate import PolicyGate
 from cordon_scanner.engine.pipeline.accumulator import Accumulator
 from cordon_scanner.engine.pipeline.units import Units
 from cordon_scanner.foundation.config.policy import Policy
@@ -25,6 +25,7 @@ from cordon_scanner.foundation.errors import ExitCode
 from cordon_scanner.foundation.files.walk import WalkError, WalkStats
 from cordon_scanner.foundation.models import Suppression
 from cordon_scanner.foundation.results import NOT_CONTENT_GAPS, OperationalFinding, ScanResult
+from kits.trips import Trips
 
 GAP = ("OPERATIONAL.ARCHIVE.MEMBER_REJECTED", "pkg-1.0.tar.gz!pkg/inner.tgz")
 
@@ -185,7 +186,7 @@ class TestByCause:
 
 class TestUnreadBytesBlock:
     """Whether a gap may pass is "is any byte of the package unread?", never "whose fault is it?":
-    a machine's cause can be provoked (cordon-47's rule under the owner's decision, 1 Nov)."""
+    a machine's cause can be provoked."""
 
     @staticmethod
     def gate(errors: list[WalkError], policy: Policy) -> ExitCode:
@@ -300,14 +301,14 @@ class TestUnreadBytesBlock:
 
 
 class TestGatesThatJudgeFindingsOneByOne:
-    """The install guard and the guarded clone and pull ask `PolicyGate.blocking`, so a scan the gate
+    """The install guard and the guarded clone and pull ask the decision for what blocks, so a scan the gate
     fails as incomplete blocks there too, attributed to the file it could not read. Before, they asked
     `_fails` of each finding: a package whose nested archive would not open had no finding for it,
     and `cordon-scanner npm install` installed what `cordon-scanner scan` refused with exit 4."""
 
     def test_a_content_gap_blocks_with_no_finding_at_all(self) -> None:
         result = ScanResult(complete=False, content_complete=False, content_gaps=(GAP,))
-        blocking = PolicyGate.blocking(result, Policy.default())
+        blocking = Trips.blocking(result, Policy.default())
         assert [(f.rule_id, f.location.path) for f in blocking] == [GAP]
 
     def test_an_accepted_gap_blocks_nothing(self) -> None:
@@ -315,13 +316,13 @@ class TestGatesThatJudgeFindingsOneByOne:
         accepted = dataclasses.replace(
             Policy.default(), accepted_gaps=(FailClosedKit.accepted(*GAP),)
         )
-        assert PolicyGate.blocking(result, accepted) == ()
+        assert Trips.blocking(result, accepted) == ()
 
     def test_any_other_gap_blocks_only_with_the_flag(self) -> None:
         result = ScanResult(complete=False, content_complete=False)
-        assert PolicyGate.blocking(result, Policy.default()) == ()
+        assert Trips.blocking(result, Policy.default()) == ()
         flagged = dataclasses.replace(Policy.default(), fail_on_incomplete=True)
-        assert [f.rule_id for f in PolicyGate.blocking(result, flagged)] == [
+        assert [f.rule_id for f in Trips.blocking(result, flagged)] == [
             "OPERATIONAL.SCAN.INCOMPLETE"
         ]
 

@@ -20,16 +20,18 @@ import base64
 import contextlib
 import json
 import os
+import re
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 from cordon_scanner.cloud import CloudError
 from cordon_scanner.cloud.transport import CloudTransport, Transport
 from cordon_scanner.foundation.files.atomic import AtomicFile
-from cordon_scanner.foundation.models import Suppression
+from cordon_scanner.foundation.models import Category, Confidence, Finding, Severity, Suppression
 from cordon_scanner.intel.provenance import _ed25519
 
 if TYPE_CHECKING:
@@ -61,6 +63,17 @@ class PolicyBundle:
     gates: tuple[tuple[str, str], ...] = ()
     """Each repository's gate mode, `(key, mode)`: `observe` or `warn` record a failing verdict
     without failing the build; `block`, or a repository not listed, fails it as the policy says."""
+    facts_epoch: int = 0
+    """The epoch the host key below belongs to (YYYYMM), or 0 when the bundle gives no key."""
+    facts_host_key: str = ""
+    """The key to hash the hosts of a scan with this epoch, 64 lower-case hex characters, or empty. It comes only to an
+    organisation that agreed to share hosts (`facts_silver`); a bundle that gives a key to one that did not has it ignored."""
+    facts_silver: bool = False
+    """Whether the organisation agreed its scanners may name the hosts of a public-origin scan (`facts.silver`): only a
+    bundle that says `true` does. A bundle without the section, or with anything else in it, is a refusal to share."""
+    learned: dict[str, Any] | None = None
+    """The `learned` section as signed: how learned detectors start and the holds on them, which the scanner checks itself
+    (`LearnedHolds`) before it lowers anything."""
 
     def gate_mode(self, key: str) -> str:
         """The gate mode for a repository key (`github.com/owner/repo`); `block` when not listed."""
@@ -153,7 +166,34 @@ class CloudPolicy:
                 for name, mode in sorted((body.get("gates") or {}).items())
                 if str(mode) in GATE_MODES
             ),
+            facts_silver=CloudPolicy._silver_consent(body.get("facts")),
+            learned=body["learned"] if isinstance(body.get("learned"), dict) else None,
+            **CloudPolicy._host_key(body.get("facts")),
         )
+
+    @staticmethod
+    def _host_key(section: object) -> dict[str, Any]:
+        """The epoch and key of a `facts` section that consents, each only if it is of its shape: a month as YYYYMM and 32 bytes
+        of hex. A malformed pair, or one in a section that does not consent, is no key."""
+        if not CloudPolicy._silver_consent(section):
+            return {}
+        assert isinstance(section, dict)  # noqa: S101 - established by _silver_consent
+        epoch, key = section.get("epoch"), section.get("host_key")
+        valid = (
+            isinstance(epoch, int)
+            and not isinstance(epoch, bool)
+            and 200001 <= epoch <= 299912
+            and 1 <= epoch % 100 <= 12
+            and isinstance(key, str)
+            and len(key) == 64
+            and all(c in "0123456789abcdef" for c in key)
+        )
+        return {"facts_epoch": epoch, "facts_host_key": key} if valid else {}
+
+    @staticmethod
+    def _silver_consent(section: object) -> bool:
+        """True only for `{"silver": true}`: a missing, mistyped or unknown-valued section is no consent."""
+        return isinstance(section, dict) and section.get("silver") is True
 
     @staticmethod
     def _cached(credentials: Credentials) -> tuple[dict[str, Any], PolicyBundle] | None:
@@ -229,4 +269,128 @@ class CloudPolicy:
         return target
 
 
-__all__ = ["BUNDLE_TYPE", "CloudPolicy", "PolicyBundle", "PolicyRejected"]
+@dataclass(frozen=True, slots=True)
+class LearnedHold:
+    rule: str
+    mode: str
+    until: datetime
+    reason: str
+    role: str
+
+    def sentence(self) -> str:
+        return f"held at {self.mode} by {self.role} until {self.until:%Y-%m-%d}: {self.reason}"
+
+
+class LearnedHolds:
+    """The organisation's holds on learned detectors, from the `learned` section of its verified bundle.
+
+    A hold lowers one learned rule's findings (`LEARNED.<area>.<n>`), or every learned rule's (`LEARNED.*`, the master
+    switch), from blocking to `warn` or `observe` until a stated time. The platform checks a hold before it signs the
+    bundle; the scanner checks it again against its own clock, so a bundle cached past a hold's end, or one carrying a
+    hold longer than allowed, lowers nothing: `until` after now and at most 90 days ahead (72 hours for the master
+    switch), mode warn or observe, rule a learned id or `LEARNED.*`. A refused hold is named and its rule keeps blocking;
+    a rule that is not learned is never lowered. A lowered finding's message starts with
+    `[held at <mode> by <role> until <YYYY-MM-DD>: <reason>]`, so every output format shows it."""
+
+    MASTER: ClassVar[str] = "LEARNED.*"
+    RULE: ClassVar[re.Pattern[str]] = re.compile(r"^LEARNED\.[A-Za-z0-9_-]+\.[0-9]+$")
+    MODES: ClassVar[tuple[str, ...]] = ("warn", "observe")
+    LONGEST: ClassVar[timedelta] = timedelta(days=90)
+    LONGEST_MASTER: ClassVar[timedelta] = timedelta(hours=72)
+    MAX_TEXT: ClassVar[int] = 300
+
+    @classmethod
+    def parse(cls, section: object, now: datetime) -> tuple[list[LearnedHold], list[str]]:
+        """The holds of a bundle's `learned` section that stand at `now`, and why each other one was refused."""
+        holds: list[LearnedHold] = []
+        refused: list[str] = []
+        raw = section.get("holds") if isinstance(section, dict) else None
+        for item in raw if isinstance(raw, list) else ():
+            hold, why = cls._one(item, now)
+            if hold is not None:
+                holds.append(hold)
+            else:
+                refused.append(why)
+        return holds, refused
+
+    @classmethod
+    def _one(cls, item: object, now: datetime) -> tuple[LearnedHold | None, str]:
+        if not isinstance(item, dict):
+            return None, "a hold that is not a record"
+        rule = str(item.get("rule", ""))
+        if rule != cls.MASTER and not cls.RULE.match(rule):
+            return None, f"a hold on {rule[:80]!r}, which is not a learned rule"
+        mode = item.get("mode")
+        if mode not in cls.MODES:
+            return None, f"the hold on {rule}: its mode is neither warn nor observe"
+        try:
+            until = datetime.fromisoformat(str(item.get("until", "")).replace("Z", "+00:00"))
+        except ValueError:
+            return None, f"the hold on {rule}: its end is not a time"
+        if until.tzinfo is None:
+            return None, f"the hold on {rule}: its end names no time zone"
+        if until <= now:
+            return None, f"the hold on {rule} ended {until:%Y-%m-%d}"
+        longest = cls.LONGEST_MASTER if rule == cls.MASTER else cls.LONGEST
+        if until - now > longest:
+            return (
+                None,
+                f"the hold on {rule} runs past the longest a hold may ({longest.days} days)",
+            )
+        role = " ".join(str(item.get("approved_by") or "approver").split())[:80]
+        reason = cls._reason(str(item.get("reason") or ""), role, until)
+        return LearnedHold(rule, str(mode), until.astimezone(UTC), reason, role), ""
+
+    @classmethod
+    def _reason(cls, text: str, role: str, until: datetime) -> str:
+        """The reason in one line; the platform's own `held by <role> until <date>: ` lead is not said twice."""
+        line = " ".join(text.split())
+        lead = f"held by {role} until {until.astimezone(UTC):%Y-%m-%d}: "
+        return (line[len(lead) :] if line.startswith(lead) else line)[: cls.MAX_TEXT]
+
+    @classmethod
+    def applied(
+        cls, findings: Iterable[Finding], holds: Sequence[LearnedHold]
+    ) -> tuple[Finding, ...]:
+        """The findings with each learned rule's lowered to its hold's mode (its own hold, else the master switch's)."""
+        own = {h.rule: h for h in holds if h.rule != cls.MASTER}
+        master = next((h for h in holds if h.rule == cls.MASTER), None)
+        out = []
+        for finding in findings:
+            hold = own.get(finding.rule_id, master) if cls.RULE.match(finding.rule_id) else None
+            out.append(finding if hold is None else cls._lowered(finding, hold))
+        return tuple(out)
+
+    @staticmethod
+    def _lowered(finding: Finding, hold: LearnedHold) -> Finding:
+        return replace(
+            finding,
+            severity=Severity.LOW if hold.mode == "warn" else Severity.INFO,
+            confidence=Confidence.LOW,
+            category=Category.POLICY,
+            message=f"[{hold.sentence()}] {finding.message}",
+        )
+
+    @staticmethod
+    def said(finding: Finding) -> str:
+        """The hold sentence a lowered finding carries, or empty for one no hold lowered."""
+        message = finding.message
+        if not message.startswith("[held at "):
+            return ""
+        return message[1 : message.find("] ")] if "] " in message else ""
+
+    @classmethod
+    def of_bundle(
+        cls, bundle: Any, now: datetime | None = None
+    ) -> tuple[list[LearnedHold], list[str]]:
+        return cls.parse(getattr(bundle, "learned", None), now or datetime.now(UTC))
+
+
+__all__ = [
+    "BUNDLE_TYPE",
+    "CloudPolicy",
+    "LearnedHold",
+    "LearnedHolds",
+    "PolicyBundle",
+    "PolicyRejected",
+]

@@ -11,7 +11,8 @@ of evidence the call has. A field the call does not know is absent, and a condit
   "findings": [ { "rule_id", "category", "severity", "confidence", "domain", "severity_rank", "confidence_rank" } ],
   "hard_stop": false,
   "shortfalls": { "required_missing": false, "unresolved": false, "incomplete": false, "gaps": false,
-                  "bundle_expired": false, "intel_stale": false, "provenance_unverified": false } }
+                  "bundle_expired": false, "intel_stale": false, "provenance_unverified": false,
+                  "image_unknown": false } }
 ```
 """
 
@@ -84,6 +85,7 @@ class ExportFacts:
                     and not evidence.provenance.verified
                     and Completeness.reads_provenance(policy)
                 ),
+                "image_unknown": Completeness.image_unknown(artifact, policy),
             },
         }
 

@@ -75,7 +75,22 @@ class Loosening:
         "revoke",
         "malicious",
         "quarantine",
+        "kill",
     )
+    #: The platform's own allow lists, matched by exact name: a policy rule requires a subject to be in one, so it
+    #: loosens when it grows and tightens when it shrinks. Their names carry no permissive word, and a looser word could
+    #: also match a list a customer names; a customer's lists stay under the word rule.
+    ALLOW_LISTS: ClassVar[frozenset[str]] = frozenset(
+        {
+            "registry_models",
+            "registry_skills",
+            "policy_frameworks",
+            "policy_providers",
+            "policy_owned",
+        }
+    )
+    #: What the platform writes in an allow list that allows no one (no actor is ever named `agent:-`): an empty list.
+    NO_ONE: ClassVar[frozenset[str]] = frozenset({'"agent:-"'})
     #: How strict a rule's outcome is: a larger number is stricter.
     OUTCOME: ClassVar[dict[str, int]] = {
         "allow": 0,
@@ -90,6 +105,7 @@ class Loosening:
     def differences(cls, held: Mapping[str, Any], offered: Mapping[str, Any]) -> set[str]:
         """The names of what `offered` loosens against `held`; empty when it only tightens or changes nothing that matters."""
         found = cls._lists(held.get("lists"), offered.get("lists"), "bundle")
+        found |= cls._agents(held.get("agents"), offered.get("agents"))
         before, after = cls._policy(held), cls._policy(offered)
         if before is None or after is None:
             return found
@@ -122,7 +138,9 @@ class Loosening:
         for name in sorted(set(before) | set(after)):
             old, new = cls._items(before.get(name)), cls._items(after.get(name))
             lowered = name.lower()
-            if any(word in lowered for word in cls.PERMISSIVE):
+            if name in cls.ALLOW_LISTS:
+                loosens = bool((new - cls.NO_ONE) - (old - cls.NO_ONE))
+            elif any(word in lowered for word in cls.PERMISSIVE):
                 loosens = bool(new - old)
             elif any(word in lowered for word in cls.RESTRICTIVE):
                 loosens = bool(old - new)
@@ -130,6 +148,25 @@ class Loosening:
                 loosens = old != new
             if loosens:
                 out.add(f"list:{owner}.{name}")
+        return out
+
+    @staticmethod
+    def _agents(held: object, offered: object) -> set[str]:
+        """`agents:<product>` for each agent product whose declared capabilities the offer shrinks: a capability gone,
+        or the product gone (known becomes unknown). A rule on a capability stops firing for it, so that loosens; a
+        product or capability added only tightens. An offer whose declarations are not a mapping of lists is read as
+        having none."""
+        before = held if isinstance(held, dict) else {}
+        after = offered if isinstance(offered, dict) else {}
+        out: set[str] = set()
+        for product, names in before.items():
+            now = after.get(product)
+            kept = (
+                set(now) if isinstance(now, list) and all(isinstance(n, str) for n in now) else None
+            )
+            wanted = {n for n in names if isinstance(n, str)} if isinstance(names, list) else set()
+            if kept is None or wanted - kept:
+                out.add(f"agents:{product}")
         return out
 
     @staticmethod
@@ -156,13 +193,15 @@ class Loosening:
         ):
             if cls._rank(order, getattr(new, field)) < cls._rank(order, getattr(old, field)):
                 out.add(f"default:{field}")
-        for field in ("max_intel_age_s", "bundle_max_age_s"):
+        for field in ("max_intel_age_s", "bundle_max_age_s", "exception_max_age_s"):
             if cls._longer(getattr(old, field), getattr(new, field)):
                 out.add(f"default:{field.removesuffix('_s')}")
         if set(new.warn_until_measured) - set(old.warn_until_measured):
             out.add("default:warn_until_measured")
         if new.serve_last_allow_seconds() > old.serve_last_allow_seconds():
             out.add("default:serve_last_allow")
+        if new.ide_fail_mode() == "open" and old.ide_fail_mode() == "closed":
+            out.add("default:ide_fail")
         return out
 
     @staticmethod

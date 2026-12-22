@@ -6,7 +6,7 @@ compiler rejects, naming the exact field and the parent, a child that
 ```
   restates a rule of a mandatory parent (by id)      disables one of its rules
   weakens on_incomplete, unresolved or on_gaps       weakens the default outcome or `exceptions`
-  loosens max_intel_age or bundle_max_age (or drops it)   adds an ecosystem to warn_until_measured
+  loosens max_intel_age, bundle_max_age or exception_max_age (or drops it)   adds an ecosystem to warn_until_measured
 ```
 
 A child that is not under a mandatory parent may override what its parent states.
@@ -97,6 +97,9 @@ class DefaultsMerge:
             bundle_max_age_s=cls._age(
                 base.bundle_max_age_s, child.bundle_max_age, "bundle_max_age", strict, who
             ),
+            exception_max_age_s=cls._age(
+                base.exception_max_age_s, child.exception_max_age, "exception_max_age", strict, who
+            ),
             warn_until_measured=cls._measured(
                 base.warn_until_measured, child.warn_until_measured, strict, who
             ),
@@ -108,6 +111,9 @@ class DefaultsMerge:
                 child.degrade.serve_last_allow_hours if child.degrade else None,
                 strict,
                 who,
+            ),
+            ide_fail=cls._ide_fail(
+                base.ide_fail, child.degrade.ide_fail if child.degrade else None, strict, who
             ),
         )
 
@@ -133,6 +139,9 @@ class DefaultsMerge:
                 bundle_max_age_s=DefaultsMerge._smaller(
                     merged.bundle_max_age_s, other.bundle_max_age_s
                 ),
+                exception_max_age_s=DefaultsMerge._smaller(
+                    merged.exception_max_age_s, other.exception_max_age_s
+                ),
                 warn_until_measured=tuple(
                     sorted(set(merged.warn_until_measured) & set(other.warn_until_measured))
                 ),
@@ -140,6 +149,7 @@ class DefaultsMerge:
                 serve_last_allow_s=DefaultsMerge._shorter_window(
                     merged.serve_last_allow_s, other.serve_last_allow_s
                 ),
+                ide_fail=DefaultsMerge._closer(merged.ide_fail, other.ide_fail),
             )
         return merged
 
@@ -164,6 +174,27 @@ class DefaultsMerge:
                 f"which mandatory {who} allows"
             )
         return seconds
+
+    @staticmethod
+    def _ide_fail(base: str | None, stated: str | None, strict: bool, who: str) -> str | None:
+        """A child's IDE fail mode over its parents': under a mandatory parent it may close what is open, never open what is closed."""
+        if stated is None:
+            return base
+        inherited = "closed" if base is None else base
+        if strict and stated == "open" and inherited == "closed":
+            raise PolicyError(
+                f"defaults.degrade.ide_fail: open is looser than the closed which mandatory {who} sets"
+            )
+        return stated
+
+    @staticmethod
+    def _closer(left: str | None, right: str | None) -> str | None:
+        """The stricter of two parents' IDE fail modes: open only when both are open (not stated is closed)."""
+        return (
+            "open"
+            if left == "open" and right == "open"
+            else (None if left is None and right is None else "closed")
+        )
 
     @staticmethod
     def _smaller(left: int | None, right: int | None) -> int | None:
@@ -201,14 +232,8 @@ class DefaultsMerge:
                     f"which mandatory {who} requires"
                 )
             out[environment] = level
-        if strict:
-            for environment, level in base.items():
-                if Defaults.STRICTNESS.index(
-                    out.get(environment, out["*"])
-                ) < Defaults.STRICTNESS.index(level):
-                    raise PolicyError(
-                        f"defaults.on_incomplete.{environment}: weaker than mandatory {who} requires"
-                    )
+        # Every environment of `base` is either kept as it was or replaced by a level checked
+        # against it above, so nothing mandatory can come out weaker.
         return out
 
     @classmethod

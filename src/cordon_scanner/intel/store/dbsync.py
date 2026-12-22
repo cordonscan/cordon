@@ -24,6 +24,7 @@ destination.
 from __future__ import annotations
 
 import gzip
+import hashlib
 import http.client
 import io
 import json
@@ -39,6 +40,7 @@ from cordon_scanner.foundation.network.failures import NetworkFailure
 #: The release pipeline's Ed25519 public key, hex, 64 characters. Empty until a
 from cordon_scanner.foundation.paths import PackagePaths
 from cordon_scanner.intel.provenance import _ed25519
+from cordon_scanner.version import USER_AGENT
 
 #: maintainer pins it: bundle sync is an opt-in feature that cannot be safe
 #: without a key to verify against, so an unset key disables it with a clear
@@ -68,7 +70,6 @@ SIGNATURE_NAME = "cordon-advisories.tar.gz.sig"
 
 MAX_BUNDLE_BYTES = 256 << 20
 TIMEOUT_SECONDS = 60.0
-USER_AGENT = "cordon-scanner advisory-sync (+https://github.com/Threx-code/cordon)"
 
 
 class BundleError(Exception):
@@ -198,16 +199,19 @@ class AdvisoryBundle:
             "vscode-extensions.json",
             "atr-rules.json.gz",
             "campaign-fingerprints.json.gz",
+            "reuse-index.bin",
             "nvd-*.json.gz",
         )
         files = sorted({p for pattern in patterns for p in data_dir.glob(pattern) if p.is_file()})
         if not files:
             raise BundleError(f"no advisory data to bundle in {data_dir}")
+        payloads = {path.name: path.read_bytes() for path in files}
+        AdvisoryBundle._list_every_file(payloads)
         buffer = io.BytesIO()
         with tarfile.open(fileobj=buffer, mode="w", format=tarfile.PAX_FORMAT) as tar:
             for path in files:
                 info = tarfile.TarInfo(name=path.name)
-                payload = path.read_bytes()
+                payload = payloads[path.name]
                 info.size = len(payload)
                 info.mtime = 0
                 info.mode = 0o644
@@ -215,6 +219,24 @@ class AdvisoryBundle:
         # Compressed here, not by tarfile's `w:gz`, which stamps the gzip header with the current
         # time: every member's mtime was fixed and two builds a second apart still differed.
         return gzip.compress(buffer.getvalue(), compresslevel=9, mtime=0)
+
+    @staticmethod
+    def _list_every_file(payloads: dict[str, bytes]) -> None:
+        """The manifest names every file the bundle carries: an install reads a synced file only when the manifest lists
+        it, and reports one it does not as planted. A file the data directory's manifest leaves out (an index another
+        build step writes) is added by its digest; a listed one is kept as listed, so a mismatch still fails the install."""
+        from cordon_scanner.intel.advisories.advisories import DIGESTS_NAME
+
+        raw = payloads.get(DIGESTS_NAME)
+        if raw is None:
+            return
+        manifest = json.loads(raw)
+        if not isinstance(manifest, dict):
+            return
+        for name in sorted(payloads):
+            if name != DIGESTS_NAME and name not in manifest:
+                manifest[name] = hashlib.sha256(payloads[name]).hexdigest()
+        payloads[DIGESTS_NAME] = json.dumps(manifest, indent=2, sort_keys=True).encode()
 
     @staticmethod
     def _fetch(url: str) -> bytes:

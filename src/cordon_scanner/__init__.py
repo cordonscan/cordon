@@ -40,47 +40,97 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cordon_scanner.decide.policy import Baseline, PolicyGate, Verdict
-from cordon_scanner.foundation.capabilities import Capability
-from cordon_scanner.foundation.config.policy import OrgConstraints, Policy
-from cordon_scanner.foundation.config.resolver import ConfigResolver
-from cordon_scanner.foundation.config.settings import Config
-from cordon_scanner.foundation.errors import (
-    ConfigError,
-    CordonError,
-    DetectorError,
-    ExitCode,
-    LimitExceeded,
-    PolicyViolationError,
-    RulePackError,
-    SourceError,
-    UnsafePatternError,
-)
-from cordon_scanner.foundation.limits import Limits
-from cordon_scanner.foundation.models import (
-    Category,
-    Confidence,
-    Evidence,
-    Finding,
-    Hook,
-    Location,
-    RedactionMode,
-    RiskScore,
-    Scope,
-    Severity,
-    Suppression,
-)
-from cordon_scanner.foundation.results import Dependency, Project, Repository, ScanResult, ScanStats
-from cordon_scanner.foundation.rule_model import Rule
-from cordon_scanner.version import RULEPACK_VERSION, SCHEMA_VERSION, __version__
+from cordon_scanner.version import __version__
+
+#: Where each public name lives. A name is imported when it is first asked for, so `import cordon_scanner` costs a few
+#: milliseconds and a process that needs only the decision runtime (the agent hook) does not load the scanner.
+_LAZY: dict[str, str] = {
+    "RULEPACK_VERSION": "cordon_scanner.version",
+    "SCHEMA_VERSION": "cordon_scanner.version",
+    "Baseline": "cordon_scanner.decide.policy",
+    "Capability": "cordon_scanner.foundation.capabilities",
+    "Category": "cordon_scanner.foundation.models",
+    "Confidence": "cordon_scanner.foundation.models",
+    "Config": "cordon_scanner.foundation.config.settings",
+    "ConfigError": "cordon_scanner.foundation.errors",
+    "ConfigResolver": "cordon_scanner.foundation.config.resolver",
+    "CordonError": "cordon_scanner.foundation.errors",
+    "Dependency": "cordon_scanner.foundation.results",
+    "DetectorError": "cordon_scanner.foundation.errors",
+    "Evidence": "cordon_scanner.foundation.models",
+    "ExitCode": "cordon_scanner.foundation.errors",
+    "Finding": "cordon_scanner.foundation.models",
+    "Hook": "cordon_scanner.foundation.models",
+    "LimitExceeded": "cordon_scanner.foundation.errors",
+    "Limits": "cordon_scanner.foundation.limits",
+    "Location": "cordon_scanner.foundation.models",
+    "OrgConstraints": "cordon_scanner.foundation.config.policy",
+    "Policy": "cordon_scanner.foundation.config.policy",
+    "PolicyGate": "cordon_scanner.decide.policy_gate",
+    "PolicyViolationError": "cordon_scanner.foundation.errors",
+    "Project": "cordon_scanner.foundation.results",
+    "RedactionMode": "cordon_scanner.foundation.models",
+    "Repository": "cordon_scanner.foundation.results",
+    "RiskScore": "cordon_scanner.foundation.models",
+    "Rule": "cordon_scanner.foundation.rule_model",
+    "RulePackError": "cordon_scanner.foundation.errors",
+    "ScanResult": "cordon_scanner.foundation.results",
+    "ScanStats": "cordon_scanner.foundation.results",
+    "Scope": "cordon_scanner.foundation.models",
+    "Severity": "cordon_scanner.foundation.models",
+    "SourceError": "cordon_scanner.foundation.errors",
+    "Suppression": "cordon_scanner.foundation.models",
+    "UnsafePatternError": "cordon_scanner.foundation.errors",
+    "Verdict": "cordon_scanner.decide.policy",
+}
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from cordon_scanner.decide.policy import Baseline, Verdict
+    from cordon_scanner.decide.policy_gate import PolicyGate
     from cordon_scanner.detect.base import Detector
     from cordon_scanner.engine.progress import Progress
+    from cordon_scanner.foundation.capabilities import Capability
+    from cordon_scanner.foundation.config.policy import OrgConstraints, Policy
+    from cordon_scanner.foundation.config.resolver import ConfigResolver
+    from cordon_scanner.foundation.config.settings import Config
+    from cordon_scanner.foundation.errors import (
+        ConfigError,
+        CordonError,
+        DetectorError,
+        ExitCode,
+        LimitExceeded,
+        PolicyViolationError,
+        RulePackError,
+        SourceError,
+        UnsafePatternError,
+    )
+    from cordon_scanner.foundation.limits import Limits
+    from cordon_scanner.foundation.models import (
+        Category,
+        Confidence,
+        Evidence,
+        Finding,
+        Hook,
+        Location,
+        RedactionMode,
+        RiskScore,
+        Scope,
+        Severity,
+        Suppression,
+    )
+    from cordon_scanner.foundation.results import (
+        Dependency,
+        Project,
+        Repository,
+        ScanResult,
+        ScanStats,
+    )
+    from cordon_scanner.foundation.rule_model import Rule
     from cordon_scanner.sources.base import FileSource
+    from cordon_scanner.version import RULEPACK_VERSION, SCHEMA_VERSION
 
 
 class Scanner:
@@ -100,6 +150,7 @@ class Scanner:
         progress: Progress | None = None,
     ) -> None:
         from cordon_scanner.engine.assembly import ScanAssembly
+        from cordon_scanner.foundation.config.settings import Config
 
         self.config = config or Config.default()
         self._engine = ScanAssembly.engine(
@@ -133,6 +184,8 @@ class Scanner:
         """
         from pathlib import Path as _Path
 
+        from cordon_scanner.foundation.config.resolver import ConfigResolver
+
         root = _Path(target)
         config = ConfigResolver.resolve(
             root=root if root.is_dir() else root.parent,
@@ -144,14 +197,14 @@ class Scanner:
 
     def scan(self, target: str | Path) -> ScanResult:
         """Scan a directory, file or archive."""
-        Scanner._say_a_stale_matcher()
-        return Scanner._with_matcher(self._engine.scan(target))
+        self._say_a_stale_matcher()
+        return self._with_matcher(self._engine.scan(target))
 
     def scan_host(self, root: str | Path = "/", home: str | Path | None = None) -> ScanResult:
         """Inventory an installed system -- its OS packages and global language installs -- and
         match them, as an image's are. `home` adds that user's own installs (pipx, ~/go/bin...)."""
-        Scanner._say_a_stale_matcher()
-        return Scanner._with_matcher(self._engine.scan_host(root, home))
+        self._say_a_stale_matcher()
+        return self._with_matcher(self._engine.scan_host(root, home))
 
     @staticmethod
     def _with_matcher(result: ScanResult) -> ScanResult:
@@ -192,6 +245,21 @@ class Scanner:
     # cannot begin until that pass completes. A method that cannot do what its
     # name says is worse than an absent one, because a caller reads the name.
     # `limits.max_memory_bytes` is what bounds a scan in the meantime.
+
+
+def __getattr__(name: str) -> Any:
+    module = _LAZY.get(name)
+    if module is None:
+        raise AttributeError(f"module 'cordon_scanner' has no attribute {name!r}")
+    import importlib
+
+    value = getattr(importlib.import_module(module), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *_LAZY})
 
 
 __all__ = [

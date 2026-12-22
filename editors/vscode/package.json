@@ -5,20 +5,20 @@
   "version": "0.7.0",
   "publisher": "threx-code",
   "license": "Apache-2.0",
-  "repository": { "type": "git", "url": "https://github.com/Threx-code/cordon" },
-  "homepage": "https://github.com/Threx-code/cordon/tree/main/editors/vscode",
-  "bugs": { "url": "https://github.com/Threx-code/cordon/issues" },
+  "repository": { "type": "git", "url": "https://github.com/cordonscan/cordon" },
+  "homepage": "https://github.com/cordonscan/cordon/tree/main/editors/vscode",
+  "bugs": { "url": "https://github.com/cordonscan/cordon/issues" },
   "icon": "images/icon.png",
   "galleryBanner": { "color": "#1f7a6f", "theme": "dark" },
   "engines": { "vscode": "^1.90.0" },
   "categories": ["Linters", "AI"],
   "keywords": ["security", "supply chain", "malware", "mcp", "sbom", "ai agents", "skills"],
   "main": "./out/src/extension.js",
-  "activationEvents": ["workspaceContains:**/*", "onCommand:cordon.scanWorkspace"],
+  "activationEvents": ["onStartupFinished", "workspaceContains:**/*", "onCommand:cordon.scanWorkspace"],
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": false,
-      "description": "Cordon runs a scanner process over the workspace; it waits until you trust the folder."
+      "supported": "limited",
+      "description": "The install check runs in every window, trusted or not, with the machine-scoped scanner. Scanning the workspace, the MCP server and decide-from-file wait until you trust the folder."
     },
     "virtualWorkspaces": false
   },
@@ -40,6 +40,20 @@
           "default": "cordon-scanner",
           "scope": "machine",
           "description": "The cordon-scanner executable. Machine-scoped: a workspace cannot choose what the extension runs."
+        },
+        "cordon.extensionInstalls": {
+          "type": "string",
+          "enum": ["block", "warn", "off"],
+          "default": "block",
+          "scope": "machine",
+          "description": "Check each extension as it is installed: block uninstalls one that Cordon's policy does not let in (or that cannot be checked while the policy's IDE fail mode is closed), warn only says so, off does not check. Machine-scoped: a workspace cannot turn it off."
+        },
+        "cordon.installFailMode": {
+          "type": "string",
+          "enum": ["policy", "closed"],
+          "default": "policy",
+          "scope": "machine",
+          "description": "When the decision for an installed extension cannot be had (the scanner is missing, timed out or failed): policy follows the organisation policy's IDE fail mode (closed when none was ever reported), closed always treats the extension as not passing. It can only make the policy stricter, never open it."
         },
         "cordon.scanOnSave": {
           "type": "boolean",

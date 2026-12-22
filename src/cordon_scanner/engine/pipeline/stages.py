@@ -28,7 +28,7 @@ from cordon_scanner.detect.registry import ComposerPluginHooks
 from cordon_scanner.engine.cache import CacheSignature
 from cordon_scanner.engine.closure import ImportClosure, StartupClosure
 from cordon_scanner.engine.pipeline.accumulator import Accumulator
-from cordon_scanner.engine.pipeline.ceilings import Ceilings
+from cordon_scanner.engine.pipeline.ceilings import Ceilings, JudgeAlone
 from cordon_scanner.engine.pipeline.constants import REPOSITORY_SCOPE
 from cordon_scanner.engine.pipeline.facts import CrossFileFlows, ScanFactsGathering, TreeFacts
 from cordon_scanner.engine.pipeline.graph import Graph
@@ -294,6 +294,7 @@ class ScanStages:
 
         acc.findings[:] = Ceilings.person_run_ceiling(acc.findings, units, ctx)
         acc.findings[:] = Ceilings.graded_by_what_it_does(acc.findings, ctx)
+        acc.findings[:] = JudgeAlone.holds(acc.findings, ctx)
 
         # Repository-scoped detectors. `RepositoryUnit` existed and nothing
         # produced one, so a detector asking about the repository rather than
@@ -354,17 +355,25 @@ class ScanStages:
                 self.engine._intent_observation(units, ctx, acc.facts),
                 repository=not ctx.package_distribution,
                 facts=acc.facts,
+                install_paths=ctx.install_hook_paths,
             )
         findings = (*graded, *code_model, *remote_control)
         # Package-scope composites, over everything the rules and the verdict left (`package_rules.py`).
         acc.reach, read = FileReach.guarded(units, ctx)
         # the gap is kept in this list, as every finding of this stage is; `acc.gap` marks the scan incomplete
         gaps = () if read else (acc.gap(FileReach.gap()),)
-        findings = (
-            *findings,
-            *gaps,
-            *PackageRules.decide(self.engine.rules, findings, ctx, acc.facts, acc.reach),
+        decided = PackageRules.decide(
+            self.engine.rules,
+            findings,
+            ctx,
+            acc.facts,
+            acc.reach,
+            "sbom" if acc.sbom_ingested else "source",
         )
+        for gap in PackageRules.work_gaps(decided):
+            # the work ceiling was reached: the scan is incomplete, named by the finding's rule
+            acc.gap(gap)
+        findings = (*findings, *gaps, *decided)
         dependencies = self.engine.detection.annotated(dependencies, findings, ctx, units)
         return findings, verdict, dependencies
 
@@ -376,9 +385,12 @@ class ScanStages:
         # the target* is the one path where a link's destination is read, and it
         # is operator-directed rather than an attack. Reported so the absolute
         # guarantee stated elsewhere has its one exception visible.
+        from cordon_scanner.foundation.files.walk import Links
+
         named = Path(target)
         root = named.resolve()
-        if named.is_symlink():
+        # A Windows junction is not `is_symlink()` before Python 3.12, and is followed by `resolve()` all the same.
+        if Links.named(named):
             acc.append(
                 OperationalFinding.build(
                     path=str(named),

@@ -90,7 +90,11 @@ class CaptureIntake:
         work: Path,
         sign_key: Path | None,
         workers: int = 4,
+        canaries: dict[str, str] | None = None,
+        declared: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """`declared`: what the person who froze the run states, merged into the loop's config: the two sides
+        (`harness`), and a supplied `pack` or `scanner_tree` where they apply. Without the sides the loop refuses."""
         work.mkdir(parents=True, exist_ok=True)
         rows = CaptureIntake.labelled(export / "manifest.jsonl")
         halves = CaptureIntake.split(rows)
@@ -150,6 +154,9 @@ class CaptureIntake:
             "reference": f"Cloud live capture, export manifest {record['export_manifest_sha256'][:12]}",
             "paths": [],
             "sets": [*sets, *benign_sets],
+            # A capture run gates: its batches carry the standing canaries unless others are named.
+            "canaries": canaries if canaries is not None else CdiLoop.CANARIES,
+            **(declared or {}),
         }
         (work / "loop-config.json").write_text(json.dumps(config, indent=1), encoding="utf-8")
         result = CdiLoop.run(config, work / "loop", sign_key)
@@ -184,6 +191,10 @@ class CaptureIntake:
         parser.add_argument("--work", required=True)
         parser.add_argument("--sign-key")
         parser.add_argument("--workers", type=int, default=4)
+        parser.add_argument(
+            "--declared",
+            help="a JSON file: the run's declared sides (`harness`) and any supplied pack",
+        )
         args = parser.parse_args(argv)
         result = CaptureIntake.run(
             export=Path(args.export),
@@ -196,6 +207,11 @@ class CaptureIntake:
             work=Path(args.work),
             sign_key=Path(args.sign_key) if args.sign_key else None,
             workers=args.workers,
+            declared=(
+                json.loads(Path(args.declared).read_text(encoding="utf-8"))
+                if args.declared
+                else None
+            ),
         )
         print(json.dumps(result, indent=1))
         return 0 if result["outcome"] not in ("reject", "no_candidate") else 1

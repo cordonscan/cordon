@@ -44,6 +44,7 @@ class Layout:
         "sources": 2,
         "rules": 2,
         "decide": 3,
+        "integrate": 3,
         "engine": 4,
         "judge": 5,
         "model": 5,
@@ -56,7 +57,7 @@ class Layout:
     }
     #: Places only tests have: the repository itself, the bench harness, the sandbox package.
     TEST_PLACES: ClassVar[frozenset[str]] = frozenset({"repository", "bench", "sandbox"})
-    #: The limits of reviews 21-MAINTAINABILITY.md (the owner's, 2026-10-28). They hold with no
+    #: The limits of reviews 21-MAINTAINABILITY.md. They hold with no
     #: exceptions: the lists of what exceeded them were emptied by the 0.7.0 restructuring and deleted.
     MAX_MODULES: ClassVar[int] = 20
     MAX_LINES: ClassVar[int] = 1_000

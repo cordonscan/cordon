@@ -232,6 +232,17 @@ class ScanOptions:
             help="worker processes (0 or unset means automatic)",
         )
         execution.add_argument(
+            "--facts-export",
+            choices=("off", "counts", "silver"),
+            default="off",
+            help=(
+                "what this scan queues about itself for the control plane (`cloud/agent/facts_export.py`): off (the default) "
+                "queues nothing; counts queues one record of counts and rule ids, never a name, path, host or code, and "
+                "leaves the machine only in groups of five or more scans; silver also waits for the organisation's consent. "
+                "A scan of a project on a private registry sends no host"
+            ),
+        )
+        execution.add_argument(
             "--offline",
             action="store_true",
             default=None,
@@ -411,8 +422,9 @@ class ScanOptions:
             help=(
                 "send the results to Cordon Cloud after the scan (K2: an in-toto statement "
                 "over the JSON results, signed keylessly with the CI identity when sigstore is "
-                f"installed). Needs `{PROGRAM} login` or a CI OIDC token. A failed upload is "
-                "reported and never changes the exit code"
+                f"installed). Needs a CI OIDC token or `{PROGRAM} login`; where the CI system has "
+                "no identity of its own, CORDON_UPLOAD_TOKEN (an upload token from Tokens and "
+                "keys). A failed upload is reported and never changes the exit code"
             ),
         )
         execution.add_argument(

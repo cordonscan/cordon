@@ -66,7 +66,15 @@ class DegradeSource(JsonRecord):
     """How long an earlier ALLOW for the same digest, policy, environment and scope may stand in for a decision that is held back
     only by required evidence that cannot be fetched or intelligence older than the policy allows. Default 24, at most 168, 0 turns it off."""
 
+    ide_fail: str | None = None
+    """What the IDE point does when the decision cannot be had (the scanner missing, timed out or failing): `closed` treats the
+    artifact as not passing, `open` only warns. Not stated is `closed`; a child may not open what a mandatory parent closed."""
+
+    IDE_FAIL: ClassVar[tuple[str, ...]] = ("closed", "open")
+
     def __post_init__(self) -> None:
+        if self.ide_fail is not None:
+            Checks.one_of("DegradeSource", "ide_fail", self.ide_fail, self.IDE_FAIL)
         if self.serve_last_allow_hours is not None:
             Checks.whole(
                 "DegradeSource",
@@ -89,6 +97,7 @@ class DefaultsSource(JsonRecord):
     default: str | None = None
     max_intel_age: str | int | None = None
     bundle_max_age: str | int | None = None
+    exception_max_age: str | int | None = None
     warn_until_measured: tuple[str, ...] | None = None
     clock_bucket_s: int | None = None
     degrade: DegradeSource | None = None

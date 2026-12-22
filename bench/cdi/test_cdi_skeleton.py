@@ -244,3 +244,44 @@ class TestManifests:
     def test_the_split_of_a_miss_follows_its_artifact_digest(self):
         assert Build.manifests("dev").of_miss(Build.miss()) == "dev"
         assert Build.manifests("held").of_miss(Build.miss()) == "held"
+
+
+class TestACandidateMissingAFieldIsRefused:
+    FIELDS = (
+        "mechanism_addressed",
+        "evidence",
+        "expected_gain",
+        "benign_lookalikes",
+        "scope",
+        "cost",
+        "datasets",
+        "limits",
+        "rollback_conditions",
+    )
+
+    @staticmethod
+    def candidate():
+        return CandidateFactory.file_exfil_candidate(
+            [Build.miss()], train_dataset_digest="sha256:aa", manifests=Build.manifests("train")
+        )
+
+    def test_the_record_as_built_is_accepted(self):
+        assert Schemas.validate("CandidateDetector", self.candidate())["status"] == "proposed"
+
+    @pytest.mark.parametrize("field", FIELDS)
+    def test_a_record_without_the_field_is_refused_by_name(self, field):
+        record = self.candidate()
+        del record[field]
+        with pytest.raises(ValueError, match=field):
+            Schemas.validate("CandidateDetector", record)
+
+    @pytest.mark.parametrize("field", [f for f in FIELDS if f != "datasets"])
+    def test_a_record_that_states_nothing_for_the_field_is_refused_by_name(self, field):
+        record = self.candidate()
+        record[field] = [] if field == "benign_lookalikes" else "  "
+        with pytest.raises(ValueError, match=field):
+            Schemas.validate("CandidateDetector", record)
+
+    def test_a_rejection_keeps_the_fields_it_was_built_with(self):
+        rejected = CandidateFactory.reject(self.candidate(), "dev-benign FP over budget")
+        assert rejected["status"] == "rejected" and rejected["limits"]

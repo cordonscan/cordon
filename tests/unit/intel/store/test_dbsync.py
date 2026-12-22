@@ -219,6 +219,57 @@ class TestBuildBundle(DbsyncFixtures):
         monkeypatch.setattr(time, "time", lambda: later)
         assert dbsync.AdvisoryBundle.build_bundle(tmp_path) == first
 
+    def test_the_bundle_carries_the_indexes_the_feed_folds_its_deltas_into(self, tmp_path) -> None:
+        """The feed builds its full bundle from this one, folding what its deltas sent into the campaign and code-reuse
+        indexes; an index left out here is one a scanner that takes a full bundle loses."""
+        for name, payload in DbsyncHelpers._signed_advisory_bundle().items():
+            (tmp_path / name).write_bytes(payload)
+        (tmp_path / "campaign-fingerprints.json.gz").write_bytes(b"campaign")
+        (tmp_path / "reuse-index.bin").write_bytes(b"CRIX")
+        archive = dbsync.AdvisoryBundle.build_bundle(tmp_path)
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+            assert {"campaign-fingerprints.json.gz", "reuse-index.bin"} <= set(tar.getnames())
+
+    def test_an_installed_bundle_s_indexes_are_read_not_reported_as_planted(
+        self, keypair, tmp_path, monkeypatch
+    ) -> None:
+        """Every file the bundle carries is in its manifest, so the install that verified it reads its indexes; one
+        missing from the manifest is refused and every scan says the cache directory was tampered with."""
+        from cordon_scanner.intel.advisories.advisories import AdvisoryFiles
+
+        public, private = keypair
+        data = tmp_path / "data"
+        data.mkdir()
+        for name, payload in DbsyncHelpers._signed_advisory_bundle().items():
+            (data / name).write_bytes(payload)
+        (data / "campaign-fingerprints.json.gz").write_bytes(b"campaign")
+        (data / "reuse-index.bin").write_bytes(b"CRIX")
+        monkeypatch.setenv("CORDON_CACHE_DIR", str(tmp_path / "cache"))
+        archive = dbsync.AdvisoryBundle.build_bundle(data)
+        dbsync.AdvisoryBundle.install_bundle(
+            archive,
+            DbsyncHelpers._sign(private, archive),
+            AdvisoryFiles.user_sync_dir(),
+            public_key=public,
+        )
+        for name in ("campaign-fingerprints.json.gz", "reuse-index.bin"):
+            assert AdvisoryFiles.trusted_user_file(name) is not None, name
+        assert AdvisoryFiles.refused_synced_files() == ()
+
+    def test_a_listed_file_that_does_not_match_still_fails_the_install(
+        self, keypair, tmp_path
+    ) -> None:
+        public, private = keypair
+        files = DbsyncHelpers._signed_advisory_bundle()
+        files["advisories-npm.json"] = b"[1]"
+        for name, payload in files.items():
+            (tmp_path / name).write_bytes(payload)
+        archive = dbsync.AdvisoryBundle.build_bundle(tmp_path)
+        with pytest.raises(dbsync.BundleError, match="digest manifest"):
+            dbsync.AdvisoryBundle.install_bundle(
+                archive, DbsyncHelpers._sign(private, archive), tmp_path / "out", public_key=public
+            )
+
     def test_an_empty_dir_is_an_error_not_an_empty_bundle(self, tmp_path) -> None:
         with pytest.raises(dbsync.BundleError, match="no advisory data"):
             dbsync.AdvisoryBundle.build_bundle(tmp_path)
@@ -287,3 +338,56 @@ class TestABundleCarriedAcrossTheGap(DbsyncFixtures):
             dbsync.AdvisoryBundle.sync_from(
                 "https://evil.invalid/x", tmp_path, public_key=b"\x00" * 32
             )
+
+
+class TestTheBundleAtItsEdges:
+    @pytest.mark.parametrize(
+        ("pinned", "reason"), [("zz", "not valid hex"), ("ab" * 16, "not a 32-byte")]
+    )
+    def test_a_pinned_key_that_is_not_a_key_is_refused(
+        self, monkeypatch, pinned: str, reason: str
+    ) -> None:
+        from cordon_scanner.intel.store.dbsync import AdvisoryBundle, BundleError
+
+        monkeypatch.setattr(AdvisoryBundle, "pinned_key_hex", staticmethod(lambda: pinned))
+        with pytest.raises(BundleError, match=reason):
+            AdvisoryBundle._pinned_key()
+
+    def test_a_link_inside_the_bundle_is_refused(self, tmp_path) -> None:
+        from cordon_scanner.intel.store.dbsync import AdvisoryBundle, BundleError
+
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w") as tar:
+            link = tarfile.TarInfo("data/link")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "/etc/passwd"
+            tar.addfile(link)
+        buffer.seek(0)
+        with (
+            tarfile.open(fileobj=buffer) as tar,
+            pytest.raises(BundleError, match="non-regular member"),
+        ):
+            AdvisoryBundle._safe_extract(tar, tmp_path)
+
+    def test_a_fetch_reads_the_body_and_refuses_an_unreachable_or_oversized_one(
+        self, monkeypatch
+    ) -> None:
+        import urllib.error
+
+        from cordon_scanner.intel.store.dbsync import AdvisoryBundle, BundleError
+
+        url = "https://github.com/x/y/releases/download/v1/bundle.tar.gz"
+        monkeypatch.setattr(
+            dbsync.urllib.request, "urlopen", lambda request, timeout=0: io.BytesIO(b"body")
+        )
+        assert AdvisoryBundle._fetch(url) == b"body"
+        monkeypatch.setattr(dbsync, "MAX_BUNDLE_BYTES", 2)
+        with pytest.raises(BundleError, match="exceeded"):
+            AdvisoryBundle._fetch(url)
+
+        def down(request, timeout=0):
+            raise urllib.error.URLError("refused")
+
+        monkeypatch.setattr(dbsync.urllib.request, "urlopen", down)
+        with pytest.raises(BundleError, match="could not fetch"):
+            AdvisoryBundle._fetch(url)

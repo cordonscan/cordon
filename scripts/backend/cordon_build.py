@@ -290,8 +290,19 @@ class Native:
     }
     #: GNU ld and lld; Apple's linker has no -z and already makes no executable stack.
     ELF_LINK: ClassVar[tuple[str, ...]] = ("-Wl,-z,relro,-z,now,-z,noexecstack",)
-    MSVC_FLAGS: ClassVar[tuple[str, ...]] = ("/nologo", "/O2", "/GS", "/guard:cf", "/W4", "/WX")
+    #: `/Brepro` makes the objects and the image deterministic: the PE header's time stamp, which differs on every link, is
+    #: replaced by a hash of the content, so the same tree builds the same bytes (the MSVC counterpart of the file-prefix map).
+    MSVC_FLAGS: ClassVar[tuple[str, ...]] = (
+        "/nologo",
+        "/O2",
+        "/GS",
+        "/guard:cf",
+        "/W4",
+        "/WX",
+        "/Brepro",
+    )
     MSVC_LINK: ClassVar[tuple[str, ...]] = (
+        "/Brepro",
         "/guard:cf",
         "/DYNAMICBASE",
         "/HIGHENTROPYVA",
@@ -434,7 +445,9 @@ class Native:
         sources = sorted(str(project.root / s) for s in ext["sources"])
         target = work / (module.split(".")[-1] + suffix)
         if os.name == "nt":
-            command = [*cc, *Native.MSVC_FLAGS, f"/I{include}", f"/Fo{work}\\", "/LD", *sources,
+            # The interpreter's headers are external: a newer compiler's warning in Python's own header (C4115 in
+            # 3.11's pytime.h) must not fail our /W4 /WX build; our sources are still held to every warning.
+            command = [*cc, *Native.MSVC_FLAGS, f"/external:I{include}", "/external:W0", f"/Fo{work}\\", "/LD", *sources,
                        f"/Fe{target}", "/link", *Native.MSVC_LINK, f"/LIBPATH:{Path(sys.base_prefix) / 'libs'}"]  # fmt: skip
             subprocess.run(command, check=True, cwd=work)  # noqa: S603 - the interpreter's own compiler and our sources
         else:

@@ -164,7 +164,7 @@ class CedarExporter:
     @classmethod
     def _level_is(cls, table: ExportTable, shortfall: str, level: str) -> str:
         """Whether the level the policy sets for `shortfall` in the call's environment is `level`."""
-        if shortfall in ("unresolved", "gaps"):
+        if shortfall in ("unresolved", "gaps", "image_unknown"):
             return (
                 "true"
                 if (table.unresolved if shortfall == "unresolved" else table.on_gaps) == level

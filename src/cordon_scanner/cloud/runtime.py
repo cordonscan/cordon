@@ -73,7 +73,7 @@ class Sources:
 
     intel: Callable[[ArtifactRef], tuple[IntelMatch, ...]] | None = None
     cloud: Callable[[ArtifactRef], Decision | None] | None = None
-    scan: Callable[[ArtifactRef], ScanEvidence] | None = None
+    scan: Callable[[ArtifactRef], ScanEvidence | None] | None = None
     provenance: Callable[[ArtifactRef], Provenance | None] | None = None
     #: Whether the signed revocation list names this artifact. Asked before anything else, so a kept or reused ALLOW never stands in for a revoked digest.
     revoked: Callable[[ArtifactRef], bool] | None = None
@@ -104,6 +104,10 @@ class Gatherer:
     def __init__(self, sources: Sources, local: LocalRuntime) -> None:
         self._sources, self._local = sources, local
 
+    @property
+    def cloud(self) -> Callable[[ArtifactRef], Decision | None] | None:
+        return self._sources.cloud
+
     def gather(self, artifact: ArtifactRef, *, online: bool) -> Gathered:
         sources, ran = self._sources, []
         evidence = EvidenceSet()
@@ -116,7 +120,10 @@ class Gatherer:
                 evidence = self._missing(evidence, "revocation")
         if sources.intel is not None:
             ran.append("intel")
-            evidence = replace(evidence, intel=self._try(sources.intel, artifact) or ())
+            matches = self._try(sources.intel, artifact)
+            if matches is None:
+                evidence = self._missing(evidence, "intel")
+            evidence = replace(evidence, intel=matches or ())
             if evidence.known_malware():
                 return Gathered(evidence, (*ran, "stopped:known_malware"), None)
         policy = self._local.policy
@@ -192,6 +199,16 @@ class CordonRuntime:
     def policy(self) -> CompiledPolicy:
         return self._local.policy
 
+    @property
+    def held(self) -> dict[str, Any] | None:
+        """The held, verified policy bundle (`LocalRuntime.held`), or None before one is taken."""
+        return self._local.held
+
+    @property
+    def cloud(self) -> Callable[[ArtifactRef], Decision | None] | None:
+        """The cloud source this runtime asks (`Sources.cloud`), or None."""
+        return self._gatherer.cloud
+
     def run(
         self,
         kind: str,
@@ -204,7 +221,10 @@ class CordonRuntime:
         relation: str = "direct",
         online: bool = False,
         actor: str = "human",
+        capabilities: tuple[str, ...] | None = None,
     ) -> Outcome:
+        """Decide one call. `capabilities` are what the calling agent declares (`agent.capabilities`), set on the
+        artifact both the local runtime and the cloud are asked about; `None` leaves them unknown."""
         resolver = self._resolvers.get(kind)
         resolution = (
             resolver(reference)
@@ -212,6 +232,8 @@ class CordonRuntime:
             else Resolution.failed(kind, Resolution.stand_in(kind, reference), "unparseable")
         )
         artifact = resolution.artifact()
+        if capabilities is not None:
+            artifact = replace(artifact, capabilities=capabilities)
         gathered = self._gatherer.gather(artifact, online=online and resolution.resolved)
         if gathered.cloud_decision is not None:
             decision, source = gathered.cloud_decision, "cloud"

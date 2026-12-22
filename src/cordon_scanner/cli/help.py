@@ -503,6 +503,7 @@ class HelpScreen:
             ),
         ),
         ("POLICY", ("rules", "config", "baseline", "suppress", "guard", "verify", "notify")),
+        ("SET UP", ("integrate",)),
         (
             "INSTALL, CHECKED FIRST",
             (
@@ -529,11 +530,33 @@ class HelpScreen:
                 "helm",
                 "ansible-galaxy",
                 "mix",
+                "docker",
+                "podman",
+                "code",
+                "codium",
+                "cursor",
+                "brew",
+                "bazel",
+                "bazelisk",
+                "julia",
+                "nix",
+                "swift",
+                "Rscript",
+                "R",
+                "pod",
+                "cabal",
+                "gradle",
+                "conan",
+                "opam",
+                "vcpkg",
             ),
         ),
         ("THREAT INTEL", ("advisories", "intel", "bundle", "policy", "decide", "pr-comment")),
         ("AI AGENTS", ("mcp",)),
-        ("CORDON CLOUD", ("login", "logout", "whoami", "runner", "agent")),
+        (
+            "CORDON CLOUD",
+            ("login", "logout", "whoami", "ci-run", "gate", "runner", "agent", "facts"),
+        ),
         ("GENERAL", ("help", "completion")),
     )
     """Every command, once, under what it is for. A test fails if a command is added to the
@@ -542,6 +565,8 @@ class HelpScreen:
     SHORT: ClassVar[dict[str, str]] = {
         "scan": "scan a folder, file or archive",
         "inventory": "what the repository is, and why",
+        "ci-run": "what a pipeline run built",
+        "gate": "decide what a change adds",
         "deps": "dependency graph and findings",
         "review": "what a dependency update adds",
         "clone": "clone, scanned before checkout",
@@ -569,7 +594,27 @@ class HelpScreen:
         "helm": "helm dependency build, scanned",
         "ansible-galaxy": "galaxy install, scanned",
         "mix": "mix deps.get from the lock",
+        "docker": "docker pull/run/create, scanned",
+        "podman": "podman pull/run/create, scanned",
+        "code": "code extensions, from Open VSX",
+        "codium": "codium extensions, scanned",
+        "cursor": "cursor extensions, scanned",
+        "brew": "brew install, bottles scanned",
+        "bazel": "bazel build from the lock",
+        "bazelisk": "bazelisk build from lock",
+        "julia": "Pkg.instantiate, scanned",
+        "nix": "nix build from flake.lock",
+        "swift": "swift build from the lock",
+        "Rscript": "renv::restore, scanned",
+        "R": "renv::restore, scanned",
+        "pod": "pod install from the lock",
+        "cabal": "cabal build from the freeze",
+        "gradle": "gradle with verified artifacts",
+        "conan": "conan with scanned recipes",
+        "opam": "opam with checksummed sources",
+        "vcpkg": "vcpkg install, scanned",
         "sbom": "CycloneDX or SPDX SBOM",
+        "integrate": "set Cordon up in this project",
         "report": "re-render a saved JSON result",
         "rules": "list, test and show the rules",
         "config": "check the repo configuration",
@@ -578,6 +623,7 @@ class HelpScreen:
         "guard": "git hooks, shims, integrity",
         "verify": "check this install is genuine",
         "notify": "test the notification channels",
+        "facts": "release the queued scan counts",
         "advisories": "the advisory database",
         "intel": "the signed threat-intel feed",
         "bundle": "offline bundle, air-gapped use",
@@ -604,7 +650,7 @@ class HelpScreen:
         (4, "incomplete"),
     )
 
-    TUTORIALS = f"https://github.com/Threx-code/cordon/tree/v{__version__}/tutorials"
+    TUTORIALS = f"https://github.com/cordonscan/cordon/tree/v{__version__}/tutorials"
 
     INDENT = "  "
     GAP = 4
@@ -908,6 +954,7 @@ class GroupHelp:
         "agent": "agent_command",
         "intel": "intel_command",
         "notify": "notify_command",
+        "facts": "facts_command",
         "sbom": "sbom_command",
     }
     """Groups with no sensible default action. Before this, a bare `config`, `report` or

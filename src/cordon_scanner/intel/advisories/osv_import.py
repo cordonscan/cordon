@@ -40,6 +40,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
+from cordon_scanner.foundation.files.ownership import Ownership
 from cordon_scanner.foundation.network.downloads import Download
 from cordon_scanner.foundation.network.failures import NetworkFailure
 from cordon_scanner.foundation.network.redirects import NoRedirects
@@ -50,6 +51,7 @@ from cordon_scanner.intel.advisories.advisories import (
     DatabaseMeta,
 )
 from cordon_scanner.intel.advisories.advisory_text import AdvisoryTextSymbols
+from cordon_scanner.version import USER_AGENT
 
 OSV_HOST = "osv-vulnerabilities.storage.googleapis.com"
 
@@ -73,8 +75,6 @@ a scan target's archive."""
 MAX_UNCOMPRESSED_RECORD_BYTES = 8 << 20
 """One vulnerability record's JSON. A record this large is not a normal OSV
 entry and is not read past this bound."""
-
-USER_AGENT = "cordon-scanner (+https://github.com/Threx-code/cordon)"
 
 #: cordon ecosystem id -> OSV's own ecosystem name in its bulk export paths.
 #: https://ossf.github.io/osv-schema/#affectedpackage-field lists the set.
@@ -103,6 +103,8 @@ ECOSYSTEM_OSV_NAMES: dict[str, str] = {
     "hackage": "Hackage",
     "julia": "Julia",
     "opam": "opam",
+    # Bitnami's images, keyed `bitnami/<application>` as an image reference names them; Bitnami names the application.
+    "image": "Bitnami",
 }
 """No entry for `gradle` -- it shares Maven's data, the same way
 `intel/advisories.py._SHARED_DATA` maps it, so syncing `maven` is sufficient.
@@ -128,6 +130,9 @@ class OsvImport:
     """Ecosystems whose OSV export is supplemented by DataDog's malicious-package dataset."""
     NAMED_BY_URL: ClassVar[frozenset[str]] = frozenset({"swift"})
     """Ecosystems whose OSV package name is a repository URL, keyed here as `owner/name`."""
+    NAME_PREFIX: ClassVar[dict[str, str]] = {"image": "bitnami/"}
+    """Ecosystems whose OSV package is one publisher's: Bitnami's `nginx` is the image `bitnami/nginx`. Bitnami is the
+    only such source: its records name the application, in lower case."""
 
     @staticmethod
     def _download(url: str, dest: Path, limit: int = MAX_DOWNLOAD_BYTES) -> None:
@@ -486,7 +491,7 @@ class OsvImport:
                         continue
                     try:
                         raw = archive.read(info)
-                    except (zipfile.BadZipFile, OSError):
+                    except (zipfile.BadZipFile, OSError, ValueError):
                         continue
                     try:
                         record = json.loads(raw)
@@ -653,6 +658,8 @@ class OsvImport:
         below `ecosystems` in the layering; `tests/unit/intel/advisories/test_osv_import.py` asserts
         the two agree on real URLs so the duplication cannot drift.
         """
+        if ecosystem in OsvImport.NAME_PREFIX:
+            return OsvImport.NAME_PREFIX[ecosystem] + osv_name.strip().lower()
         if ecosystem not in OsvImport.NAMED_BY_URL:
             return osv_name
         parts = [part for part in osv_name.strip().removesuffix(".git").split("/") if part]
@@ -809,7 +816,7 @@ class OsvImport:
             # sometimes the user's persistent cache (from `advisories sync`)
             # where it is the point -- see `_write_text_0600`. Never fatal:
             # failing to tighten a permission is not a reason to fail a sync.
-            output_dir.chmod(0o700)
+            Ownership.restrict(output_dir, 0o700)
         for ecosystem, records in result.per_ecosystem.items():
             path = output_dir / f"advisories-{ecosystem}.json.gz"
             if not records:

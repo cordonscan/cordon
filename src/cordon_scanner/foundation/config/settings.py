@@ -124,6 +124,10 @@ class Config:
     a large scan should not pay for unasked. When on, a vulnerability in a
     transitive dependency that first-party code does not import is lowered and
     tagged -- never removed. See `detect/reachability`."""
+    reuse_keys: bool = False
+    """Collect the package's code-reuse keys (each code file's `ReuseIndex.fingerprint`, each install
+    hook's `HookShape` key) for the facts export, so the platform can carry a condemned release's keys
+    in the feed. Off by default: an ordinary scan does not pay for hashing what it will not report."""
     intel_feed: bool = True
     """Refresh intel from Cordon's signed public feed before scanning.
 
@@ -135,8 +139,8 @@ class Config:
     """A local clamd to hand file bytes to (`--clamav`): a Unix socket path, or `tcp://` on a
     loopback address. Set only by the operator: never read from a repository's configuration,
     because the scan target must not choose where its own bytes are sent. See `detect/clamav`."""
-    private_registries: tuple[tuple[str, str], ...] = ()
-    """`(registry URL, environment variable)` for each registry the organisation runs: under
+    private_registries: tuple[tuple[str, ...], ...] = ()
+    """`(registry URL, environment variable[, scheme])` for each registry the organisation runs: under
     `--online`, a dependency resolved from one is asked about there, with the token in that
     variable (`--registry-token URL=VAR`, `CORDON_REGISTRY_TOKENS`). Set only by the operator,
     never from any configuration file: a repository naming one could send a credential to a host
@@ -409,19 +413,16 @@ class Config:
             clamped.append("rules.extra")
             extra = ()
 
-        # The failure gate. A discovered config may make it stricter and never
-        # weaker, which is the same rule limits already follow and for a sharper
-        # reason: `policy: {fail_on: []}` disarms the gate for every finding
-        # including MALICIOUS at CRITICAL, and it did so silently.
+        # The failure gate. A discovered config may make it stricter and never weaker, which is the
+        # same rule limits already follow and for a sharper reason: `policy: {fail_on: []}` disarms
+        # the gate for every finding including MALICIOUS at CRITICAL, and it did so silently.
         #
-        # Worse, it disarmed the fix for a different bug. `filter_for_reporting`
-        # keeps any finding that trips the gate regardless of a reporting
-        # threshold, precisely so a repository cannot hide a critical finding
-        # behind `confidence_threshold: confirmed`. That protection is
-        # conditioned on the gate being non-empty, and the same untrusted file
-        # controlled both -- so five lines re-opened the bug the fix was written
-        # against, in the file the fix lives in.
-        policy = PolicyComparisons._stricter_policy(self.policy, Policy.default())
+        # Worse, it disarmed the fix for a different bug. `filter_for_reporting` keeps any finding
+        # that trips the gate regardless of a reporting threshold, precisely so a repository cannot
+        # hide a critical finding behind `confidence_threshold: confirmed`. That protection is
+        # conditioned on the gate being non-empty, and the same untrusted file controlled both -- so
+        # five lines re-opened the bug the fix was written against, in the file the fix lives in.
+        policy = PolicyComparisons.clamped_to_default(self.policy)
         if policy != self.policy:
             clamped.append("policy.fail_on")
         # And no gap accepted: the merge above keeps a side's acceptances where the other is
@@ -634,7 +635,13 @@ class Config:
             else None,
         )
 
-    def clamped_by(self, org: Config, constraints: OrgConstraints) -> Config:
+    def policy_loosened(self) -> tuple[tuple[str, str], ...]:
+        """Each gate `(field, value)` a signed organisation policy set looser than the default."""
+        return PolicyComparisons.loosened_in(self.provenance)
+
+    def clamped_by(
+        self, org: Config, constraints: OrgConstraints, *, signed: bool = False
+    ) -> Config:
         """Apply the organisation ceiling to this repository configuration.
 
         Returns the clamped configuration, or raises
@@ -645,7 +652,11 @@ class Config:
         not, and there is then no signal anywhere that the two layers disagree.
         """
         self._check_against(constraints, org=org)
-        return self._merged_under(org, constraints)
+        merged = self._merged_under(org, constraints)
+        if not signed:  # only a SIGNED organisation policy may set the gate looser than the default
+            return merged
+        policy, named = PolicyComparisons.signed_gate(self.policy, org.policy)
+        return replace(merged, policy=policy, provenance=(*merged.provenance, *named))
 
     def _check_against(self, constraints: OrgConstraints, *, org: Config | None = None) -> None:
         """Collect every conflict with a ceiling and raise once, naming all of them.
@@ -846,6 +857,7 @@ class Config:
             "profile": self.profile,
             "offline": self.offline,
             "reachability": self.reachability,
+            "reuse_keys": self.reuse_keys,
             "expand_archives": self.expand_archives,
             "intel_feed": self.intel_feed,
             "max_intel_age": self.max_intel_age,
@@ -886,6 +898,7 @@ class Config:
                 "limits": self.limits.to_dict(),
                 "offline": self.offline,
                 "reachability": self.reachability,
+                "reuse_keys": self.reuse_keys,
                 "expand_archives": self.expand_archives,
                 "intel_feed": self.intel_feed,
                 "max_intel_age": self.max_intel_age,
@@ -935,6 +948,7 @@ class Config:
             "evidence": str(self.evidence),
             "offline": self.offline,
             "reachability": self.reachability,
+            "reuse_keys": self.reuse_keys,
             "expand_archives": self.expand_archives,
             "intel_feed": self.intel_feed,
             "max_intel_age": self.max_intel_age,
