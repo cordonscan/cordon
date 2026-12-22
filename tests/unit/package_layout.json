@@ -1804,6 +1804,7 @@
     "test_loop_code_scans_clean.py": "repository/self_scan",
     "test_decisions_are_named_by_their_id_in_the_check.py": "cli/command_table",
     "test_decisions_match_the_schema.py": "decide/decision_schema",
+    "test_a_dev_root_is_trusted_only_by_a_dev_install.py": "intel/malware/offline_import",
     "test_backend_bundle_import.py": "intel/malware/offline_import",
     "test_intel_import.py": "intel/malware/offline_import",
     "test_intent.py": "decide",
