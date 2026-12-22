@@ -124,6 +124,7 @@ class IntelCommand:
         try:
             directory = FeedDirectory(args.directory)
             directory.check_environment(base)
+            directory.check_lifetime(base.clock())
             state = directory.feed(base).update()
         except FeedError as exc:
             print(f"{PROGRAM}: the bundle was not applied: {exc}", file=sys.stderr)
