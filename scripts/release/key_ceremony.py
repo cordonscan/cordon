@@ -59,7 +59,13 @@ class KeyCeremony:
     ONLINE_ROLES = ("timestamp", "snapshot", "targets")
 
     def __init__(
-        self, out: Path, *, root_keys: int = 3, threshold: int = 2, now: float | None = None
+        self,
+        out: Path,
+        *,
+        root_keys: int = 3,
+        threshold: int = 2,
+        now: float | None = None,
+        dev: bool = False,
     ) -> None:
         if not 1 <= threshold <= root_keys:
             raise ValueError("the root threshold must be between 1 and the number of root keys")
@@ -67,6 +73,7 @@ class KeyCeremony:
         self.root_keys = root_keys
         self.threshold = threshold
         self.now = time.time() if now is None else now
+        self.dev = dev
 
     @staticmethod
     def inside_git_tree(path: Path) -> bool:
@@ -198,6 +205,9 @@ class KeyCeremony:
             "keys": keys,
             "roles": roles,
         }
+        if self.dev:
+            # Signed with the rest, so it cannot be removed: production installs refuse a dev root.
+            signed["environment"] = "dev"
         message = FeedRoles.canonical(signed)
         # Every root key signs, not just a threshold: the next rotation needs a threshold of THESE
         # keys, and a root signed by all of them proves each was present and working today.
@@ -309,6 +319,8 @@ class KeyCeremony:
         if not isinstance(signed, dict):
             raise SystemExit("the root document has no signed part")
         lines = []
+        if signed.get("environment") == "dev":
+            lines.append("environment    dev (production installs refuse this root)")
         for role, spec in sorted(signed["roles"].items()):
             for keyid in spec["keyids"]:
                 lines.append(f"feed {role:<9} {keyid}")
@@ -325,8 +337,15 @@ class Main:
         )
         parser.add_argument("--root-keys", type=int, default=3)
         parser.add_argument("--threshold", type=int, default=2)
+        parser.add_argument(
+            "--dev",
+            action="store_true",
+            help="mark the root as a dev root, trusted only by installs that say they are dev",
+        )
         args = parser.parse_args(argv)
-        result = KeyCeremony(args.out, root_keys=args.root_keys, threshold=args.threshold).run()
+        result = KeyCeremony(
+            args.out, root_keys=args.root_keys, threshold=args.threshold, dev=args.dev
+        ).run()
         print("Keys generated and verified. Fingerprints (public; publish these):\n")
         for line in cast("list[str]", result["fingerprints"]):
             print(f"  {line}")

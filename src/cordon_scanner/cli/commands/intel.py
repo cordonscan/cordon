@@ -105,7 +105,8 @@ class IntelCommand:
         """Apply an exported feed directory. Works under CORDON_OFFLINE: it is the one way in for a site with no route out.
 
         Everything `intel update` checks is checked here (the pinned root, signatures, pins, expiry, no rollback), because the same
-        `Feed.update` runs; only where the bytes come from differs. A bundle that fails any check changes nothing and exits non-zero.
+        `Feed.update` runs; only where the bytes come from differs. A root signed for dev (the key ceremony's --dev) is trusted only when
+        CORDON_FEED_INSTALL_ENVIRONMENT=dev. A bundle that fails any check changes nothing and exits non-zero.
         """
         import json as _json
 
@@ -121,7 +122,9 @@ class IntelCommand:
         if not args.directory.is_dir():
             raise ConfigError(f"{args.directory} is not a directory")
         try:
-            state = FeedDirectory(args.directory).feed(base).update()
+            directory = FeedDirectory(args.directory)
+            directory.check_environment(base)
+            state = directory.feed(base).update()
         except FeedError as exc:
             print(f"{PROGRAM}: the bundle was not applied: {exc}", file=sys.stderr)
             return int(ExitCode.SCANNER_ERROR)
