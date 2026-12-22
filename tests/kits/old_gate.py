@@ -8,7 +8,12 @@ from __future__ import annotations
 from datetime import date
 
 from cordon_scanner.decide.policy import SuppressionMatcher, Verdict
-from cordon_scanner.foundation.config.policy import EXPLOITED_RULES, UNREACHED, Policy, VulnerableGate
+from cordon_scanner.foundation.config.policy import (
+    EXPLOITED_RULES,
+    UNREACHED,
+    Policy,
+    VulnerableGate,
+)
 from cordon_scanner.foundation.errors import ExitCode
 from cordon_scanner.foundation.models import Category, Finding, Severity
 from cordon_scanner.foundation.results import ScanResult
@@ -131,7 +136,9 @@ class OldGate:
             return False
         if finding.confidence < policy.min_confidence_to_fail:
             return False
-        if finding.category is Category.VULNERABLE and not OldGate._vulnerable_counts(finding, policy):
+        if finding.category is Category.VULNERABLE and not OldGate._vulnerable_counts(
+            finding, policy
+        ):
             return False
         return policy.fail_on_severity is not None and finding.severity >= policy.fail_on_severity
 
