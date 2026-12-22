@@ -14,11 +14,11 @@
   "categories": ["Linters", "AI"],
   "keywords": ["security", "supply chain", "malware", "mcp", "sbom", "ai agents", "skills"],
   "main": "./out/src/extension.js",
-  "activationEvents": ["workspaceContains:**/*", "onCommand:cordon.scanWorkspace"],
+  "activationEvents": ["onStartupFinished", "workspaceContains:**/*", "onCommand:cordon.scanWorkspace"],
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": false,
-      "description": "Cordon runs a scanner process over the workspace; it waits until you trust the folder."
+      "supported": "limited",
+      "description": "The install check runs in every window, trusted or not, with the machine-scoped scanner. Scanning the workspace, the MCP server and decide-from-file wait until you trust the folder."
     },
     "virtualWorkspaces": false
   },
