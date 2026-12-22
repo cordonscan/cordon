@@ -48,16 +48,27 @@ object PluginInstallWatch : PluginStateListener {
     override fun uninstall(descriptor: IdeaPluginDescriptor) = Unit
 
     private fun check(descriptor: IdeaPluginDescriptor, mode: InstallCheck.Mode) {
-        val folder = descriptor.pluginPath?.toString() ?: return
         val id = descriptor.pluginId.idString
-        val decision = Scanner.checkInstall(CordonSettings.get().executable, id, folder)
+        var problem = ""
+        // Installing from disk names the archive the person picked: it is unpacked and read, never skipped.
+        val decision = try {
+            InstallFolder.of(descriptor.pluginPath)
+        } catch (failure: Exception) {
+            problem = "its archive could not be read: ${failure.message}"
+            null
+        }?.use { resolved ->
+            Scanner.checkInstall(CordonSettings.get().executable, id, resolved.folder.toString()) { problem = it }
+        } ?: run {
+            if (problem.isEmpty()) problem = "no files were found for it"
+            null
+        }
         val outcome = InstallCheck.outcomeOf(decision)
         val settings = CordonSettings.get()
         // The policy's own fail mode is kept from the last answer that said it, for the day no answer comes.
         if (decision != null && decision.ideFailMode.isNotEmpty()) settings.policyIdeFailMode = decision.ideFailMode
         val action = InstallCheck.actionFor(outcome, mode, InstallCheck.failModeOf(settings.policyIdeFailMode, settings.installFailMode))
         if (action == InstallCheck.Action.NONE) return
-        val text = InstallCheck.message(id, descriptor.version ?: "", decision, outcome, action)
+        val text = InstallCheck.message(id, descriptor.version ?: "", decision, outcome, action, problem)
         val type = if (action == InstallCheck.Action.DISABLE) NotificationType.ERROR else NotificationType.WARNING
         NotificationGroupManager.getInstance().getNotificationGroup("Cordon")
             .createNotification("Cordon: $text", type)
@@ -67,5 +78,12 @@ object PluginInstallWatch : PluginStateListener {
                 },
             )
             .notify(null)
+    }
+}
+
+/** Starts the install watch when the IDE's first frame opens, so a plugin installed before any project is open is checked. */
+class InstallWatchAtStart : com.intellij.ide.AppLifecycleListener {
+    override fun appFrameCreated(commandLineArgs: MutableList<String>) {
+        PluginInstallWatch.register()
     }
 }

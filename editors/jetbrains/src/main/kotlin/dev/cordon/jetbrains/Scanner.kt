@@ -63,12 +63,25 @@ object Scanner {
     /** The install check of one plugin: the decision function asked at the IDE point about its folder, through the long-lived
      * worker, or null when no answer came (the scanner could not run, ran out of time or said something that is not a decision).
      * `extra` is anything else the caller already has for the question. */
-    fun checkInstall(executable: String, id: String, folder: String, extra: com.google.gson.JsonObject = com.google.gson.JsonObject()): Decision? =
-        checkInstall(worker(executable), id, folder, extra)
+    fun checkInstall(
+        executable: String,
+        id: String,
+        folder: String,
+        extra: com.google.gson.JsonObject = com.google.gson.JsonObject(),
+        problem: (String) -> Unit = {},
+    ): Decision? = checkInstall(worker(executable), id, folder, extra, problem)
 
-    fun checkInstall(worker: DecideWorker, id: String, folder: String, extra: com.google.gson.JsonObject = com.google.gson.JsonObject()): Decision? = try {
+    /** `problem` hears why no answer came, so the person is told the reason and not only that the check failed. */
+    fun checkInstall(
+        worker: DecideWorker,
+        id: String,
+        folder: String,
+        extra: com.google.gson.JsonObject = com.google.gson.JsonObject(),
+        problem: (String) -> Unit = {},
+    ): Decision? = try {
         worker.ask(InstallCheck.question(id, folder, extra), INSTALL_CHECK_TIMEOUT_MS.toLong())
-    } catch (_: Exception) {
+    } catch (failure: Exception) {
+        problem(failure.message ?: failure.javaClass.simpleName)
         null
     }
 

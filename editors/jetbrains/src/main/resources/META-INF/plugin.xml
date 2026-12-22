@@ -22,6 +22,12 @@
                              id="dev.cordon.jetbrains.settings" displayName="Cordon"/>
   </extensions>
 
+  <applicationListeners>
+    <!-- The install check starts with the IDE, before any project opens: a plugin installed from the Welcome screen is
+         checked too. Opening a project also starts it (CordonStartup); registering twice is a no-op. -->
+    <listener class="dev.cordon.jetbrains.InstallWatchAtStart" topic="com.intellij.ide.AppLifecycleListener"/>
+  </applicationListeners>
+
   <actions>
     <action id="dev.cordon.jetbrains.ScanProject" class="dev.cordon.jetbrains.ScanProjectAction"
             icon="/icons/cordon.svg"

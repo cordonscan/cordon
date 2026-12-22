@@ -62,12 +62,13 @@ object InstallCheck {
         if (policy == "open" && setting.lowercase() != "closed") FailMode.OPEN else FailMode.CLOSED
 
     /** The sentence shown for an action: the plugin, why (the decision's own reason sentence) and what was done. */
-    fun message(id: String, version: String, decision: Decision?, outcome: Outcome, action: Action): String {
+    fun message(id: String, version: String, decision: Decision?, outcome: Outcome, action: Action, problem: String = ""): String {
         val reason = decision?.summary?.trim()?.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: ""
+        val cause = problem.trim().takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: ""
         val why = when (outcome) {
             Outcome.BLOCK -> "Cordon's policy does not let it in$reason"
             Outcome.WARN -> "Cordon's policy lets it in with a condition$reason"
-            else -> "Cordon could not check it, so it is treated as not passing"
+            else -> "Cordon could not check it$cause, so it is treated as not passing"
         }
         val done = if (action == Action.DISABLE) "Disable it now: it is still enabled." else "It is still enabled."
         return "$id $version: $why. $done Scan its folder with Tools | Scan Project with Cordon for the findings."
