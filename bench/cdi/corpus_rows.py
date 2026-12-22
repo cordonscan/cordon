@@ -91,7 +91,7 @@ class CorpusRows:
             from cordon_scanner.foundation.config.settings import Config
 
             cls._scanner = Scanner(Config.default().with_overrides(use_cache=False))
-        from cordon_scanner.decide.policy import PolicyGate
+        from cordon_scanner import PolicyGate
 
         result = cls._scanner.scan(folder)
         exit_code = int(PolicyGate.evaluate(result, cls._scanner.config.policy).exit_code)
